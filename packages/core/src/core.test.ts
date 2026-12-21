@@ -1,0 +1,379 @@
+import midiPkg from '@tonejs/midi';
+import type { Midi as MidiType } from '@tonejs/midi';
+import { describe, expect, it } from 'vitest';
+import {
+  buildBackingYamlFromChords,
+  buildFretboardMap,
+  buildPresetBackingYaml,
+  findPositionsForPitch,
+  formatMidiInspectionSummary,
+  fretToMidi,
+  generateBackingEvents,
+  generateCompVoicing,
+  getInstrument,
+  inspectMidiBuffer,
+  midiToPitch,
+  MUSICAL_KEYS,
+  parseChordProgression,
+  parseNoteTokens,
+  pitchToMidi,
+  PROGRESSION_PRESETS,
+  resolveChord,
+  resolveScale,
+  suggestPosition,
+  toDisplayPitch,
+  validateEpartYaml,
+} from './index.js';
+
+const MidiCtor =
+  (midiPkg as unknown as { Midi?: typeof MidiType }).Midi ??
+  (midiPkg as unknown as typeof MidiType);
+
+describe('instruments', () => {
+  it('defines 5-string BEADG and 4-string EADG profiles accurately', () => {
+    const bass5 = getInstrument('bass_5_beadg');
+    const bass4 = getInstrument('bass_4_eadg');
+
+    expect(bass5.strings.map((s) => `${s.name}:${s.openPitch}`)).toEqual([
+      'B:B0',
+      'E:E1',
+      'A:A1',
+      'D:D2',
+      'G:G2',
+    ]);
+    expect(bass4.strings.map((s) => `${s.name}:${s.openPitch}`)).toEqual([
+      'E:E1',
+      'A:A1',
+      'D:D2',
+      'G:G2',
+    ]);
+    expect(bass5.displayOctaveShift).toBe(1);
+    expect(bass5.frets).toBe(24);
+  });
+
+  it('converts fret <-> MIDI <-> pitch and transposes 8vb display pitch', () => {
+    expect(fretToMidi('bass_5_beadg', 'B', 0)).toBe(23);
+    expect(fretToMidi('bass_5_beadg', 'B', 5)).toBe(28);
+    expect(midiToPitch(28)).toBe('E1');
+    expect(fretToMidi('bass_5_beadg', 'A', 5)).toBe(pitchToMidi('D2'));
+    expect(toDisplayPitch('bass_5_beadg', 'D2')).toBe('D3');
+    expect(toDisplayPitch('bass_5_beadg', 'B0')).toBe('B1');
+  });
+
+  it('finds all positions for a pitch and suggests nearest position to anchor', () => {
+    const positions5 = findPositionsForPitch('bass_5_beadg', 'D2');
+    expect(positions5.map((p) => `${p.string}${p.fret}`)).toEqual(['B15', 'E10', 'A5', 'D0']);
+
+    const positions4 = findPositionsForPitch('bass_4_eadg', 'B0');
+    expect(positions4).toEqual([]);
+
+    const suggested = suggestPosition('bass_5_beadg', 'D2', 6);
+    expect(suggested).toMatchObject({ string: 'A', fret: 5 });
+  });
+});
+
+describe('token-parser', () => {
+  it('parses pitch-first tokens with duration carry-over, fingers, techniques, and ties', () => {
+    const res = parseNoteTokens('D2/8@A5:1 F2@A8:4[h] r/4 x/16@E5[.] C2/8.@E8:4_');
+    expect(res.errors).toEqual([]);
+    expect(res.tokens).toHaveLength(5);
+
+    expect(res.tokens[0]).toMatchObject({
+      kind: 'note',
+      pitch: 'D2',
+      position: { string: 'A', fret: 5 },
+      finger: 1,
+      durationInherited: false,
+    });
+    expect(res.tokens[0].duration.beats).toBeCloseTo(0.5);
+
+    // Carry-over from /8
+    expect(res.tokens[1]).toMatchObject({
+      kind: 'note',
+      pitch: 'F2',
+      durationInherited: true,
+      techniques: ['h'],
+    });
+    expect(res.tokens[1].duration.beats).toBeCloseTo(0.5);
+
+    expect(res.tokens[2]).toMatchObject({ kind: 'rest' });
+    expect(res.tokens[3]).toMatchObject({ kind: 'ghost', techniques: ['.'] });
+    expect(res.tokens[4]).toMatchObject({ kind: 'note', tie: true });
+    expect(res.tokens[4].duration.beats).toBeCloseTo(0.75);
+  });
+
+  it('parses position-first tokens and triplet durations', () => {
+    const res = parseNoteTokens('@B5/8t:1 @B7:3 @B8:4');
+    expect(res.errors).toEqual([]);
+    expect(res.tokens).toHaveLength(3);
+    expect(res.tokens[0].positionFirst).toBe(true);
+    expect(res.tokens[0].position).toEqual({ string: 'B', fret: 5 });
+    const totalBeats = res.tokens.reduce((acc, t) => acc + t.duration.beats, 0);
+    expect(totalBeats).toBeCloseTo(1.0, 5);
+  });
+
+  it('reports invalid syntax, duration, finger, and technique', () => {
+    const res = parseNoteTokens('D2/7@A5 @Z5/4 D2/4:9 D2/4[bad]');
+    expect(res.errors.length).toBe(4);
+  });
+});
+
+describe('harmony & voicings', () => {
+  it('builds fretboard map colored by chord and scale roles', () => {
+    const chord = resolveChord('Dm7');
+    const scale = resolveScale('D dorian');
+    const map = buildFretboardMap('bass_5_beadg', chord, scale, 12);
+
+    const d2AtA5 = map.find((h) => h.string === 'A' && h.fret === 5);
+    const f2AtA8 = map.find((h) => h.string === 'A' && h.fret === 8);
+    const a2AtD7 = map.find((h) => h.string === 'D' && h.fret === 7);
+    const c3AtG5 = map.find((h) => h.string === 'G' && h.fret === 5);
+    const e2AtA7 = map.find((h) => h.string === 'A' && h.fret === 7);
+
+    expect(d2AtA5).toMatchObject({ degree: 'R', role: 'root' });
+    expect(f2AtA8).toMatchObject({ degree: 'b3', role: 'third' });
+    expect(a2AtD7).toMatchObject({ degree: '5', role: 'fifth' });
+    expect(c3AtG5).toMatchObject({ degree: 'b7', role: 'seventh' });
+    expect(e2AtA7).toMatchObject({ degree: '2', role: 'scale' });
+  });
+
+  it('generates comp voicings strictly within C3-G4 (MIDI 48-67) with smooth voice leading', () => {
+    const dm7 = generateCompVoicing(resolveChord('Dm7'));
+    const g7 = generateCompVoicing(resolveChord('G7'), dm7);
+    const cmaj7 = generateCompVoicing(resolveChord('Cmaj7'), g7);
+
+    for (const v of [dm7, g7, cmaj7]) {
+      expect(v.length).toBeGreaterThanOrEqual(3);
+      for (const note of v) {
+        expect(note.midi).toBeGreaterThanOrEqual(48);
+        expect(note.midi).toBeLessThanOrEqual(67);
+      }
+    }
+
+    const avg = (v: typeof dm7) => v.reduce((a, n) => a + n.midi, 0) / v.length;
+    expect(Math.abs(avg(g7) - avg(dm7))).toBeLessThan(6);
+    expect(Math.abs(avg(cmaj7) - avg(g7))).toBeLessThan(6);
+  });
+});
+
+describe('parser & validator', () => {
+  it('parses valid 5-string study, derives position-first pitches, and computes degrees', () => {
+    const yaml = `
+title: "Teste Completo"
+mode: study
+instrument: bass_5_beadg
+key: C
+time: 4/4
+tempo: { default: 80, min: 50, max: 130 }
+measures:
+  - chord: "Dm7(2) G7(2)"
+    scale: "D dorian | G mixolydian"
+    notes: "D2/4@A5:1 F2@A8:4 G1@B8:4 B1@E7:3"
+  - chord: Cmaj7
+    notes: "@E8/4:4 @A7:3 @D5:1 @G4:1"
+`;
+    const res = validateEpartYaml(yaml);
+    expect(res.valid).toBe(true);
+    expect(res.errors).toEqual([]);
+    expect(res.warnings).toEqual([]);
+    expect(res.document).toBeDefined();
+
+    const m1 = res.document!.measures[0];
+    expect(m1.chords).toHaveLength(2);
+    expect(m1.chords[0]).toMatchObject({ symbol: 'Dm7', startBeat: 0, durationBeats: 2 });
+    expect(m1.chords[1]).toMatchObject({ symbol: 'G7', startBeat: 2, durationBeats: 2 });
+    expect(m1.events.map((e) => e.degree)).toEqual(['R', 'b3', 'R', '3']);
+
+    const m2 = res.document!.measures[1];
+    expect(m2.events.map((e) => e.pitch)).toEqual(['C2', 'E2', 'G2', 'B2']);
+    expect(m2.events.map((e) => e.displayPitch)).toEqual(['C3', 'E3', 'G3', 'B3']);
+    expect(m2.events.map((e) => e.degree)).toEqual(['R', '3', '5', '7']);
+  });
+
+  it('detects pitch <-> fret mismatch and suggests corrections', () => {
+    const yaml = `
+title: "Erro Pitch Fret"
+mode: study
+instrument: bass_5_beadg
+time: 4/4
+measures:
+  - notes: "C2/1@A5:1"
+`;
+    const res = validateEpartYaml(yaml);
+    expect(res.valid).toBe(false);
+    expect(res.errors).toHaveLength(1);
+    expect(res.errors[0].code).toBe('PITCH_FRET_MISMATCH');
+    expect(res.errors[0].suggestion).toContain('D2@A5');
+    expect(res.errors[0].suggestion).toContain('C2@A3');
+  });
+
+  it('detects measure duration mismatch, invalid string on 4-string bass, and unknown chord', () => {
+    const yaml = `
+title: "Multiplos Erros"
+mode: study
+instrument: bass_4_eadg
+time: 4/4
+measures:
+  - chord: XyzSuperChord
+    notes: "E1/4@B5:1 A1@E5:1 D2@A5:1"
+`;
+    const res = validateEpartYaml(yaml);
+    expect(res.valid).toBe(false);
+    const codes = res.errors.map((e) => e.code);
+    expect(codes).toContain('UNKNOWN_CHORD');
+    expect(codes).toContain('INVALID_STRING');
+    expect(codes).toContain('MEASURE_DURATION_MISMATCH');
+  });
+
+  it('emits ergonomic warnings for wide stretch, 16th jump without slide, and bad fingering', () => {
+    const yaml = `
+title: "Ergonomia"
+mode: study
+instrument: bass_5_beadg
+time: 4/4
+measures:
+  - notes: "F1/8@E1:1 B1@E7:4 D2/4@A5:0 E1/4@E0:2 F1/4@E1:1"
+  - notes: "@A2/16:1 @A12:4 @A12:4 @A12:4  r/4 r/2"
+  - notes: "@A5/4:3 @A6:1 @A7:3 @A8:4"
+`;
+    const res = validateEpartYaml(yaml);
+    expect(res.valid).toBe(true);
+    const warnCodes = res.warnings.map((w) => w.code);
+    expect(warnCodes).toContain('ERGONOMIC_STRETCH');
+    expect(warnCodes).toContain('ERGONOMIC_JUMP');
+    expect(warnCodes).toContain('ERGONOMIC_FINGERING');
+  });
+
+  it('does not emit jump warning when slide technique is indicated', () => {
+    const yaml = `
+title: "Slide Permitido"
+mode: study
+instrument: bass_5_beadg
+time: 4/4
+measures:
+  - notes: "@A2/16:1[/] @A12:4 @A12:4 @A12:4  r/4 r/2"
+`;
+    const res = validateEpartYaml(yaml);
+    expect(res.valid).toBe(true);
+    expect(res.warnings.filter((w) => w.code === 'ERGONOMIC_JUMP')).toHaveLength(0);
+  });
+});
+
+describe('backing-patterns', () => {
+  it('generates deterministic drums and comping events for all styles', () => {
+    const styles = ['metronome_only', 'pop_rock', 'bossa', 'funk', 'jazz_swing', 'ballad'] as const;
+    for (const style of styles) {
+      const yaml = `
+title: "Style ${style}"
+mode: backing
+instrument: bass_5_beadg
+time: 4/4
+backing:
+  style: ${style}
+  comp: rhodes
+measures:
+  - { chord: Dm7 }
+  - { chord: G7 }
+`;
+      const res = validateEpartYaml(yaml);
+      expect(res.valid).toBe(true);
+      const events = generateBackingEvents(res.document!);
+      expect(events.drums.length).toBeGreaterThan(0);
+      expect(events.comp.length).toBeGreaterThan(0);
+      expect(events.drums.every((d) => d.beat >= 0 && d.beat < 4)).toBe(true);
+      expect(events.comp.every((c) => c.notes.length >= 3)).toBe(true);
+    }
+  });
+});
+
+describe('importers: chords', () => {
+  it('parses bar-delimited progressions with repeats and produces valid backing YAML', () => {
+    const parsed = parseChordProgression('[A]\n| Dm7 | G7 | Cmaj7 | % |', 'C');
+    expect(parsed.invalidChords).toEqual([]);
+    expect(parsed.measures).toHaveLength(4);
+    expect(parsed.measures[3].chord).toBe('Cmaj7');
+
+    const built = buildBackingYamlFromChords('| Dm7(2) G7(2) | Cmaj7 | A7 |', {
+      key: 'C',
+      style: 'bossa',
+      instrument: 'bass_5_beadg',
+    });
+    expect(built.invalidChords).toEqual([]);
+    const validation = validateEpartYaml(built.yaml);
+    expect(validation.valid).toBe(true);
+    expect(validation.document?.measures).toHaveLength(3);
+  });
+
+  it('generates valid backing YAML across all 7 presets and all 12 keys for 4 and 5 strings', () => {
+    expect(PROGRESSION_PRESETS).toHaveLength(7);
+    expect(MUSICAL_KEYS).toHaveLength(12);
+
+    for (const preset of PROGRESSION_PRESETS) {
+      for (const key of MUSICAL_KEYS) {
+        const built = buildPresetBackingYaml({
+          presetId: preset.id,
+          key,
+          instrument: key === 'G' ? 'bass_4_eadg' : 'bass_5_beadg',
+        });
+        expect(built.invalidChords).toEqual([]);
+        const validation = validateEpartYaml(built.yaml);
+        expect(validation.valid, `Preset ${preset.id} in ${key}`).toBe(true);
+        expect(validation.errors).toEqual([]);
+        expect(validation.document?.mode).toBe('backing');
+        expect(validation.document?.measures.length).toBeGreaterThanOrEqual(4);
+      }
+    }
+  });
+});
+
+describe('importers: midi', () => {
+  it('inspects MIDI buffer, detects bass track, quantizes notes, and estimates chords', () => {
+    const midi = new MidiCtor();
+    midi.name = 'Test II-V-I';
+    midi.header.setTempo(96);
+    midi.header.timeSignatures.push({ ticks: 0, timeSignature: [4, 4] });
+    const ppq = midi.header.ppq;
+
+    // Track 0: Rhodes chords (Dm7 on M1, G7 on M2)
+    const keys = midi.addTrack();
+    keys.name = 'Electric Piano';
+    keys.instrument.number = 4;
+    for (const pitch of [50, 53, 57, 60]) {
+      // D3 F3 A3 C4
+      keys.addNote({ midi: pitch, ticks: 0, durationTicks: ppq * 4, velocity: 0.8 });
+    }
+    for (const pitch of [55, 59, 62, 65]) {
+      // G3 B3 D4 F4
+      keys.addNote({ midi: pitch, ticks: ppq * 4, durationTicks: ppq * 4, velocity: 0.8 });
+    }
+
+    // Track 1: Fingered Bass (GM program 33)
+    const bass = midi.addTrack();
+    bass.name = 'Electric Bass';
+    bass.instrument.number = 33;
+    // M1: D2 (38) half, A1 (33) half
+    bass.addNote({ midi: 38, ticks: 0, durationTicks: ppq * 2, velocity: 0.9 });
+    bass.addNote({ midi: 33, ticks: ppq * 2, durationTicks: ppq * 2, velocity: 0.85 });
+    // M2: G1 (31) quarter x4
+    for (let i = 0; i < 4; i++) {
+      bass.addNote({ midi: 31, ticks: ppq * (4 + i), durationTicks: ppq, velocity: 0.9 });
+    }
+
+    const bytes = midi.toArray();
+    const report = inspectMidiBuffer(bytes);
+
+    expect(report.bpm).toBe(96);
+    expect(report.timeSignature.raw).toBe('4/4');
+    expect(report.selectedBassTrackIndex).toBe(1);
+    expect(report.measures).toHaveLength(2);
+    expect(report.measures[0].bassTokens).toBe('D2/2 A1');
+    expect(report.measures[1].bassTokens).toBe('G1/4 G1 G1 G1');
+    expect(report.measures[0].estimatedChord).toMatch(/^Dm7/);
+    expect(report.measures[1].estimatedChord).toMatch(/^G7/);
+
+    const summary = formatMidiInspectionSummary(report);
+    expect(summary).toContain('# MIDI Inspection: Test II-V-I');
+    expect(summary).toContain('M1 [');
+    expect(summary).toContain('D2/2 A1');
+  });
+});

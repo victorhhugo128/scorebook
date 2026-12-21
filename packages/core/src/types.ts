@@ -1,0 +1,238 @@
+export type InstrumentId = 'bass_5_beadg' | 'bass_4_eadg';
+
+export type StringName = 'B' | 'E' | 'A' | 'D' | 'G';
+
+export interface StringSpec {
+  readonly name: StringName;
+  readonly openPitch: string;
+  readonly openMidi: number;
+}
+
+export interface InstrumentProfile {
+  readonly id: InstrumentId;
+  readonly name: string;
+  /** Strings ordered from lowest pitch to highest pitch (e.g. B, E, A, D, G). */
+  readonly strings: readonly StringSpec[];
+  readonly frets: number;
+  readonly clef: 'bass';
+  /** Visual octave shift for standard bass notation (+1 means written one octave higher, 8vb). */
+  readonly displayOctaveShift: number;
+}
+
+export interface FretPosition {
+  string: StringName;
+  fret: number;
+  midi: number;
+  pitch: string;
+}
+
+export type Technique = 'h' | 'p' | '/' | '\\' | 'S' | 'P' | '.';
+
+export type DurationDenom = 1 | 2 | 4 | 8 | 16 | 32;
+
+export interface DurationSpec {
+  denom: DurationDenom;
+  dotted: boolean;
+  triplet: boolean;
+  /** Duration in quarter-note beats (e.g. /4 = 1, /8 = 0.5, /16 = 0.25). */
+  beats: number;
+  raw: string;
+}
+
+export type Finger = 0 | 1 | 2 | 3 | 4;
+
+export interface RawNoteToken {
+  kind: 'note' | 'rest' | 'ghost';
+  raw: string;
+  index: number;
+  pitch?: string;
+  position?: { string: StringName; fret: number };
+  positionFirst: boolean;
+  duration: DurationSpec;
+  durationInherited: boolean;
+  finger?: Finger;
+  techniques: Technique[];
+  tie: boolean;
+}
+
+export interface TokenParseError {
+  token: string;
+  tokenIndex: number;
+  message: string;
+}
+
+export interface TokenParseResult {
+  tokens: RawNoteToken[];
+  errors: TokenParseError[];
+}
+
+export type IntervalRole = 'root' | 'third' | 'fifth' | 'seventh' | 'scale' | 'outside';
+
+export interface FretboardHighlight {
+  string: StringName;
+  fret: number;
+  midi: number;
+  pitch: string;
+  pitchClass: string;
+  degree: string;
+  role: IntervalRole;
+}
+
+export interface VoicingNote {
+  pitch: string;
+  midi: number;
+}
+
+export interface ChordSegment {
+  symbol: string;
+  scale?: string;
+  /** Start offset inside measure, in quarter-note beats. */
+  startBeat: number;
+  /** Duration inside measure, in quarter-note beats. */
+  durationBeats: number;
+  root: string;
+  chordNotes: string[];
+  scaleNotes: string[];
+  voicing: VoicingNote[];
+  fretboardMap: FretboardHighlight[];
+}
+
+export interface ResolvedNoteEvent {
+  id: string;
+  measureIndex: number;
+  eventIndex: number;
+  kind: 'note' | 'rest' | 'ghost';
+  raw: string;
+  /** Start offset inside measure, in quarter-note beats. */
+  startBeat: number;
+  /** Duration in quarter-note beats. */
+  durationBeats: number;
+  duration: DurationSpec;
+  /** Concert pitch (e.g. D2). */
+  pitch?: string;
+  midi?: number;
+  /** Notation pitch shifted by instrument displayOctaveShift (e.g. D3 for bass 8vb). */
+  displayPitch?: string;
+  position?: { string: StringName; fret: number };
+  positionSuggested: boolean;
+  finger?: Finger;
+  techniques: Technique[];
+  tie: boolean;
+  chordSymbol?: string;
+  degree?: string;
+  role?: IntervalRole;
+}
+
+export type StudyMode = 'study' | 'backing';
+
+export type BackingStyle =
+  | 'metronome_only'
+  | 'pop_rock'
+  | 'bossa'
+  | 'funk'
+  | 'jazz_swing'
+  | 'ballad';
+
+export type CompInstrument = 'rhodes' | 'acoustic_guitar' | 'none';
+
+export interface TempoConfig {
+  default: number;
+  min: number;
+  max: number;
+  ramp_bpm?: number;
+}
+
+export interface MixConfig {
+  bass: number;
+  comp: number;
+  drums: number;
+}
+
+export interface BackingConfig {
+  style: BackingStyle;
+  comp: CompInstrument;
+  mix: MixConfig;
+}
+
+export interface TimeSignature {
+  numerator: number;
+  denominator: number;
+  raw: string;
+  /** Measure duration in quarter-note beats (e.g. 4/4 => 4, 3/4 => 3, 6/8 => 3). */
+  quarterBeats: number;
+  /** Duration of one time-signature beat in quarter-note beats (4 / denominator). */
+  beatUnitQuarter: number;
+}
+
+export interface ResolvedMeasure {
+  index: number;
+  /** 1-based measure number. */
+  number: number;
+  chordRaw?: string;
+  scaleRaw?: string;
+  tip?: string;
+  notesRaw?: string;
+  chords: ChordSegment[];
+  events: ResolvedNoteEvent[];
+  totalQuarterBeats: number;
+  line?: number;
+}
+
+export interface EpartDocument {
+  title: string;
+  mode: StudyMode;
+  instrument: InstrumentId;
+  instrumentProfile: InstrumentProfile;
+  key?: string;
+  time: TimeSignature;
+  tempo: TempoConfig;
+  backing: BackingConfig;
+  measures: ResolvedMeasure[];
+}
+
+export type DiagnosticSeverity = 'error' | 'warning';
+
+export interface ValidationIssue {
+  severity: DiagnosticSeverity;
+  code: string;
+  message: string;
+  /** 1-based measure number, if applicable. */
+  measure?: number;
+  token?: string;
+  tokenIndex?: number;
+  /** 1-based line number in YAML source, if available. */
+  line?: number;
+  suggestion?: string;
+}
+
+export interface ValidationResult {
+  valid: boolean;
+  document?: EpartDocument;
+  errors: ValidationIssue[];
+  warnings: ValidationIssue[];
+}
+
+export type DrumVoice = 'kick' | 'snare' | 'hihat_closed' | 'hihat_open' | 'ride' | 'rimshot' | 'click_accent' | 'click';
+
+export interface DrumHitEvent {
+  measureIndex: number;
+  /** Offset from start of measure in quarter-note beats. */
+  beat: number;
+  voice: DrumVoice;
+  velocity: number;
+}
+
+export interface CompHitEvent {
+  measureIndex: number;
+  /** Offset from start of measure in quarter-note beats. */
+  beat: number;
+  durationBeats: number;
+  notes: VoicingNote[];
+  velocity: number;
+  chordSymbol: string;
+}
+
+export interface BackingTrackEvents {
+  drums: DrumHitEvent[];
+  comp: CompHitEvent[];
+}
