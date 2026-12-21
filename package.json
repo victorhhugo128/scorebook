@@ -1,0 +1,24 @@
+{
+  "name": "e-partitura",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Estúdio didático de partituras e prática musical otimizado para IA",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "npm run build -w @epart/core && npm run build -w @epart/cli && npm run build -w @epart/web",
+    "build:all": "npm run build -w @epart/core && npm run build -w @epart/cli && npm run build -w @epart/web",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "dev": "npm run dev -w @epart/web",
+    "epart": "node packages/cli/dist/index.js"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.2",
+    "vitest": "^2.1.8"
+  }
+}
