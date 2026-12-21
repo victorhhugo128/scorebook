@@ -1,0 +1,66 @@
+import { useCallback, useEffect, useState } from 'react';
+import { initialStudiesPayload } from 'virtual:epart-studies';
+import type { StudiesPayload, StudyEntry } from '../types/studies';
+
+export interface UseStudiesReturn {
+  studies: StudyEntry[];
+  updatedAt: number;
+  lastChangeLabel: string | null;
+  loading: boolean;
+  refresh: () => Promise<void>;
+}
+
+export function useStudies(): UseStudiesReturn {
+  const [studies, setStudies] = useState<StudyEntry[]>(initialStudiesPayload.studies);
+  const [updatedAt, setUpdatedAt] = useState<number>(initialStudiesPayload.updatedAt);
+  const [lastChangeLabel, setLastChangeLabel] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const fetchStudies = useCallback(async (reason?: string) => {
+    if (!import.meta.env.DEV) return;
+    setLoading(true);
+    try {
+      const res = await fetch('/api/studies', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = (await res.json()) as StudiesPayload;
+      setStudies(data.studies);
+      setUpdatedAt(data.updatedAt);
+      if (reason) {
+        setLastChangeLabel(reason);
+      }
+    } catch {
+      // Keep last known studies on transient dev error
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void fetchStudies();
+  }, [fetchStudies]);
+
+  // Listen for Vite HMR custom events emitted by vite-plugin-studies.ts
+  useEffect(() => {
+    if (!import.meta.hot) return;
+
+    const handler = (payload: { event?: string; file?: string }) => {
+      const label = payload?.file
+        ? `Atualizado: ${payload.file}`
+        : 'Estudos atualizados';
+      void fetchStudies(label);
+    };
+
+    import.meta.hot.on('epart:studies-updated', handler);
+    return () => {
+      import.meta.hot?.off('epart:studies-updated', handler);
+    };
+  }, [fetchStudies]);
+
+  return {
+    studies,
+    updatedAt,
+    lastChangeLabel,
+    loading,
+    refresh: () => fetchStudies('Recarregado'),
+  };
+}
