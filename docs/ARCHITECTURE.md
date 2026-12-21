@@ -1,0 +1,262 @@
+# e-partitura — Arquitetura do Sistema
+
+Este documento descreve a arquitetura técnica do **e-partitura**, detalhando a organização em monorepo, os contratos entre pacotes, os fluxos de dados (DSL → Validação → Renderização / Áudio), o sistema de temas baseado em *Design Tokens*, o mecanismo de *hot-reload* local e o caminho de evolução para a Fase 2.
+
+---
+
+## 1. Princípios Arquiteturais
+
+1. **Núcleo Musical Puro e Determinístico (`@epart/core`):**
+   Toda a lógica de parsing da DSL, teoria musical, mapeamento físico do braço, geração de *voicings*, validação ergonômica, padrões rítmicos e importação (Cifras / MIDI) reside em um pacote TypeScript puro, sem dependência de DOM, React ou Web Audio. O mesmo código executa tanto no Node.js (CLI e plugin Vite) quanto no navegador (`@epart/web`).
+2. **Altura Real (*Concert Pitch*) como Fonte Única de Verdade:**
+   Internamente e na DSL `.epart.yaml`, toda nota é armazenada em sua altura sonora real (`B0 = MIDI 23`, `E1 = MIDI 28`, `A1 = MIDI 33`, `D2 = MIDI 38`, `G2 = MIDI 43`). A transposição de `+1 oitava` (`8vb`) para a clave de fá existe apenas na camada de exibição (`displayPitch` / `ScoreView`), garantindo coerência 1:1 entre MIDI, áudio, braço físico e validador.
+3. **Ciclo Fechado Agente-First:**
+   Agentes de IA consultam guias curtos em `knowledge/bass/`, escrevem `.epart.yaml` em `studies/` e executam `epart validate` (com saída textual ou JSON estruturado) até zerar erros bloqueantes. O estúdio web observa a pasta `studies/` e reflete as alterações imediatamente via HMR.
+4. **Zero Cores *Hardcoded* (Design Tokens Tipados):**
+   Toda a estética — interface CSS, SVG do braço e elementos SVG desenhados pelo VexFlow — consome um único objeto tipado `ThemeTokens` sincronizado com variáveis CSS (`--epart-*`).
+5. **Áudio Resiliente e Sincronizado:**
+   O agendamento sonoro usa o relógio de hardware do `AudioContext` com janela de *lookahead* (`140ms`), desacoplado do loop visual de 60fps (`requestAnimationFrame`). Os timbres SoundFont (`smplr`) carregam sob demanda e degradam automaticamente para um sintetizador Web Audio embutido quando offline.
+
+---
+
+## 2. Visão Geral do Monorepo
+
+O projeto utiliza **npm workspaces** com TypeScript compartilhado (`tsconfig.base.json`).
+
+```mermaid
+flowchart TD
+    subgraph Knowledge["Base de Conhecimento & Estudos"]
+        KB["knowledge/bass/*.md"]
+        Studies["studies/*.epart.yaml"]
+    end
+
+    subgraph Core["packages/core (@epart/core)"]
+        Types["types.ts & instruments.ts"]
+        Tokens["token-parser.ts"]
+        Harmony["harmony.ts (tonal)"]
+        Parser["parser.ts (yaml + zod)"]
+        Validator["validator.ts"]
+        Patterns["backing-patterns.ts"]
+        Importers["importers/ (chords, presets, midi)"]
+    end
+
+    subgraph CLI["packages/cli (@epart/cli)"]
+        Bin["epart CLI (commander)"]
+    end
+
+    subgraph Web["apps/web (@epart/web)"]
+        VitePlugin["vite-plugin-studies.ts (Watcher + API)"]
+        Theme["theme/ (Design Tokens + Provider)"]
+        UI["React Studio (App, ScoreView, FretboardView, BackingBuilder)"]
+        Audio["AudioEngine.ts (Web Audio + smplr + Synth)"]
+    end
+
+    KB -. "Contexto sob demanda" .-> Bin
+    Studies <--> VitePlugin
+    Studies <--> Bin
+    Bin --> Core
+    VitePlugin --> Validator
+    UI --> Core
+    UI --> Theme
+    UI --> Audio
+    Audio --> Patterns
+```
+
+### Grafo de Dependências entre Workspaces
+
+| Pacote | Tipo | Dependências internas | Dependências principais |
+| --- | --- | --- | --- |
+| `@epart/core` | Biblioteca ESM | — | `yaml`, `zod`, `tonal`, `@tonejs/midi` |
+| `@epart/cli` | Binário Node (`epart`) | `@epart/core` | `commander` |
+| `@epart/web` | SPA React + Vite | `@epart/core` | `react`, `react-dom`, `vexflow`, `smplr`, `vite` |
+
+---
+
+## 3. Camada de Domínio — `@epart/core`
+
+Localização: `packages/core/src/`
+
+### 3.1. Pipeline de Parsing e Validação
+
+Quando um texto `.epart.yaml` entra em `validateEpartYaml(rawYaml)` (em `validator.ts`), ele percorre um pipeline determinístico de 5 estágios:
+
+```mermaid
+flowchart LR
+    Raw["YAML bruto (.epart.yaml)"] --> YamlParse["yaml.parseDocument() + mapa de linhas"]
+    YamlParse --> Zod["Schema Zod (parser.ts)"]
+    Zod --> Tokenize["token-parser.ts (carry-over, pitch/pos)"]
+    Tokenize --> Theory["harmony.ts (acordes, escalas, graus, voicings, braço)"]
+    Theory --> Checks["validator.ts (ritmo, física, ergonomia)"]
+    Checks --> Out["ValidationResult { valid, document, errors, warnings }"]
+```
+
+### 3.2. Responsabilidade de Cada Módulo
+
+- **`types.ts`**
+  Define todo o modelo de domínio imutável: `InstrumentId`, `InstrumentProfile`, `ParsedToken`, `ResolvedNoteEvent`, `ChordSegment`, `FretboardHighlight`, `ResolvedMeasure`, `EpartDocument`, `ValidationIssue`, `ValidationResult`, `BackingStyle`, `CompInstrument` e eventos de acompanhamento (`DrumHitEvent`, `CompChordEvent`).
+- **`instruments.ts`**
+  Define os perfis físicos de `bass_5_beadg` (`B0–G2`, 24 casas, `displayOctaveShift: +1`) e `bass_4_eadg` (`E1–G2`, 24 casas). Fornece funções puras de conversão e ergonomia:
+  - `fretToMidi`, `midiToPitch`, `pitchToMidi`, `toDisplayPitch`
+  - `findPositionsForPitch` (todas as casas equivalentes no braço)
+  - `suggestPosition` (escolhe automaticamente a posição mais próxima da casa âncora atual quando o token omite `@corda+casa`).
+- **`token-parser.ts`**
+  Implementa o lexer/parser da gramática compacta:
+  `[PITCH | @STRING+FRET][/DUR[.]][@STRING+FRET][:FINGER][[TECH]][_]`
+  Mantém estado de *carry-over* de duração dentro do compasso, suporta tercinas (`t`), pontuações (`.`), pausas (`r`), *ghost notes* (`x`) e ligaduras (`_`).
+- **`harmony.ts`**
+  Integra a biblioteca `tonal` para:
+  - `parseChordSpecs` / `resolveChord` / `resolveScale` / `inferScaleForChord` (incluindo múltiplos acordes com duração explícita por compasso como `"Dm7(2) G7(2)"`).
+  - `classifyNoteRole` — classifica cada nota executada em `root | third | fifth | seventh | scale | outside` e retorna o rótulo de intervalo (`R`, `b3`, `3`, `5`, `b7`, `7`, etc.).
+  - `buildFretboardMap` — gera o conjunto de `FretboardHighlight` sobre todas as cordas e casas do instrumento ativo para o acorde/escala vigente.
+  - `generateCompVoicing` — calcula *voicings* polifônicos de acompanhamento dentro da região `C3–G4` (`MIDI 48–67`) com *voice leading* mínimo em relação ao acorde anterior, evitando mascaramento de frequências graves do baixo.
+- **`parser.ts`**
+  Valida a estrutura YAML com `zod`, extrai números de linha via AST do pacote `yaml` para diagnósticos precisos e resolve cada compasso em `ResolvedMeasure` (com tempos absolutos em *quarter beats*, acordes segmentados, eventos resolvidos e *voicings*).
+- **`validator.ts`**
+  Combina os erros estruturais do parser com validações musicais/físicas e heurísticas ergonômicas:
+  - **Erros (`severity: 'error'`):** `YAML_SYNTAX`, `SCHEMA_ERROR`, `TOKEN_SYNTAX`, `INVALID_CHORD`, `INVALID_SCALE`, `INVALID_STRING`, `FRET_OUT_OF_RANGE`, `PITCH_FRET_MISMATCH` (com sugestão de correção calculada), `MEASURE_DURATION_MISMATCH` (soma rítmica ≠ fórmula de compasso).
+  - **Avisos (`severity: 'warning'`):** `ERGONOMIC_STRETCH` (abertura > 4 casas em notas consecutivas rápidas), `ERGONOMIC_JUMP` (salto > 7 casas em semicolcheias sem técnica de slide), `ERGONOMIC_FINGERING` (inconsistência entre dedo e sentido das casas).
+- **`backing-patterns.ts`**
+  Gera eventos determinísticos de bateria (`kick`, `snare`, `rimshot`, `hihat`, `ride`, `click`, `click_accent`) e *comping* harmônico para cada estilo (`metronome_only`, `pop_rock`, `bossa`, `funk`, `jazz_swing`, `ballad`), adaptados à fórmula de compasso (`4/4`, `3/4`, `6/8`, etc.).
+- **`importers/chords.ts`, `importers/presets.ts` e `importers/midi.ts`**
+  - `chords.ts`: parseia cifras livres com barras (`|`), subdivisões (`Dm7(2) G7(2)`), repetições (`%` / `/`) e cabeçalhos de seção (`[A]`, `Verso:`), emitindo `.epart.yaml` válido em `mode: backing`.
+  - `presets.ts`: gera progressões diatônicas/funcionais para os 7 presets × 12 tonalidades com enarmonia limpa.
+  - `midi.ts`: lê buffers `.mid` via `@tonejs/midi`, detecta automaticamente a faixa de baixo (por programa GM `32–39`, nome ou tessitura média), quantiza eventos em compassos no formato de tokens `.epart` e estima a harmonia por compasso.
+
+---
+
+## 4. Camada CLI — `@epart/cli`
+
+Localização: `packages/cli/src/`
+
+- **`index.ts`:** registra o binário `epart` via `commander` com 4 subcomandos (`validate`, `from-chords`, `midi-inspect`, `info`).
+- **`commands.ts`:** implementa cada comando como função testável que retorna `{ exitCode, output, ... }`, separando lógica de I/O de `process.exitCode`.
+  - `validate` percorre recursivamente diretórios coletando `.epart.yaml`/`.epart.yml`, formata diagnósticos legíveis ou JSON estruturado (`--json`) e retorna código de saída `0` apenas quando há `0` erros bloqueantes.
+  - `from-chords` valida o YAML gerado antes de gravar em disco (`--out`).
+  - `midi-inspect` entrega um resumo compacto pensado para caber na janela de contexto de LLMs com mínimo desperdício de tokens.
+  - `info` calcula métricas pedagógicas (duração estimada, extensão de pitches, casas mínima/máxima e cordas utilizadas).
+
+---
+
+## 5. Camada Web — `@epart/web`
+
+Localização: `apps/web/`
+
+### 5.1. Hot-Reload e API Local (`vite-plugin-studies.ts`)
+
+O plugin customizado de Vite cria a ponte entre o sistema de arquivos local (`studies/`) e o navegador:
+
+```mermaid
+sequenceDiagram
+    participant Agent as Agente IA / Usuário / BackingBuilder
+    participant Disk as Pasta studies/
+    participant Vite as vite-plugin-studies.ts
+    participant Core as @epart/core (validateEpartYaml)
+    participant Web as React Studio (useStudies)
+
+    Note over Vite,Web: Carga inicial via virtual:epart-studies
+    Agent->>Disk: Salva arquivo .epart.yaml (ou POST /api/studies)
+    Disk->>Vite: chokidar watcher (add / change / unlink)
+    Vite->>Vite: Invalida módulo virtual:epart-studies
+    Vite-->>Web: WebSocket HMR event "epart:studies-updated"
+    Web->>Vite: GET /api/studies (no-store)
+    Vite->>Disk: Lê todos os *.epart.yaml
+    Vite->>Core: validateEpartYaml(rawYaml) para cada arquivo
+    Core-->>Vite: ValidationResult (document + errors + warnings)
+    Vite-->>Web: JSON StudiesPayload
+    Web->>Web: Atualiza Sidebar, ScoreView, FretboardView ou DiagnosticsPanel
+```
+
+Endpoints expostos durante `npm run dev`:
+- **`GET /api/studies`**: lê, valida e retorna todos os `.epart.yaml` ordenados naturalmente.
+- **`POST /api/studies`**: recebe `{ title?, filename?, yaml }`, executa `validateEpartYaml(yaml)` (retorna `400` se inválido), sanitiza o nome do arquivo (`sanitizeStudyFilename`) com verificação estrita de contenção de caminho (`targetPath.startsWith(studiesDir + path.sep)`), grava em `studies/` e dispara `epart:studies-updated`.
+- **Módulo virtual `virtual:epart-studies`**: pré-carrega os estudos validados também para a build estática de produção (`npm run build`).
+
+### 5.2. Arquitetura de Temas & Design Tokens (`src/theme/`)
+
+- **`tokens.ts`**: define a interface `ThemeTokens` segmentada em quatro domínios:
+  - `ui` (superfícies, bordas, textos, acentos, estados de alerta/sucesso, sombras/brilho)
+  - `score` (fundo da pauta, linhas, cabeças de nota, cursor, destaque ativo, loop, tablatura, cifras)
+  - `fretboard` (madeira, pestana, trastes, marcações, cordas, sombreamento de região)
+  - `intervals` (cores semânticas por grau harmônico: `root`, `third`, `fifth`, `seventh`, `scale`, `outside`, `active`).
+- **`themes.ts`**: implementa os presets `vaporwave-dark` (paleta neon de alto contraste) e `light-paper` (estética de partitura impressa).
+- **`ThemeProvider.tsx`**:
+  - Persiste a escolha em `localStorage`.
+  - Injeta todos os tokens como CSS Custom Properties (`--epart-ui-*`, `--epart-score-*`, `--epart-fret-*`, `--epart-interval-*`) no elemento `:root`.
+  - Expõe `useTheme()` para que `ScoreView` (VexFlow) e `FretboardView` (SVG) acessem exatamente as mesmas cores de forma reativa ao alternar temas.
+
+### 5.3. Motor de Áudio e Sincronização Visual (`src/audio/` & `src/hooks/`)
+
+```mermaid
+flowchart LR
+    Doc["EpartDocument ativo"] --> Hook["usePlayback.ts"]
+    Hook --> Engine["AudioEngine.ts"]
+
+    subgraph Scheduler["Web Audio Lookahead (25ms interval, 140ms lookahead)"]
+        Loop["scheduleTick()"]
+        Spans["spans[] (startTime, endTime, measureIndex, bpm)"]
+        Loop --> Spans
+    end
+
+    Engine --> Scheduler
+    Loop --> BassBus["bassGain (smplr electric_bass_finger | Synth)"]
+    Loop --> CompBus["compGain (smplr rhodes/guitar | Synth)"]
+    Loop --> DrumBus["drumsGain (Bateria/Metrônomo Synth)"]
+    Loop --> CountInBus["countInGain (Click 1-2-3-4)"]
+
+    BassBus --> Master["masterGain -> DynamicsCompressor -> AudioContext.destination"]
+    CompBus --> Master
+    DrumBus --> Master
+    CountInBus --> Master
+
+    Spans --> RAF["requestAnimationFrame (60fps) -> getSnapshot()"]
+    RAF --> Visuals["ScoreView (cursor/nota ativa) & FretboardView (casa/acorde ativo)"]
+```
+
+Detalhes-chave do `AudioEngine.ts`:
+- **Grafo de áudio:** 4 barramentos independentes (`bassGain`, `compGain`, `drumsGain`, `countInGain`) somados em `masterGain` → `DynamicsCompressorNode` (proteção contra clipping em acordes densos + graves de `B0`) → saída.
+- **Carregamento resiliente de timbres:** instancia `Soundfont` (`smplr`) de forma preguiçosa na primeira interação do usuário (respeitando políticas de *autoplay* dos navegadores). Enquanto os SoundFonts carregam ou em ambiente offline, os osciladores/filtros Web Audio embutidos assumem transparentemente.
+- **Recursos de treino integrados ao scheduler:**
+  - *Count-in* de 1 compasso antes de iniciar a música.
+  - Loop preciso de compassos (`startMeasure..endMeasure`) sem lacunas temporais.
+  - **Rampa de BPM:** ao completar o último compasso do loop, incrementa `this.bpm` em `stepBpm` até `targetBpm` e notifica a UI via `onBpmChange`.
+  - Ligaduras (*ties*) fundidas em uma única nota contínua de áudio; *staccato* (`[.]`) encurta a duração sonora para `45%`.
+- **Sincronização visual:** `getSnapshot()` consulta `ctx.currentTime` contra o array `spans[]`, determinando em tempo real `currentMeasureIndex`, `currentBeat`, `activeEventId`, `activeEvent` e `activeChord` sem sofrer com *jitter* de timers JS.
+
+### 5.4. Componentes de Interface (`src/components/`)
+
+| Componente | Responsabilidade |
+| --- | --- |
+| `App.tsx` | Orquestrador do estúdio; gerencia modo ativo (`library` vs `backing-builder`), persistência de *scaffolding*, atalho global `Espaço`, seleção de loop `A → B` por clique nos compassos e geração em memória do `BackingBuilder`. |
+| `TopBar.tsx` | Toggles instantâneos de *scaffolding* (`Partitura`, `Tablatura`, `Braço`, `Nomes`, `Graus`, `Dedilhado`, `Cifras/Dicas`), indicador de hot-reload, alternância para o Gerador de Backing e seletor de tema. |
+| `Sidebar.tsx` | Biblioteca de estudos com filtro por modo (`Todos` / `Estudo` / `Backing`), badges de instrumento/BPM/tom/diagnósticos e botão `+ Gerador de Backing`. |
+| `BackingBuilder.tsx` | Construtor interativo de progressões (4/5 cordas, 12 tons, 7 presets, campo livre de cifras, estilo, cama harmônica, compasso, prévia/cópia de `.epart.yaml` e salvamento em `studies/`). |
+| `FretboardView.tsx` | SVG responsivo de 4 ou 5 cordas (`0–20` casas) com camada de fundo (mapa harmônico colorido por grau + filtro de região) e camada de frente (nota ativa + dedilhado). |
+| `ScoreView.tsx` | Renderização VexFlow SVG da clave de fá (`8vb`) + tablatura alinhada, armadura de clave, acidentes por compasso, quiálteras, ligaduras, overlays didáticos e *chord chart* interativo no modo `backing`. |
+| `TransportBar.tsx` | Play/Pause/Stop, indicador de contagem/compasso/volta, slider e input de BPM, configuração de Rampa de BPM, *count-in*, seletores de loop e mixer de 3 canais com *Mute* individual. |
+| `DiagnosticsPanel.tsx` | Exibe erros bloqueantes e avisos ergonômicos com código, linha, compasso, token e sugestão de correção. |
+
+---
+
+## 6. Arquitetura de Testes e Verificação
+
+Configuração central em `vitest.config.ts`, apontando o alias `@epart/core` diretamente para o código-fonte TypeScript durante testes:
+
+- **`packages/core/src/core.test.ts`:** testa perfis de 4/5 cordas, conversão MIDI/pitch/casa, parser de tokens (*carry-over*, tercinas, posição-first), harmonia/voicings/mapa de braço, validador (erros bloqueantes + avisos ergonômicos), padrões de acompanhamento, importador de cifras, matriz completa de **7 presets × 12 tons**, e inspeção MIDI.
+- **`packages/cli/src/cli.test.ts`:** testa `validate`, `from-chords`, `midi-inspect` e `info` com saída textual e JSON.
+- **`apps/web/src/web.test.ts`:** testa integridade da paleta de temas e tokens de intervalo, carregamento/validação do módulo virtual em `vite-plugin-studies.ts`, sanitização de nomes de arquivo (`sanitizeStudyFilename`) e geração em memória do `BackingBuilder`.
+
+---
+
+## 7. Extensibilidade e Caminho para a Fase 2
+
+A separação atual foi desenhada para evoluir sem refatoração do núcleo:
+
+1. **Novos Temas:** basta adicionar uma entrada em `apps/web/src/theme/themes.ts` respeitando `ThemeTokens` e registrá-la em `ThemeId`.
+2. **Novos Instrumentos (Violão, Guitarra, Piano):**
+   - Adicionar novo `InstrumentProfile` em `packages/core/src/instruments.ts`.
+   - Criar `knowledge/<instrumento>/` seguindo a mesma estrutura modular de `knowledge/bass/`.
+   - Adaptar `FretboardView` (ou adicionar um visualizador específico, como teclado para piano) consumindo o mesmo `EpartDocument`.
+3. **Painel de IA Embutido (Fase 2 — Visão A):**
+   - Expor uma rota de API (backend leve ou proxy) que monta o prompt carregando sob demanda os arquivos relevantes de `knowledge/bass/`.
+   - Executar `validateEpartYaml()` do `@epart/core` em loop de autocorreção antes de devolver o `.epart.yaml` pronto ao frontend ou salvar em `studies/`.
+   - Suportar edição localizada por compasso reutilizando o mesmo formato YAML e recarregamento instantâneo do estúdio.

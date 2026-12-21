@@ -1,0 +1,202 @@
+# e-partitura
+
+> Estúdio web didático de partituras, tablatura, braço interativo e prática musical — projetado desde a base para que inteligências artificiais gerem, validem e adaptem estudos de contrabaixo (4 e 5 cordas) com precisão musical e ergonômica.
+
+---
+
+## Visão Geral
+
+O **e-partitura** combina três pilares em um único monorepo TypeScript:
+
+1. **Formato `.epart.yaml` (DSL otimizada para IA) + Validador Determinístico (`@epart/core`)** — sintaxe compacta em altura real (*concert pitch*) com herança rítmica, modos *pitch-first* e *posição-first*, cálculo automático de teoria/intervalos/voicings e validação musical e ergonômica.
+2. **Fluxo Agente-First no Terminal (`@epart/cli` + `knowledge/bass/`)** — comandos para validar estudos, importar cifras, inspecionar arquivos MIDI e consultar estatísticas, apoiados por uma base de conhecimento modular de contrabaixo de 4 e 5 cordas.
+3. **Estúdio Web Interativo (`@epart/web`)** — leitor com *hot-reload* automático sobre a pasta `studies/`, partitura na clave de fá (`8vb`) + tablatura via VexFlow, braço interativo SVG de 4/5 cordas, motor de áudio Web Audio com SoundFonts + fallback sintetizado, mixer de 3 canais, ferramentas de treino e **Gerador Interativo de Progressões (Modo Backing)**.
+
+---
+
+## Funcionalidades
+
+### 1. DSL `.epart.yaml` e Motor de Teoria (`@epart/core`)
+- **Instrumentos nativos:**
+  - `bass_5_beadg` — Contrabaixo 5 cordas (`B0, E1, A1, D2, G2`, 24 casas, clave de fá `8vb`).
+  - `bass_4_eadg` — Contrabaixo 4 cordas (`E1, A1, D2, G2`, 24 casas, clave de fá `8vb`).
+- **Notação compacta de eventos:**
+  - **Pitch-first:** `D2/8@A5:1` (valida coerência física entre nota e casa; sugere posição caso `@corda+casa` seja omitido).
+  - **Posição-first (drills técnicos):** `@B5/16:1 @B7:3 @B6:2 @B8:4` (deriva o pitch real automaticamente para áudio e partitura).
+  - Suporte a pausas (`r`), *ghost notes* (`x`), herança de duração (*carry-over*), pontuações (`.`), tercinas (`t`), ligaduras (`_`) e técnicas (`[h]`, `[p]`, `[/]`, `[\]`, `[S]`, `[P]`, `[.]`).
+  - Múltiplos acordes por compasso (ex.: `"Dm7(2) G7(2)"`).
+- **Teoria musical automática (via `tonal`):**
+  - Resolução de cifras e escalas/modos (com inferência de escala padrão por acorde/tom).
+  - Classificação automática do grau/função harmônica de cada nota (`root`, `third`, `fifth`, `seventh`, `scale`, `outside`).
+  - Geração de mapa completo do braço por acorde/escala.
+  - Geração de *voicings* para a cama harmônica confinados à região média (`C3–G4`) com *voice leading* suave, sem invadir os graves do baixo.
+- **Validador Musical & Ergonômico:**
+  - **Erros bloqueantes:** sintaxe YAML/token inválida, fechamento rítmico divergente da fórmula de compasso, corda/casa inexistente no instrumento, divergência `pitch ↔ @corda+casa` (com sugestão de correção) e cifra/escala inválida.
+  - **Avisos ergonômicos:** abertura excessiva (> 4 casas em passagens rápidas), saltos bruscos (> 7 casas em semicolcheias sem slide) e dedilhado inconsistente.
+- **Padrões de acompanhamento determinísticos:** `metronome_only`, `pop_rock`, `bossa`, `funk`, `jazz_swing` e `ballad`.
+
+### 2. CLI `epart` e Importadores (`@epart/cli`)
+- `epart validate <arquivo-ou-pasta> [--json]` — valida estudos individualmente ou em lote, reportando linha, compasso, token e sugestão.
+- `epart from-chords "<progressão>"` — converte cifras (ex.: `"| Dm7 | G7 | Cmaj7 | % |"`, incluindo subdivisões `"| Dm7(2) G7(2) | Cmaj7 |"`) em um arquivo `.epart.yaml` pronto em `mode: backing`.
+- `epart midi-inspect <arquivo.mid>` — analisa arquivos MIDI (`@tonejs/midi`), identifica BPM, fórmula de compasso, faixas disponíveis, extrai a faixa de baixo quantizada e estima acordes por compasso em formato compacto para consumo por IA.
+- `epart info <arquivo.epart.yaml>` — exibe resumo estruturado de compassos, duração estimada, acordes, contagem de notas, extensão de pitches, casas e cordas utilizadas.
+
+### 3. Estúdio Web (`@epart/web`)
+- **Hot-Reload em tempo real sobre `studies/`:** salvar, criar ou remover qualquer `.epart.yaml` em `studies/` atualiza o navegador instantaneamente, exibindo inclusive erros/avisos de validação na tela (`DiagnosticsPanel`).
+- **Scaffolding Progressivo (camadas ligáveis/desligáveis com persistência):**
+  - Painéis: `Partitura` (Clave de Fá `8vb`), `Tablatura` (4 ou 5 cordas) e `Braço` interativo.
+  - Overlays didáticos: `Nomes` das notas, `Graus` / intervalos (`R`, `b3`, `3`, `5`, `b7`, `7`), `Dedilhado` (`1–4`) e `Cifras/Dicas` por compasso.
+- **Partitura & Tablatura (VexFlow SVG):**
+  - Transposição visual automática `+1 oitava` (`8vb`) para contrabaixo.
+  - Cursor de reprodução sincronizado em tempo real e seleção de loop `A → B` clicando diretamente nos compassos.
+  - Em `mode: backing`, exibe grade de acordes (*chord chart*) interativa com marcação de tempos ao vivo.
+- **Braço Interativo do Baixo (SVG 2 camadas):**
+  - 4 ou 5 cordas (`G` no topo → `B`/`E` embaixo), casas `0–20` com marcações de escala.
+  - **Camada de fundo:** mapa do acorde/escala do compasso atual colorido por função harmônica, com filtro por região do braço (`Todas`, `Auto`, `0–5`, `4–9`, `7–12`, `12–17`) e seletor de rótulo (`Auto` / `Grau` / `Nota`).
+  - **Camada de frente:** destaca a casa exata tocada no instante + dedo da mão esquerda.
+- **Sistema de Temas via Design Tokens:**
+  - Zero cores *hardcoded* nos componentes, SVG do braço ou VexFlow.
+  - Presets prontos: **`vaporwave-dark`** (padrão) e **`light-paper`** (estilo partitura impressa), com troca instantânea no topo e persistência em `localStorage`.
+- **Motor de Áudio & Ferramentas de Prática:**
+  - Scheduler Web Audio com *lookahead* preciso e sincronização visual via `requestAnimationFrame`.
+  - Timbres SoundFont via `smplr` (`electric_bass_finger`, `electric_piano_1`, `acoustic_guitar_nylon`) com **fallback sintetizado offline** automático (baixo com fundamental firme até `B0`, Rhodes/Violão e bateria sintetizada).
+  - **Mixer 3 canais:** volume + *Mute* independentes para **Baixo**, **Harmonia** (Rhodes/Violão) e **Ritmo** (bateria/metrônomo).
+  - **Ferramentas de treino:** atalho `Espaço` (Play/Pause), controle de BPM (40%–150%), **Contagem inicial (*count-in*)** de 1 compasso, **Loop de compassos** e **Rampa de BPM** (`+N BPM` automático a cada volta do loop até o alvo).
+- **Gerador Interativo de Progressões (`BackingBuilder` — Modo Backing):**
+  - Escolha rápida de instrumento (4 ou 5 cordas), tonalidade (`C` a `B`), **7 presets prontos** (Campo Harmônico Maior, Campo Harmônico Menor Natural, `II–V–I` Maior, `II–V–I` Menor, Ciclo de Quartas, Pop `I–V–vi–IV`, Blues 12 Compassos), estilo, cama harmônica e fórmula de compasso.
+  - Editor livre de cifras compatível com o parser de `@epart/core`.
+  - Reprodução imediata em memória com atualização ao vivo do braço, prévia de YAML, botão **"Copiar `.epart.yaml`"** e botão **"Salvar em `studies/`"** (no servidor dev).
+
+### 4. Base de Conhecimento Modular (`knowledge/bass/`)
+Guias curtos e acionáveis consultados por agentes de IA antes de gerar ou adaptar estudos:
+- [instrument.md](knowledge/bass/instrument.md) — afinações, mapeamento do braço, ergonomia e uso estratégico da corda `B`.
+- [harmony-and-shapes.md](knowledge/bass/harmony-and-shapes.md) — campos harmônicos, tríades/tétrades, escalas e conexões por região.
+- [technique-drills.md](knowledge/bass/technique-drills.md) — independência, saltos de cordas, mão direita, abafamento e rampa de velocidade.
+- [grooves-and-styles.md](knowledge/bass/grooves-and-styles.md) — vocabulário de Pop/Rock, Funk, Bossa/MPB, Jazz e Ballad.
+- [dsl-spec.md](knowledge/bass/dsl-spec.md) — referência rápida da sintaxe `.epart.yaml`.
+
+---
+
+## Pré-requisitos
+
+- **Node.js** `>= 20` (testado em Node 22)
+- **npm** `>= 10` (usa *npm workspaces* nativo)
+
+---
+
+## Instalação e Compilação
+
+```bash
+# 1. Instalar dependências de todos os workspaces
+npm install
+
+# 2. Compilar @epart/core, @epart/cli e @epart/web
+npm run build
+```
+
+---
+
+## Como Executar
+
+### Iniciar o Estúdio Web (modo desenvolvimento com hot-reload)
+
+```bash
+npm run dev
+```
+
+Abra o endereço exibido pelo Vite (por padrão **`http://localhost:5173`**).
+
+- Os estudos da pasta `studies/` aparecem automaticamente na barra lateral esquerda.
+- Qualquer edição em `studies/*.epart.yaml` recarrega a partitura e o braço automaticamente sem precisar atualizar a página.
+- Clique em **`♫ Gerador Backing`** (no topo) ou **`+ Gerador de Backing`** (na lateral) para criar e praticar progressões livres em tempo real.
+- Pressione **`Espaço`** para iniciar/pausar a reprodução.
+
+### Usar a CLI `epart`
+
+> Certifique-se de ter rodado `npm run build` ao menos uma vez para gerar `packages/cli/dist/index.js`.
+
+```bash
+# Validar todos os estudos da pasta studies/
+npm run epart -- validate studies/
+
+# Validar um arquivo específico com saída em JSON (ideal para agentes de IA)
+npm run epart -- validate studies/01-campo-harmonico-c-maior.epart.yaml --json
+
+# Exibir resumo detalhado (extensão de notas, casas, cordas, acordes, duração)
+npm run epart -- info studies/02-ii-v-i-bossa-5cordas.epart.yaml
+
+# Gerar um backing a partir de uma cifra e salvar diretamente em studies/
+npm run epart -- from-chords "| Dm7 | G7 | Cmaj7 | A7 |" --key C --instrument bass_5_beadg --style bossa --comp rhodes --tempo 92 --out studies/meu-ii-v-i.epart.yaml
+
+# Inspecionar um arquivo MIDI para extrair faixas, acordes estimados e linha de baixo
+npm run epart -- midi-inspect caminho/para/musica.mid
+npm run epart -- midi-inspect caminho/para/musica.mid --track 1 --max-measures 16 --json
+```
+
+### Rodar Testes Automatizados
+
+```bash
+# Execução única (Vitest)
+npm test
+
+# Modo watch durante desenvolvimento
+npm run test:watch
+```
+
+### Preview da Build de Produção
+
+```bash
+npm run build
+npm run preview -w @epart/web
+```
+
+> Nota: o botão **"Salvar em `studies/`"** e o *hot-reload* utilizam o middleware de desenvolvimento do Vite (`npm run dev`). Na build estática (`preview`), o aplicativo funciona integralmente com os estudos empacotados e o botão **"Copiar `.epart.yaml`"**.
+
+---
+
+## Estudos Iniciais Incluídos (`studies/`)
+
+| Arquivo | Modo | Instrumento | Descrição |
+| --- | --- | --- | --- |
+| `01-campo-harmonico-c-maior.epart.yaml` | `study` | 5 cordas (`BEADG`) | Arpejos tétrades do campo harmônico de Dó maior |
+| `02-ii-v-i-bossa-5cordas.epart.yaml` | `study` | 5 cordas (`BEADG`) | Cadência `II–V–I` em Bossa Nova explorando a corda `B` |
+| `03-independencia-1324.epart.yaml` | `study` | 5 cordas (`BEADG`) | Drill técnico 1-3-2-4 com rampa automática de BPM |
+| `04-backing-campo-g-maior.epart.yaml` | `backing` | 5 cordas (`BEADG`) | Play-along do campo harmônico de Sol maior com violão e bateria |
+
+---
+
+## Estrutura do Repositório
+
+```text
+e-partitura/
+├── package.json                  # npm workspaces + scripts raiz (dev, build, test, epart)
+├── tsconfig.base.json            # Configuração TypeScript compartilhada
+├── vitest.config.ts              # Configuração global de testes (Vitest)
+├── docs/
+│   ├── ARCHITECTURE.md           # Documentação descritiva da arquitetura do sistema
+│   ├── SPEC.md                   # Especificação de produto, DSL e visão de longo prazo
+│   └── IMPLEMENTATION_PLAN.md    # Plano incremental de implementação (Fase 1)
+├── knowledge/
+│   └── bass/                     # Base de conhecimento modular para IA (4 e 5 cordas)
+├── studies/                      # Estudos .epart.yaml observados com hot-reload
+├── packages/
+│   ├── core/                     # @epart/core — DSL, teoria, validador, backing, importadores
+│   └── cli/                      # @epart/cli  — binário `epart` (validate, from-chords, midi-inspect, info)
+└── apps/
+    └── web/                      # @epart/web  — Estúdio React + Vite + VexFlow + Fretboard SVG + Áudio
+```
+
+---
+
+## Documentação Adicional
+
+- **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — Arquitetura técnica detalhada, diagramas de fluxo, responsabilidades de cada módulo, motor de áudio, temas e extensibilidade.
+- **[docs/SPEC.md](docs/SPEC.md)** — Visão de produto, especificação da DSL `.epart.yaml` e estratégia Fase 1 → Fase 2.
+- **[docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)** — Etapas executadas na Fase 1 e preparação para a Fase 2.
+
+---
+
+## Roadmap
+
+- **Fase 1 (Concluída):** Núcleo musical (`@epart/core`), CLI (`@epart/cli`), importadores de cifra/MIDI, base de conhecimento `knowledge/bass/`, Estúdio Web com hot-reload, VexFlow, braço SVG interativo, sistema de temas, motor de áudio/mixer/rampa de BPM e Gerador Interativo de Progressões (`BackingBuilder`).
+- **Fase 2 (Planejada):** Painel/chat de IA embutido diretamente no navegador reutilizando `knowledge/bass/` e `validateEpartYaml()` em loop fechado, edição localizada por compasso e expansão para outros instrumentos (guitarra, violão, piano).
