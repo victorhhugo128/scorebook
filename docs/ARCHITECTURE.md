@@ -237,7 +237,7 @@ Detalhes-chave do `AudioEngine.ts`:
 
 ### 5.4. Páginas e Componentes de Interface
 
-As páginas ficam no *hash* do endereço (`src/routes.ts` e `src/hooks/useRoute.ts`), o que dispensa regras de servidor na build estática. Ir para a Biblioteca pausa a reprodução, porque lá não há barra de transporte.
+As páginas ficam no *hash* do endereço (`src/routes.ts` e `src/hooks/useRoute.ts`), o que dispensa regras de servidor na build estática. Ir para a Biblioteca ou para o Progresso pausa a reprodução, porque lá não há barra de transporte.
 
 Tamanhos de texto e raios de canto vêm das escalas no topo de `src/styles/global.css`.
 
@@ -247,7 +247,7 @@ O que é do usuário fica por estudo (chave: o `id`, ou seja, o caminho do arqui
 - `src/practice-store.ts`: grava primeiro no `localStorage` e depois envia só as novidades para `data/progress.json`. Com o servidor desligado, elas seguem na próxima sincronização (ao abrir o app ou voltar à janela). Na primeira vez, importa o que as versões anteriores guardavam no navegador.
 - `vite-plugin-practice.ts`: troca o arquivo de uma vez só, para uma queda não o deixar pela metade; um arquivo ilegível é guardado com outro nome, nunca sobrescrito.
 - `src/study-settings.ts`: BPM, loop, rampa e mixer. Guarda só o que difere do arquivo, para que mudanças no `.epart.yaml` continuem valendo.
-- `src/progress.ts` e `src/hooks/useProgress.ts`: registro da prática e totais por estudo (tempo, última vez e maior BPM), somados das sessões.
+- `src/progress.ts` e `src/hooks/useProgress.ts`: registro da prática e totais por estudo (tempo, última vez e maior BPM), somados das sessões. Também calcula o que a página Progresso mostra: tempo por dia ou semana, dias seguidos, BPM por dia e estudos parados. O que veio das versões anteriores (`imported`) não tem data certa e fica fora do gráfico de tempo.
 - `src/hooks/useStored.ts`: preferências que ficam só no navegador (ordem da biblioteca, ajustes do braço), sincronizadas entre abas.
 
 Ao recarregar a lista, `useStudies` mantém os objetos dos arquivos que não mudaram (`reuseUnchanged`): um objeto novo contaria como edição do estudo aberto e pararia a música. A rolagem automática fica em `src/score-follow.ts` (cálculo) e `src/hooks/useFollowPlayhead.ts`.
@@ -267,6 +267,7 @@ Componentes em `src/components/`:
 | `FretboardView.tsx` | SVG responsivo de 4 a 6 cordas (`0–20` casas) com camada de fundo (mapa harmônico colorido por grau + filtro de região) e camada de frente (nota ativa + dedilhado). |
 | `ScoreView.tsx` | Renderização VexFlow SVG da pauta (clave de fá, de sol ou sistema duplo do piano) + tablatura alinhada, armadura de clave, acidentes por compasso, quiálteras, ligaduras, overlays didáticos. A divisão em linhas fica em `src/score-layout.ts`. |
 | `ChordChart.tsx` | Grade de acordes (*chord chart*) interativa, usada no modo `backing` ou com partitura e tablatura desligadas. |
+| `ProgressPage.tsx` | Página Progresso: resumo da semana, gráfico de tempo, estudos parados e BPM por estudo. Os gráficos são HTML e SVG com as cores do tema, têm leitura por mouse e setas do teclado e uma tabela com os mesmos valores. |
 | `PrintSheet.tsx` | Folha A4 do **Exportar PDF**: monta o estudo inteiro fora da tela, com `PRINT_THEME`, e chama `window.print()`. Reusa os compassos do `ScoreView` e o `ChordChart`; margens e numeração ficam em `@page`, no `global.css`. |
 | `TransportBar.tsx` | Play/Pause/Stop, posição, BPM e loop sempre visíveis; painéis `Treino` (*count-in*, subdivisão, rampa de BPM, ritmo), `Mixer` (3 canais com *Mute*) e atalhos de teclado. |
 | `DiagnosticsPanel.tsx` | Exibe erros bloqueantes e avisos ergonômicos com código, linha, compasso, token e sugestão de correção. |
@@ -281,6 +282,7 @@ Configuração central em `vitest.config.ts`, apontando o alias `@epart/core` di
 - **`packages/cli/src/cli.test.ts`:** testa `validate`, `from-chords`, `midi-inspect` e `info` com saída textual e JSON.
 - **`apps/web/src/pages.test.ts`:** testa rotas, busca e filtros da biblioteca e nomes dos tons.
 - **`apps/web/src/practice.test.ts`:** testa ajustes por estudo, progresso, recarga da lista e rolagem automática.
+- **`apps/web/src/progress.test.ts`:** testa os cálculos da página Progresso.
 - **`apps/web/src/score-layout.test.ts`:** testa a divisão da partitura em linhas e a escolha entre pauta e grade de acordes.
 - **`apps/web/src/web.test.ts`:** testa integridade da paleta de temas e tokens de intervalo, carregamento/validação do módulo virtual em `vite-plugin-studies.ts`, sanitização de nomes de arquivo (`sanitizeStudyFilename`) e geração em memória do `LiveLab`.
 

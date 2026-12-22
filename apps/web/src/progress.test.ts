@@ -1,0 +1,114 @@
+import { describe, expect, it } from 'vitest';
+import { validateEpartYaml } from '@epart/core';
+import type { PracticeSession } from './practice-data';
+import {
+  idleStudies,
+  practiceStreak,
+  practiceTimeline,
+  progressByStudy,
+  tempoHistory,
+  timeAxisTicks,
+} from './progress';
+import type { StudyEntry } from './types/studies';
+
+/** A Wednesday. */
+const now = new Date(2026, 4, 13, 12).getTime();
+const at = (daysAgo: number, hour = 10) => new Date(2026, 4, 13 - daysAgo, hour).getTime();
+
+const session = (
+  studyId: string,
+  startedAt: number,
+  seconds: number,
+  extra: Partial<PracticeSession> = {},
+): PracticeSession => ({ studyId, startedAt, endedAt: startedAt + seconds * 1000, seconds, ...extra });
+
+const byId = (...list: PracticeSession[]) => Object.fromEntries(list.map((s, i) => [String(i), s]));
+
+describe('practice timeline', () => {
+  const sessions = byId(
+    session('a', at(0), 60),
+    session('b', at(0, 0), 30),
+    session('a', at(3), 100), // Sunday
+    session('a', at(4, 23), 200), // Saturday
+    session('a', at(40), 999),
+    session('old', at(1), 5000, { imported: true }),
+  );
+
+  it('adds up each day, leaving out what is older or has no real date', () => {
+    const days = practiceTimeline(sessions, 'day', 5, now);
+    expect(days.map((d) => d.seconds)).toEqual([200, 100, 0, 0, 90]);
+    expect(days[4].start).toBe(at(0, 0));
+    expect(days[4].end).toBe(at(-1, 0));
+  });
+
+  it('starts the weeks on Sunday', () => {
+    const weeks = practiceTimeline(sessions, 'week', 2, now);
+    expect(weeks.map((w) => w.seconds)).toEqual([200, 190]);
+    expect(weeks[1].start).toBe(at(3, 0));
+    expect(weeks[0].end).toBe(weeks[1].start);
+  });
+
+  it('puts round values on the axis, up to the longest time or above it', () => {
+    expect(timeAxisTicks(0)).toEqual([0, 300]);
+    expect(timeAxisTicks(150)).toEqual([0, 300]);
+    expect(timeAxisTicks(35 * 60).map((s) => s / 60)).toEqual([0, 10, 20, 30, 40]);
+    expect(timeAxisTicks(4 * 3600).map((s) => s / 3600)).toEqual([0, 1, 2, 3, 4]);
+    for (const hours of [0.3, 1.7, 9, 17, 61]) {
+      const ticks = timeAxisTicks(hours * 3600);
+      expect(ticks.at(-1)).toBeGreaterThanOrEqual(hours * 3600);
+      expect(ticks.length).toBeLessThanOrEqual(5);
+    }
+  });
+});
+
+describe('practice streak', () => {
+  const streak = (...daysAgo: number[]) =>
+    practiceStreak(byId(...daysAgo.map((d) => session('a', at(d), 60))), now);
+
+  it('counts days in a row, and waits for the end of today to break', () => {
+    expect(streak()).toBe(0);
+    expect(streak(0)).toBe(1);
+    expect(streak(0, 0, 1, 2, 4)).toBe(3);
+    expect(streak(1, 2)).toBe(2);
+    expect(streak(2, 3)).toBe(0);
+  });
+});
+
+describe('tempo history', () => {
+  it('keeps the best of each day in order, skipping sessions without a held tempo', () => {
+    const history = tempoHistory(
+      byId(
+        session('a', at(0, 9), 60, { maxBpm: 90 }),
+        session('a', at(5), 60, { maxBpm: 70 }),
+        session('a', at(0, 11), 60, { maxBpm: 84 }),
+        session('a', at(2), 60),
+        session('b', at(1), 60),
+      ),
+    );
+    expect(history).toEqual({
+      a: [
+        { day: at(5, 0), bpm: 70 },
+        { day: at(0, 0), bpm: 90 },
+      ],
+    });
+  });
+});
+
+describe('idle studies', () => {
+  it('lists what was practiced and left for a week, the longest first', () => {
+    const studies = ['new', 'recent', 'week', 'month'].map((id): StudyEntry => {
+      const filename = `${id}.epart.yaml`;
+      const validation = validateEpartYaml('');
+      return { id, filename, relativePath: filename, mtimeMs: 0, rawYaml: '', validation };
+    });
+    const log = progressByStudy(
+      byId(
+        session('recent', at(6), 60),
+        session('week', at(7, 23), 60),
+        session('month', at(30), 60),
+        session('deleted', at(90), 60),
+      ),
+    );
+    expect(idleStudies(studies, log, now).map((s) => s.id)).toEqual(['month', 'week']);
+  });
+});

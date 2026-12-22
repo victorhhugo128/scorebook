@@ -6,6 +6,7 @@ import { KeyboardView } from './components/KeyboardView';
 import { LibraryPage } from './components/LibraryPage';
 import { LiveLab } from './components/LiveLab';
 import { PrintSheet, type PrintJob } from './components/PrintSheet';
+import { ProgressPage } from './components/ProgressPage';
 import { ScoreView } from './components/ScoreView';
 import { StudyChat } from './components/StudyChat';
 import { StudyDrawer } from './components/StudyDrawer';
@@ -103,6 +104,7 @@ export function App() {
 
   const isLabMode = route.page === 'live-lab';
   const isLibrary = route.page === 'library';
+  const hasPlayer = isLabMode || route.page === 'practice';
   const isLibraryRef = useRef(isLibrary);
   isLibraryRef.current = isLibrary;
 
@@ -173,11 +175,11 @@ export function App() {
     activeDocument?.measures.length ?? 0,
   );
 
-  // The library has no transport bar, so nothing may keep sounding there
+  // Without a transport bar to stop it, nothing may keep sounding
   const { pause } = playback;
   useEffect(() => {
-    if (isLibrary) pause();
-  }, [isLibrary, pause]);
+    if (!hasPlayer) pause();
+  }, [hasPlayer, pause]);
 
   // "Entrar agora": must run after usePlayback has loaded the new document
   const { play } = playback;
@@ -275,7 +277,7 @@ export function App() {
   // Hands-free practice keyboard shortcuts (Space, Shift+Space, R, H, D, C, L, M, [, ], and G in Toque Livre)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (isLibrary || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (!hasPlayer || e.ctrlKey || e.metaKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -415,7 +417,7 @@ export function App() {
       <TopBar
         page={route.page}
         studyId={selectedId}
-        instrument={isLibrary ? null : (activeDocument?.instrumentProfile ?? null)}
+        instrument={hasPlayer ? (activeDocument?.instrumentProfile ?? null) : null}
         scaffolding={scaffolding}
         onToggleScaffolding={handleToggleScaffolding}
       />
@@ -490,6 +492,10 @@ export function App() {
             </LiveLab>
           )}
 
+          {route.page === 'progress' && (
+            <ProgressPage studies={studies} sessions={practice.sessions} progress={progress} />
+          )}
+
           {route.page === 'practice' && (
             <main className="workspace-main">
               {selectedEntry ? (
@@ -543,7 +549,7 @@ export function App() {
         )}
       </div>
 
-      {!isLibrary && (
+      {hasPlayer && (
         <TransportBar
           document={activeDocument}
           snapshot={playback.snapshot}

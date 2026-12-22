@@ -1,0 +1,407 @@
+import React, { useMemo, useState } from 'react';
+import { useStored } from '../hooks/useStored';
+import { studyTitle } from '../library';
+import type { PracticeData } from '../practice-data';
+import {
+  formatLastPracticed,
+  formatPracticeTime,
+  idleStudies,
+  practiceStreak,
+  practiceTimeline,
+  sortByRecent,
+  tempoHistory,
+  timeAxisTicks,
+  type ProgressLog,
+  type TempoPoint,
+  type TimelineSlot,
+  type TimelineUnit,
+} from '../progress';
+import { routeHref } from '../routes';
+import type { StudyEntry } from '../types/studies';
+import { Icon } from './Icon';
+
+export interface ProgressPageProps {
+  studies: StudyEntry[];
+  sessions: PracticeData['sessions'];
+  progress: ProgressLog;
+}
+
+/** How far back each view goes, and how many slots apart its dates are written. */
+const TIMELINES: Record<TimelineUnit, { label: string; count: number; labelEvery: number }> = {
+  day: { label: 'Últimos 30 dias', count: 30, labelEvery: 7 },
+  week: { label: 'Últimas 12 semanas', count: 12, labelEvery: 3 },
+};
+
+const MAX_IDLE = 6;
+
+const shortDate = (time: number) =>
+  new Date(time).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+
+const fullDate = (time: number) => new Date(time).toLocaleDateString('pt-BR');
+
+const timeOrNone = (seconds: number) => (seconds > 0 ? formatPracticeTime(seconds) : 'Sem prática');
+
+function slotName(slot: TimelineSlot, unit: TimelineUnit): string {
+  if (unit === 'week') return `Semana de ${shortDate(slot.start)}`;
+  const weekday = new Date(slot.start).toLocaleDateString('pt-BR', { weekday: 'short' });
+  return `${weekday} ${shortDate(slot.start)}`;
+}
+
+/** Left and right arrows, Home and End walk through the points of a chart. */
+function stepOnKey(
+  e: React.KeyboardEvent,
+  count: number,
+  current: number | null,
+  select: (index: number) => void,
+): void {
+  const last = count - 1;
+  const from = current ?? last;
+  const target = {
+    ArrowLeft: Math.max(0, from - 1),
+    ArrowRight: Math.min(last, from + 1),
+    Home: 0,
+    End: last,
+  }[e.key];
+  if (target === undefined) return;
+  e.preventDefault();
+  select(target);
+}
+
+/** Sits over a point without ever leaving the chart, whichever side the point is on. */
+const ChartTooltip: React.FC<{ percent: number; value: string; label: string }> = ({
+  percent,
+  value,
+  label,
+}) => (
+  <div
+    className="chart-tooltip"
+    role="status"
+    style={{ left: `${percent}%`, transform: `translateX(-${percent}%)` }}
+  >
+    <strong>{value}</strong> {label}
+  </div>
+);
+
+const TimeChart: React.FC<{ slots: TimelineSlot[]; unit: TimelineUnit }> = ({ slots, unit }) => {
+  const [active, setActive] = useState<number | null>(null);
+  const ticks = timeAxisTicks(Math.max(...slots.map((s) => s.seconds)));
+  const top = ticks[ticks.length - 1];
+  const { label, labelEvery } = TIMELINES[unit];
+  const activeSlot = active === null ? undefined : slots[active];
+
+  return (
+    <div className="time-chart">
+      <div className="time-chart-axis" aria-hidden="true">
+        {ticks.map((tick) => (
+          <span key={tick} style={{ bottom: `${(tick / top) * 100}%` }}>
+            {tick === 0 ? '0' : formatPracticeTime(tick)}
+          </span>
+        ))}
+      </div>
+      <div
+        className="time-chart-plot"
+        role="group"
+        aria-label={`Tempo de prática, ${label.toLowerCase()}. Use as setas para ler cada valor.`}
+        tabIndex={0}
+        onFocus={() => setActive((i) => i ?? slots.length - 1)}
+        onBlur={() => setActive(null)}
+        onPointerLeave={() => setActive(null)}
+        onKeyDown={(e) => stepOnKey(e, slots.length, active, setActive)}
+      >
+        {ticks.map((tick) => (
+          <span
+            key={tick}
+            className="time-chart-grid"
+            style={{ bottom: `${(tick / top) * 100}%` }}
+          />
+        ))}
+        {slots.map((slot, i) => (
+          <div
+            key={slot.start}
+            className={`time-chart-slot${i === active ? ' is-active' : ''}`}
+            onPointerEnter={() => setActive(i)}
+          >
+            {slot.seconds > 0 && (
+              <span className="time-chart-bar" style={{ height: `${(slot.seconds / top) * 100}%` }} />
+            )}
+            {(slots.length - 1 - i) % labelEvery === 0 && (
+              <span className="time-chart-date" aria-hidden="true">
+                {shortDate(slot.start)}
+              </span>
+            )}
+          </div>
+        ))}
+        {active !== null && activeSlot && (
+          <ChartTooltip
+            percent={((active + 0.5) / slots.length) * 100}
+            value={timeOrNone(activeSlot.seconds)}
+            label={slotName(activeSlot, unit)}
+          />
+        )}
+      </div>
+    </div>
+  );
+};
+
+/** One study's tempo over the days; it only makes sense from the second day on. */
+const TempoChart: React.FC<{ points: TempoPoint[]; title: string }> = ({ points, title }) => {
+  const [active, setActive] = useState<number | null>(null);
+  const first = points[0];
+  const last = points[points.length - 1];
+  const bpms = points.map((p) => p.bpm);
+  const low = Math.min(...bpms);
+  const range = Math.max(...bpms) - low;
+  const spots = points.map((p) => ({
+    x: ((p.day - first.day) / (last.day - first.day)) * 100,
+    // A tempo that never changed runs through the middle
+    y: range === 0 ? 50 : (1 - (p.bpm - low) / range) * 100,
+  }));
+  const shown = active ?? points.length - 1;
+
+  const selectNearest = (e: React.PointerEvent<HTMLDivElement>) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    const x = ((e.clientX - box.left) / box.width) * 100;
+    const distances = spots.map((spot) => Math.abs(spot.x - x));
+    setActive(distances.indexOf(Math.min(...distances)));
+  };
+
+  return (
+    <div
+      className="tempo-chart"
+      role="group"
+      aria-label={`BPM por dia em ${title}. Use as setas para ler cada valor.`}
+      tabIndex={0}
+      onFocus={() => setActive((i) => i ?? points.length - 1)}
+      onBlur={() => setActive(null)}
+      onPointerMove={selectNearest}
+      onPointerLeave={() => setActive(null)}
+      onKeyDown={(e) => stepOnKey(e, points.length, active, setActive)}
+    >
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+        <polyline points={spots.map(({ x, y }) => `${x},${y}`).join(' ')} />
+      </svg>
+      {active !== null && (
+        <span className="tempo-chart-crosshair" style={{ left: `${spots[shown].x}%` }} />
+      )}
+      <span
+        className="tempo-chart-dot"
+        style={{ left: `${spots[shown].x}%`, top: `${spots[shown].y}%` }}
+      />
+      {active !== null && (
+        <ChartTooltip
+          percent={spots[shown].x}
+          value={`${points[shown].bpm} BPM`}
+          label={fullDate(points[shown].day)}
+        />
+      )}
+    </div>
+  );
+};
+
+const DataTable: React.FC<{ columns: [string, string]; rows: Array<[string, string]> }> = ({
+  columns,
+  rows,
+}) => (
+  <details className="chart-table">
+    <summary>Ver em tabela</summary>
+    <table>
+      <thead>
+        <tr>
+          {columns.map((name) => (
+            <th key={name} scope="col">
+              {name}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map(([name, value]) => (
+          <tr key={name}>
+            <th scope="row">{name}</th>
+            <td>{value}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </details>
+);
+
+const TempoCard: React.FC<{ entry: StudyEntry; points: TempoPoint[] }> = ({ entry, points }) => {
+  const title = studyTitle(entry);
+  const best = Math.max(...points.map((p) => p.bpm));
+  const [first] = points;
+  return (
+    <article className="panel-card tempo-card">
+      <a className="study-card-title" href={routeHref({ page: 'practice', studyId: entry.id })}>
+        {title}
+      </a>
+      <p>
+        <strong className="tempo-card-best">{best} BPM</strong>{' '}
+        <small>
+          {best > first.bpm && `+${best - first.bpm} `}
+          {points.length > 1 ? 'desde' : 'em'} {fullDate(first.day)}
+        </small>
+      </p>
+      {points.length > 1 ? (
+        <>
+          <TempoChart points={points} title={title} />
+          <DataTable
+            columns={['Dia', 'Maior BPM']}
+            rows={points.map((p) => [fullDate(p.day), String(p.bpm)])}
+          />
+        </>
+      ) : (
+        <small>O gráfico aparece quando você praticar em outro dia.</small>
+      )}
+    </article>
+  );
+};
+
+const Stat: React.FC<{ label: string; value: string; note: string }> = ({ label, value, note }) => (
+  <div className="panel-card stat-tile">
+    <span className="study-card-meta">{label}</span>
+    <strong className="stat-tile-value">{value}</strong>
+    <small>{note}</small>
+  </div>
+);
+
+export const ProgressPage: React.FC<ProgressPageProps> = ({ studies, sessions, progress }) => {
+  const [unit, changeUnit] = useStored<TimelineUnit>('epart-progress-unit-v1', 'day');
+  const now = Date.now();
+
+  const history = useMemo(() => tempoHistory(sessions), [sessions]);
+  const withTempo = useMemo(
+    () => sortByRecent(studies, progress).filter((entry) => history[entry.id]),
+    [studies, progress, history],
+  );
+  const all = Object.values(sessions);
+
+  if (all.length === 0) {
+    return (
+      <main className="library-page">
+        <h1 className="page-title">Progresso</h1>
+        <p className="empty-note">
+          Nada por aqui ainda. O tempo e o BPM são registrados sozinhos enquanto um estudo toca.
+        </p>
+        <a className="btn btn-primary progress-start" href={routeHref({ page: 'library' })}>
+          Escolher um estudo
+        </a>
+      </main>
+    );
+  }
+
+  const [lastWeek, thisWeek] = practiceTimeline(sessions, 'week', 2, now);
+  const streak = practiceStreak(sessions, now);
+  const practicedToday = practiceTimeline(sessions, 'day', 1, now)[0].seconds > 0;
+  const total = all.reduce((sum, s) => sum + s.seconds, 0);
+  const practicedCount = new Set(all.map((s) => s.studyId)).size;
+  const slots = practiceTimeline(sessions, unit, TIMELINES[unit].count, now);
+  const idle = idleStudies(studies, progress, now).slice(0, MAX_IDLE);
+
+  return (
+    <main className="library-page">
+      <h1 className="page-title">Progresso</h1>
+
+      <div className="stat-grid">
+        <Stat
+          label="Esta semana"
+          value={timeOrNone(thisWeek.seconds)}
+          note={`Semana passada: ${timeOrNone(lastWeek.seconds).toLowerCase()}`}
+        />
+        <Stat
+          label="Dias seguidos"
+          value={String(streak)}
+          note={
+            practicedToday
+              ? 'Hoje já conta'
+              : streak > 0
+                ? 'Pratique hoje para manter'
+                : 'Pratique hoje para começar'
+          }
+        />
+        <Stat
+          label="Tempo total"
+          value={formatPracticeTime(total)}
+          note={`Em ${practicedCount} ${practicedCount === 1 ? 'estudo' : 'estudos'}`}
+        />
+      </div>
+
+      <section className="panel-card" aria-labelledby="progress-time">
+        <div className="panel-card-header">
+          <h2 id="progress-time" className="side-panel-title">
+            Tempo de prática
+          </h2>
+          <div className="segmented-control" role="group" aria-label="Período">
+            {(Object.keys(TIMELINES) as TimelineUnit[]).map((key) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={unit === key}
+                className={`segmented-btn${unit === key ? ' active' : ''}`}
+                onClick={() => changeUnit(() => key)}
+              >
+                {TIMELINES[key].label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="progress-card-body">
+          <TimeChart key={unit} slots={slots} unit={unit} />
+          {all.some((s) => s.imported) && (
+            <small>
+              O tempo de antes do registro por sessão entra só no total, porque não tem data.
+            </small>
+          )}
+          <DataTable
+            columns={[unit === 'day' ? 'Dia' : 'Semana', 'Tempo']}
+            rows={[...slots].reverse().map((s) => [slotName(s, unit), timeOrNone(s.seconds)])}
+          />
+        </div>
+      </section>
+
+      {idle.length > 0 && (
+        <section className="progress-section" aria-labelledby="progress-idle">
+          <h2 id="progress-idle" className="side-panel-title">
+            Parados há mais tempo
+          </h2>
+          <ul className="panel-card idle-list">
+            {idle.map((entry) => (
+              <li key={entry.id}>
+                <span className="continue-card-text">
+                  <span className="study-card-title">{studyTitle(entry)}</span>
+                  <span className="study-card-meta">
+                    Praticado {formatLastPracticed(progress[entry.id].lastAt, now)}
+                  </span>
+                </span>
+                <a
+                  className="btn"
+                  href={routeHref({ page: 'practice', studyId: entry.id })}
+                  aria-label={`Retomar ${studyTitle(entry)}`}
+                >
+                  <Icon name="play" />
+                  Retomar
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {withTempo.length > 0 && (
+        <section className="progress-section" aria-labelledby="progress-tempo">
+          <div>
+            <h2 id="progress-tempo" className="side-panel-title">
+              BPM por estudo
+            </h2>
+            <small>O maior BPM que você manteve por 4 compassos seguidos em cada dia.</small>
+          </div>
+          <div className="library-grid">
+            {withTempo.map((entry) => (
+              <TempoCard key={entry.id} entry={entry} points={history[entry.id]} />
+            ))}
+          </div>
+        </section>
+      )}
+    </main>
+  );
+};

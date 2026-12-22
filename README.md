@@ -45,10 +45,11 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
 - `epart info <arquivo.epart.yaml>` — exibe resumo estruturado de compassos, duração estimada, acordes, contagem de notas, extensão de pitches, casas e cordas utilizadas.
 
 ### 3. Estúdio Web (`@epart/web`)
-- **Três páginas**, cada uma com endereço próprio (o botão voltar do navegador funciona e cada estudo tem seu link):
+- **Quatro páginas**, cada uma com endereço próprio (o botão voltar do navegador funciona e cada estudo tem seu link):
   - **Biblioteca** (`#/biblioteca`): todos os estudos, com busca, favoritos e filtros por tipo, instrumento, tom e nível. **Continuar** abre o último estudo praticado, e a lista pode ser ordenada pelos mais recentes.
   - **Praticar** (`#/praticar/<estudo>`): a partitura e os controles de reprodução. O app abre aqui, no último estudo. Troque de estudo pelas setas ou pela lista `☰`.
   - **Toque Livre** (`#/toque-livre`): o laboratório de progressões.
+  - **Progresso** (`#/progresso`): tempo de prática por dia ou por semana, dias seguidos, evolução do BPM em cada estudo e os estudos parados há uma semana ou mais, com um botão para retomar.
 - **Hot-Reload em tempo real sobre `data/studies/`:** salvar, criar ou remover qualquer `.epart.yaml` em `data/studies/` atualiza o navegador instantaneamente, exibindo inclusive erros/avisos de validação na tela (`DiagnosticsPanel`).
 - **Deletar com volta:** depois de deletar um estudo, o aviso oferece **Desfazer** por 10 segundos, e o arquivo volta idêntico.
 - **Memória de cada estudo:** BPM, loop, rampa e mixer voltam como você deixou. O app também registra cada sessão de prática, com data, duração e o maior BPM mantido por 4 compassos seguidos. Tudo fica em `data/progress.json`, igual em qualquer navegador deste computador; sem o servidor local, fica no navegador até ele voltar.

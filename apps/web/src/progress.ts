@@ -1,4 +1,4 @@
-import type { PracticeData } from './practice-data';
+import type { PracticeData, PracticeSession } from './practice-data';
 import type { StudyEntry } from './types/studies';
 
 export interface StudyProgress {
@@ -46,6 +46,108 @@ export function sortByRecent(studies: readonly StudyEntry[], log: ProgressLog): 
   return [...studies].sort((a, b) => (log[b.id]?.lastAt ?? 0) - (log[a.id]?.lastAt ?? 0));
 }
 
+function startOfDay(time: number): number {
+  return new Date(time).setHours(0, 0, 0, 0);
+}
+
+/** How many midnights lie between two moments. */
+function daysBetween(from: number, to: number): number {
+  // Rounded because a day may have 23 or 25 hours
+  return Math.round((startOfDay(to) - startOfDay(from)) / 86_400_000);
+}
+
+export type TimelineUnit = 'day' | 'week';
+
+/** A day or a week, from its first midnight to the one that ends it. */
+export interface TimelineSlot {
+  start: number;
+  end: number;
+  seconds: number;
+}
+
+/** Practice time in each of the last days, or weeks starting on Sunday, oldest first. */
+export function practiceTimeline(
+  sessions: PracticeData['sessions'],
+  unit: TimelineUnit,
+  count: number,
+  now: number,
+): TimelineSlot[] {
+  const startOf = (slotsAgo: number) => {
+    const date = new Date(startOfDay(now));
+    const weekday = unit === 'week' ? date.getDay() : 0;
+    date.setDate(date.getDate() - weekday - slotsAgo * (unit === 'week' ? 7 : 1));
+    return date.getTime();
+  };
+  const slots = Array.from({ length: count }, (_, i) => ({
+    start: startOf(count - 1 - i),
+    end: startOf(count - 2 - i),
+    seconds: 0,
+  }));
+  for (const { startedAt, seconds, imported } of Object.values(sessions)) {
+    // Those are totals: nobody knows which days they were spread over
+    if (imported) continue;
+    const slot = slots.find(({ start, end }) => startedAt >= start && startedAt < end);
+    if (slot) slot.seconds += seconds;
+  }
+  return slots;
+}
+
+/** Days in a row with practice. Today only counts once practiced, but does not break it before. */
+export function practiceStreak(sessions: PracticeData['sessions'], now: number): number {
+  const practiced = new Set(Object.values(sessions).map((s) => daysBetween(s.startedAt, now)));
+  const first = practiced.has(0) ? 0 : 1;
+  let day = first;
+  while (practiced.has(day)) day += 1;
+  return day - first;
+}
+
+export interface TempoPoint {
+  /** Midnight of the day. */
+  day: number;
+  bpm: number;
+}
+
+/** Fastest tempo held on each day a study was practiced, oldest first, by study id. */
+export function tempoHistory(
+  sessions: PracticeData['sessions'],
+): Readonly<Record<string, TempoPoint[]>> {
+  const history: Record<string, TempoPoint[]> = {};
+  const byDate = (a: PracticeSession, b: PracticeSession) => a.startedAt - b.startedAt;
+  for (const { studyId, startedAt, maxBpm } of Object.values(sessions).sort(byDate)) {
+    if (!maxBpm) continue;
+    const points = (history[studyId] ??= []);
+    const day = startOfDay(startedAt);
+    const last = points.at(-1);
+    if (last?.day === day) last.bpm = Math.max(last.bpm, maxBpm);
+    else points.push({ day, bpm: maxBpm });
+  }
+  return history;
+}
+
+/** Days without practice after which a study counts as left aside. */
+const IDLE_DAYS = 7;
+
+/** Studies once practiced and since left aside, the longest first. */
+export function idleStudies(
+  studies: readonly StudyEntry[],
+  log: ProgressLog,
+  now: number,
+): StudyEntry[] {
+  return studies
+    .filter(({ id }) => log[id] && daysBetween(log[id].lastAt, now) >= IDLE_DAYS)
+    .sort((a, b) => log[a.id].lastAt - log[b.id].lastAt);
+}
+
+/** Round values for a time axis, from zero to at least the given time. */
+export function timeAxisTicks(seconds: number): number[] {
+  const minutes = seconds / 60;
+  const step =
+    [5, 10, 15, 30, 60, 120, 180, 240].find((s) => minutes <= s * 4) ??
+    Math.ceil(minutes / 4 / 60) * 60;
+  const count = Math.max(1, Math.ceil(minutes / step));
+  return Array.from({ length: count + 1 }, (_, i) => i * step * 60);
+}
+
 export function formatPracticeTime(seconds: number): string {
   const minutes = Math.floor(seconds / 60);
   if (minutes < 1) return 'menos de 1 min';
@@ -55,9 +157,7 @@ export function formatPracticeTime(seconds: number): string {
 }
 
 export function formatLastPracticed(lastAt: number, now: number): string {
-  const startOfDay = (time: number) => new Date(time).setHours(0, 0, 0, 0);
-  // Rounded because a day may have 23 or 25 hours
-  const days = Math.round((startOfDay(now) - startOfDay(lastAt)) / 86_400_000);
+  const days = daysBetween(lastAt, now);
   if (days <= 0) return 'hoje';
   if (days === 1) return 'ontem';
   if (days <= 30) return `há ${days} dias`;
