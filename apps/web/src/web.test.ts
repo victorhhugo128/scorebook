@@ -2,9 +2,21 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { buildBackingYamlFromChords, validateEpartYaml } from '@epart/core';
+import { buildBackingYamlFromChords, PROGRESSION_PRESETS, validateEpartYaml } from '@epart/core';
 import { createInitialBackingBuilderState } from './components/BackingBuilder';
 import { findNextPlayableNoteEvent } from './audio/AudioEngine';
+import {
+  advanceOnLoop,
+  buildLabDocument,
+  cancelQueued,
+  createInitialLiveLabState,
+  rollProgression,
+  presetProgression,
+  submitProgression,
+  transposeProgression,
+  uniqueTitle,
+  updateLabSettings,
+} from './live-lab';
 import {
   getHarmonicFunctionColor,
   getIntervalColor,
@@ -18,6 +30,7 @@ import {
   resolveStudyFilePath,
   sanitizeStudyFilename,
   studiesPlugin,
+  uniqueStudyFilename,
 } from '../vite-plugin-studies';
 
 describe('@epart/web theme architecture', () => {
@@ -180,6 +193,103 @@ describe('BackingBuilder state & live generation', () => {
     expect(validation.valid).toBe(true);
     expect(validation.document?.instrument).toBe('bass_5_beadg');
     expect(validation.document?.measures.length).toBe(8);
+  });
+});
+
+describe('Toque Livre (live lab)', () => {
+  it('starts with a playable in-memory progression and rolls a different one', () => {
+    const lab = createInitialLiveLabState();
+    const built = buildLabDocument(lab.current, lab.sound);
+    expect(built.invalidChords).toEqual([]);
+    expect(built.validation.valid).toBe(true);
+    expect(built.validation.document?.measures.length).toBe(8);
+    expect(rollProgression(lab, lab.current.text).text).not.toBe(lab.current.text);
+  });
+
+  it('enters immediately when stopped and waits for the loop to close while playing', () => {
+    const lab = createInitialLiveLabState();
+    const next = rollProgression(lab, lab.current.text);
+
+    const stopped = submitProgression(lab, next, false);
+    expect(stopped.current).toEqual(next);
+    expect(stopped.history).toEqual([lab.current]);
+
+    const playing = submitProgression(lab, next, true);
+    expect(playing.current).toBe(lab.current);
+    const wrapped = advanceOnLoop(playing);
+    expect(wrapped.current).toEqual(next);
+    expect(wrapped.queued).toBeNull();
+  });
+
+  it('evolves automatically only after the configured number of passes', () => {
+    let lab = updateLabSettings(createInitialLiveLabState(), { evolution: 'fourths', every: 2 });
+    const first = lab.current;
+    expect(lab.queued).toMatchObject({ auto: true, progression: { key: 'F' } });
+    lab = advanceOnLoop(lab);
+    expect(lab.current).toBe(first);
+    lab = advanceOnLoop(lab);
+    expect(lab.current.key).toBe('F');
+    expect(lab.queued?.progression.key).toBe('Bb');
+  });
+
+  it('applies the sound of a preset once, without changing tempo while playing', () => {
+    const lab = createInitialLiveLabState();
+    const slow = PROGRESSION_PRESETS.find((p) => p.id === 'slow_blues_6_8')!;
+
+    const stopped = submitProgression(lab, presetProgression(slow, 'A', true), false);
+    expect(stopped.sound).toMatchObject({ time: '6/8', tempo: slow.defaultTempo });
+    expect(stopped.current.sound).toBeUndefined();
+
+    const queued = submitProgression(lab, presetProgression(slow, 'A', false), true);
+    expect(queued.sound).toBe(lab.sound);
+    expect(advanceOnLoop(queued).sound).toMatchObject({ time: '6/8', tempo: lab.sound.tempo });
+  });
+
+  it('exports what is playing as valid YAML at any tempo the transport allows', () => {
+    const lab = createInitialLiveLabState();
+    for (const tempo of [30, 137, 280]) {
+      const { yaml, validation } = buildLabDocument(
+        lab.current,
+        { ...lab.sound, tempo },
+        { countIn: false, fills: false },
+      );
+      expect(validation.errors).toEqual([]);
+      expect(validateEpartYaml(yaml).document).toMatchObject({
+        tempo: { default: tempo },
+        backing: { count_in: false, fills: false },
+      });
+    }
+  });
+
+  it('never reuses the title or file of an existing study when saving', () => {
+    expect(uniqueTitle('Blues', [])).toBe('Blues');
+    expect(uniqueTitle('Blues', ['Blues', 'Blues 2'])).toBe('Blues 3');
+
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epart-unique-'));
+    try {
+      expect(uniqueStudyFilename(dir, 'blues.epart.yaml')).toBe('blues.epart.yaml');
+      fs.writeFileSync(path.join(dir, 'blues.epart.yaml'), 'x');
+      expect(uniqueStudyFilename(dir, 'blues.epart.yaml')).toBe('blues-2.epart.yaml');
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('transposes chords and title, and cancelling restores the current key', () => {
+    const lab = createInitialLiveLabState();
+    const base = {
+      text: '[A] | Dm7 | G7 | Cmaj7 |',
+      title: 'Progressão Maior em C (4c)',
+      key: 'C' as const,
+      isMinor: false,
+    };
+    const moved = transposeProgression(base, 'Eb');
+    expect(moved.text).toBe('[A] | Fm7 | Bb7 | Ebmaj7 |');
+    expect(moved.title).toBe('Progressão Maior em Eb (4c)');
+
+    const queued = submitProgression({ ...lab, current: base }, moved, true);
+    expect(queued.key).toBe('Eb');
+    expect(cancelQueued(queued)).toMatchObject({ key: 'C', queued: null });
   });
 });
 

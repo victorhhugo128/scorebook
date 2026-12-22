@@ -1,0 +1,258 @@
+import {
+  buildBackingYamlFromChords,
+  buildPresetProgression,
+  generateChordProgression,
+  getBackingStyleInfo,
+  MUSICAL_KEYS,
+  transposeChordProgressionText,
+  validateEpartYaml,
+  type BackingStyle,
+  type CompInstrument,
+  type GeneratorBarCount,
+  type GeneratorComplexity,
+  type GeneratorMode,
+  type InstrumentId,
+  type MusicalKey,
+  type ProgressionPresetInfo,
+  type ValidationResult,
+} from '@epart/core';
+
+/*
+ * State logic for "Toque Livre" (live lab). Everything here is in-memory only;
+ * a file is written to studies/ only when the player explicitly saves.
+ */
+
+export type LabEvolution = 'repeat' | 'new' | 'semitone' | 'fourths';
+export type LabEvery = 1 | 2 | 4;
+
+export interface LabProgression {
+  text: string;
+  title: string;
+  key: MusicalKey;
+  isMinor: boolean;
+  /** Sound the progression brings along (presets); applied once, when it enters. */
+  sound?: Partial<LabSound>;
+}
+
+export interface LabSound {
+  instrument: InstrumentId;
+  style: BackingStyle;
+  comp: CompInstrument;
+  time: string;
+  tempo: number;
+}
+
+export interface LiveLabState {
+  sound: LabSound;
+  key: MusicalKey;
+  mode: GeneratorMode;
+  bars: GeneratorBarCount;
+  complexity: GeneratorComplexity;
+  evolution: LabEvolution;
+  /** How many passes each progression lasts before evolving. */
+  every: LabEvery;
+  current: LabProgression;
+  /** Progression waiting for the loop to close; `auto` ones wait for `every` passes. */
+  queued: { progression: LabProgression; auto: boolean } | null;
+  loopsPlayed: number;
+  /** Previously played progressions, most recent first. */
+  history: LabProgression[];
+}
+
+export type LabSettings = Pick<LiveLabState, 'mode' | 'bars' | 'complexity' | 'evolution' | 'every'>;
+
+const HISTORY_LIMIT = 8;
+const MAX_REROLLS = 12;
+const FLAT_KEYS = new Set<MusicalKey>(['F', 'Bb', 'Eb', 'Ab', 'Db']);
+
+export function shiftMusicalKey(current: MusicalKey, semitones: number): MusicalKey {
+  const idx = Math.max(0, MUSICAL_KEYS.indexOf(current));
+  return MUSICAL_KEYS[(((idx + semitones) % 12) + 12) % 12];
+}
+
+export function prefersFlats(key: MusicalKey): boolean {
+  return FLAT_KEYS.has(key);
+}
+
+export function labKeyLabel(progression: Pick<LabProgression, 'key' | 'isMinor'>): string {
+  return progression.isMinor ? `${progression.key}m` : progression.key;
+}
+
+function isMinorMode(mode: GeneratorMode): boolean {
+  return mode === 'minor' || mode === 'dorian';
+}
+
+/** Rolls a progression from the lab settings, avoiding an immediate repeat of `avoidText`. */
+export function rollProgression(
+  settings: Pick<LiveLabState, 'key' | 'mode' | 'bars' | 'complexity'> & {
+    sound: Pick<LabSound, 'style'>;
+  },
+  avoidText?: string,
+): LabProgression {
+  const { key, mode, bars, complexity } = settings;
+  const options = { key, mode, bars, complexity, style: settings.sound.style };
+  let result = generateChordProgression(options);
+  for (let i = 0; i < MAX_REROLLS && result.progression === avoidText; i++) {
+    result = generateChordProgression(options);
+  }
+  return {
+    text: result.progression,
+    title: result.title,
+    key: settings.key,
+    isMinor: isMinorMode(settings.mode),
+  };
+}
+
+export function transposeProgression(
+  progression: LabProgression,
+  nextKey: MusicalKey,
+): LabProgression {
+  const semitones =
+    (MUSICAL_KEYS.indexOf(nextKey) - MUSICAL_KEYS.indexOf(progression.key) + 12) % 12;
+  const next = { ...progression, key: nextKey };
+  return {
+    ...next,
+    text: transposeChordProgressionText(progression.text, semitones, prefersFlats(nextKey)),
+    title: progression.title.replace(/\bem [A-G][#b]?m?(?=\s|$)/, `em ${labKeyLabel(next)}`),
+  };
+}
+
+/** Classic preset in the given key; keeps the running tempo unless `withTempo`. */
+export function presetProgression(
+  preset: ProgressionPresetInfo,
+  key: MusicalKey,
+  withTempo: boolean,
+): LabProgression {
+  const isMinor = Boolean(preset.isMinor);
+  return {
+    text: buildPresetProgression(preset.id, key),
+    title: `${preset.name} em ${labKeyLabel({ key, isMinor })}`,
+    key,
+    isMinor,
+    sound: {
+      style: preset.defaultStyle,
+      comp: preset.defaultComp,
+      time: preset.time,
+      ...(withTempo ? { tempo: preset.defaultTempo } : {}),
+    },
+  };
+}
+
+/** Prepares the next automatic progression, unless the player has already queued one. */
+function withAutoQueue(state: LiveLabState): LiveLabState {
+  if (state.queued && !state.queued.auto) return state;
+  if (state.evolution === 'repeat') return { ...state, queued: null };
+  const progression =
+    state.evolution === 'new'
+      ? rollProgression(state, state.current.text)
+      : transposeProgression(
+          state.current,
+          shiftMusicalKey(state.current.key, state.evolution === 'semitone' ? 1 : 5),
+        );
+  return { ...state, queued: { progression, auto: true } };
+}
+
+/** Makes a progression the current one right away. */
+export function enterProgression(state: LiveLabState, progression: LabProgression): LiveLabState {
+  const { sound, ...current } = progression;
+  const history = [
+    state.current,
+    ...state.history.filter((h) => h.text !== state.current.text),
+  ]
+    .filter((h) => h.text !== progression.text)
+    .slice(0, HISTORY_LIMIT);
+  return withAutoQueue({
+    ...state,
+    sound: sound ? { ...state.sound, ...sound } : state.sound,
+    key: progression.key,
+    current,
+    queued: null,
+    loopsPlayed: 0,
+    history,
+  });
+}
+
+/** While playing, waits for the end of the loop; otherwise enters immediately. */
+export function submitProgression(
+  state: LiveLabState,
+  progression: LabProgression,
+  isPlaying: boolean,
+): LiveLabState {
+  if (!isPlaying) return enterProgression(state, progression);
+  return { ...state, key: progression.key, queued: { progression, auto: false } };
+}
+
+/** Called each time the loop closes. */
+export function advanceOnLoop(state: LiveLabState): LiveLabState {
+  const loopsPlayed = state.loopsPlayed + 1;
+  const { queued } = state;
+  if (queued && (!queued.auto || loopsPlayed >= state.every)) {
+    return enterProgression(state, queued.progression);
+  }
+  return { ...state, loopsPlayed };
+}
+
+export function cancelQueued(state: LiveLabState): LiveLabState {
+  return withAutoQueue({ ...state, key: state.current.key, queued: null });
+}
+
+export function updateLabSettings(
+  state: LiveLabState,
+  patch: Partial<LabSettings>,
+): LiveLabState {
+  const next = { ...state, ...patch };
+  const keepsQueue = Object.keys(patch).every((k) => k === 'every');
+  return keepsQueue ? next : withAutoQueue(next);
+}
+
+/** Appends " 2", " 3"… when a study with this title already exists. */
+export function uniqueTitle(title: string, taken: readonly string[]): string {
+  let candidate = title;
+  for (let n = 2; taken.includes(candidate); n++) candidate = `${title} ${n}`;
+  return candidate;
+}
+
+/** Builds the playable document in memory; the YAML is what gets saved on demand. */
+export function buildLabDocument(
+  progression: LabProgression,
+  sound: LabSound,
+  extras: { countIn?: boolean; fills?: boolean } = {},
+): { yaml: string; validation: ValidationResult; invalidChords: string[] } {
+  const built = buildBackingYamlFromChords(progression.text, {
+    title: progression.title,
+    key: labKeyLabel(progression),
+    ...sound,
+    ...extras,
+  });
+  return {
+    yaml: built.yaml,
+    validation: validateEpartYaml(built.yaml),
+    invalidChords: built.invalidChords,
+  };
+}
+
+export function createInitialLiveLabState(): LiveLabState {
+  const settings = {
+    key: 'C' as MusicalKey,
+    mode: 'major' as GeneratorMode,
+    bars: 8 as GeneratorBarCount,
+    complexity: 'intermediate' as GeneratorComplexity,
+  };
+  const info = getBackingStyleInfo('pop_rock');
+  return {
+    ...settings,
+    sound: {
+      instrument: 'bass_5_beadg',
+      style: info.id,
+      comp: info.defaultComp,
+      time: info.defaultTime,
+      tempo: info.defaultTempo,
+    },
+    evolution: 'repeat',
+    every: 2,
+    current: rollProgression({ ...settings, sound: { style: info.id } }),
+    queued: null,
+    loopsPlayed: 0,
+    history: [],
+  };
+}
