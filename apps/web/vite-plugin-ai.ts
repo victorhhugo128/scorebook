@@ -41,10 +41,10 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
 /** A request the player has to fix; the message can be shown as is. */
 class BadRequestError extends Error {}
 
-type ClaudeModule = typeof import('./ai/claude');
+type ProviderModule = typeof import('./ai/provider');
 type JsonHandler = (
   body: Record<string, unknown>,
-  claude: ClaudeModule,
+  provider: ProviderModule,
   signal: AbortSignal,
 ) => Promise<object>;
 
@@ -63,9 +63,9 @@ function aiRoute(handler: JsonHandler, logError: (message: string) => void) {
       let describeError: (error: unknown) => string | undefined = () => undefined;
       try {
         const body = await readJsonBody(req);
-        const claude = await import('./ai/claude');
-        describeError = claude.describeClaudeError;
-        sendJson(res, 200, { ok: true, ...(await handler(body, claude, abort.signal)) });
+        const provider = await import('./ai/provider');
+        describeError = provider.describeProviderError;
+        sendJson(res, 200, { ok: true, ...(await handler(body, provider, abort.signal)) });
       } catch (error) {
         if (abort.signal.aborted) return;
         if (error instanceof BadRequestError) {
@@ -96,9 +96,9 @@ function readRange(value: unknown): MeasureRange | undefined {
   return { start: start!, end: end! };
 }
 
-/** Dev-only routes that write and edit studies with Claude; the credential never reaches the browser. */
+/** Dev-only routes that write and edit studies with AI; the credential never reaches the browser. */
 export function aiPlugin(options: { knowledgeDir: string }): Plugin {
-  const generate: JsonHandler = async (body, claude, signal) => {
+  const generate: JsonHandler = async (body, provider, signal) => {
     const request = readRequestText(body.request);
     const instrument = INSTRUMENT_LIST.find(({ id }) => id === body.instrument)?.id;
     if (!instrument) throw new BadRequestError('Escolha um instrumento.');
@@ -106,12 +106,12 @@ export function aiPlugin(options: { knowledgeDir: string }): Plugin {
     const { yaml, title, attempts } = await generateStudy(
       request,
       instrument,
-      claude.openClaudeConversation(system, signal),
+      provider.openConversation(system, signal),
     );
     return { yaml, title, attempts };
   };
 
-  const edit: JsonHandler = async (body, claude, signal) => {
+  const edit: JsonHandler = async (body, provider, signal) => {
     const request = readRequestText(body.request);
     const range = readRange(body.range);
     const yaml = typeof body.yaml === 'string' ? body.yaml : '';
@@ -129,7 +129,7 @@ export function aiPlugin(options: { knowledgeDir: string }): Plugin {
       yaml,
       request,
       range,
-      claude.openClaudeConversation(system, signal, sanitizeHistory(body.history)),
+      provider.openConversation(system, signal, sanitizeHistory(body.history)),
     );
   };
 

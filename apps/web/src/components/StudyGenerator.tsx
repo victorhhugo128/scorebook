@@ -15,7 +15,7 @@ interface GenerateResponse {
   error?: string;
 }
 
-/** Sidebar form that asks Claude, through the local server, for a new study. */
+/** Sidebar form that asks the AI, through the local server, for a new study. */
 export const StudyGenerator: React.FC<StudyGeneratorProps> = ({ onSave, onCreated }) => {
   const [request, setRequest] = useState('');
   const [instrument, setInstrument] = useState<InstrumentId>('bass_5_beadg');

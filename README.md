@@ -73,8 +73,8 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
   - Ao fechar o loop pode repetir, trazer uma nova progressão, subir um semitom ou andar em ciclo de 4ªs, a cada 1, 2 ou 4 voltas.
 
 - **Gerar estudo com IA (servidor dev):**
-  - Descreva o estudo na barra lateral; o Claude escreve o `.epart.yaml` com base nos guias do instrumento escolhido, o validador devolve erros e avisos de ergonomia para correção (até 3 tentativas) e o resultado é salvo em `studies/` e aberto.
-  - A chamada parte do servidor local, então a credencial nunca chega ao navegador. O uso é cobrado na sua conta da API da Anthropic.
+  - Descreva o estudo na barra lateral; a IA escreve o `.epart.yaml` com base nos guias do instrumento escolhido, o validador devolve erros e avisos de ergonomia para correção (até 3 tentativas) e o resultado é salvo em `studies/` e aberto.
+  - A chamada parte do servidor local, então a credencial nunca chega ao navegador. O uso é cobrado na sua conta do serviço de IA.
 
 - **Conversar com a IA sobre um estudo (servidor dev):**
   - Tire dúvidas ou peça mudanças no estudo aberto. Selecione compassos na partitura para alterar só eles; o resto do arquivo fica intacto.
@@ -134,11 +134,21 @@ Abra o endereço exibido pelo Vite (por padrão **`http://localhost:5173`**).
 - Clique em **`Toque Livre`** para improvisar sobre progressões geradas na hora e salvar as que quiser guardar.
 - Pressione **`Espaço`** para iniciar/pausar a reprodução.
 
-Para gerar estudos com IA, autentique-se antes de iniciar o servidor:
+Para usar a IA, defina a variável de ambiente `AI_API_KEY` com a sua chave antes de iniciar o servidor. No PowerShell:
 
-```bash
-ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
+```powershell
+$env:AI_API_KEY = "sua-chave"
+npm run dev
 ```
+
+O padrão é a DeepSeek. Qualquer serviço compatível com o protocolo *chat completions* funciona; basta apontar para ele:
+
+| Variável | Padrão | Para que serve |
+| --- | --- | --- |
+| `AI_API_KEY` | — | Chave do serviço (obrigatória) |
+| `AI_BASE_URL` | `https://api.deepseek.com` | Endereço da API, sem `/chat/completions` |
+| `AI_MODEL` | `deepseek-flash` | Modelo usado |
+| `AI_EFFORT` | `low` (só na DeepSeek) | Quanto o modelo pensa antes de responder; `high` demora minutos |
 
 ### Usar a CLI `epart`
 

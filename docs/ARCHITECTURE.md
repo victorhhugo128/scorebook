@@ -174,7 +174,7 @@ Endpoints expostos durante `npm run dev`:
 - **`GET /api/studies`**: lê, valida e retorna todos os `.epart.yaml` ordenados naturalmente.
 - **`POST /api/studies`**: recebe `{ title?, filename?, yaml }`, executa `validateEpartYaml(yaml)` (retorna `400` se inválido), sanitiza o nome do arquivo (`sanitizeStudyFilename`) com verificação estrita de contenção de caminho (`targetPath.startsWith(studiesDir + path.sep)`), grava em `studies/` e dispara `epart:studies-updated`.
 - **`PUT /api/studies`**: recebe `{ relativePath, yaml, expectedYaml }` e regrava o estudo só se o arquivo ainda tiver o conteúdo esperado (senão, `409`).
-- **`POST /api/generate`** e **`POST /api/edit`**: criam e alteram estudos com o Claude (seção 7).
+- **`POST /api/generate`** e **`POST /api/edit`**: criam e alteram estudos com IA (seção 7).
 - **Módulo virtual `virtual:epart-studies`**: pré-carrega os estudos validados também para a build estática de produção (`npm run build`).
 
 ### 5.2. Arquitetura de Temas & Design Tokens (`src/theme/`)
@@ -265,6 +265,6 @@ A separação atual foi desenhada para evoluir sem refatoração do núcleo:
    - Escolher o timbre em `LEAD_SOUNDS` (`AudioEngine.ts`).
    - Para uma família nova, criar `knowledge/<família>/`, carregada pela IA junto com `dsl-spec.md`.
 3. **Painel de IA Embutido (Fase 2 — Visão A):**
-   - `vite-plugin-ai.ts` expõe `POST /api/generate` e `POST /api/edit` no servidor dev e monta o prompt com os guias do instrumento; `ai/claude.ts` fala com a API.
+   - `vite-plugin-ai.ts` expõe `POST /api/generate` e `POST /api/edit` no servidor dev e monta o prompt com os guias do instrumento; `ai/provider.ts` é o único arquivo que conhece o serviço de IA usado; fala o protocolo *chat completions* e é configurado por `AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL` e `AI_EFFORT`.
    - `ai/study-generator.ts` executa `validateEpartYaml()` em loop de autocorreção (até 3 tentativas), sem depender da rede. Erros precisam ser corrigidos; avisos de ergonomia também voltam para a IA, mas não invalidam o resultado.
    - `ai/study-editor.ts` responde sobre um estudo existente e, com compassos selecionados, pede só esses compassos e os encaixa com `replaceMeasures`.
