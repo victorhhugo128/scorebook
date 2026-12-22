@@ -58,7 +58,7 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
 - **Partitura & Tablatura (VexFlow SVG):**
   - Transposição visual automática `+1 oitava` (`8vb`) para contrabaixo.
   - Rolagem automática: a página acompanha a música e mostra a próxima linha no último compasso da atual.
-  - Cursor de reprodução sincronizado em tempo real e seleção de loop `A → B` clicando diretamente nos compassos.
+  - Cursor de reprodução sincronizado em tempo real e seleção de loop `A → B` clicando no primeiro e no último compasso do trecho (`Shift` + clique muda o fim).
   - Em `mode: backing`, exibe grade de acordes (*chord chart*) interativa com marcação de tempos ao vivo.
 - **Braço Interativo do Baixo (SVG 2 camadas):**
   - 4 ou 5 cordas (`G` no topo → `B`/`E` embaixo), casas `0–20` com marcações de escala.

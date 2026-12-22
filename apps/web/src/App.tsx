@@ -28,6 +28,7 @@ import {
 } from './live-lab';
 import { favoriteIds, toggleFavorite } from './practice-data';
 import { practiceStore } from './practice-store';
+import { loopAfterClick } from './loop-selection';
 import type { ScaffoldingSettings, StudyEntry } from './types/studies';
 
 const SCAFFOLDING_STORAGE_KEY = 'epart-scaffolding-v1';
@@ -92,7 +93,6 @@ export function App() {
   const favorites = useMemo(() => favoriteIds(practice), [practice]);
   /** Study to go back to if its deletion is undone. */
   const reopenIdRef = useRef<string | null>(null);
-  const loopAnchorRef = useRef<number | null>(null);
   const labRestartRef = useRef<boolean>(false);
   const hasLocalServer = import.meta.env.DEV;
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
@@ -127,7 +127,6 @@ export function App() {
   }, [route.page, selectedId]);
 
   useEffect(() => {
-    loopAnchorRef.current = null;
     setDrawerOpen(false);
     setFileError(null);
   }, [route.page, selectedId]);
@@ -228,7 +227,6 @@ export function App() {
       let nextSelectedId: string | null = null;
       if (isDeletingCurrent) {
         playback.stop();
-        loopAnchorRef.current = null;
         const neighbour = studies[selectedIndex + 1] ?? studies[selectedIndex - 1];
         nextSelectedId = neighbour?.id ?? null;
       }
@@ -327,42 +325,19 @@ export function App() {
     (measureIndex: number, shiftKey: boolean) => {
       if (!activeDocument) return;
 
-      if (shiftKey && loopAnchorRef.current !== null) {
-        const start = Math.min(loopAnchorRef.current, measureIndex);
-        const end = Math.max(loopAnchorRef.current, measureIndex);
-        playback.setLoop({ enabled: true, startMeasure: start, endMeasure: end });
-        return;
-      }
-
-      if (loopAnchorRef.current === null) {
-        loopAnchorRef.current = measureIndex;
-        playback.setLoop({
-          enabled: true,
-          startMeasure: measureIndex,
-          endMeasure: measureIndex,
-        });
-        playback.seekMeasure(measureIndex);
-      } else if (loopAnchorRef.current === measureIndex) {
-        loopAnchorRef.current = null;
-        playback.setLoop({
-          enabled: true,
-          startMeasure: 0,
-          endMeasure: Math.max(0, activeDocument.measures.length - 1),
-        });
-      } else {
-        const start = Math.min(loopAnchorRef.current, measureIndex);
-        const end = Math.max(loopAnchorRef.current, measureIndex);
-        loopAnchorRef.current = null;
-        playback.setLoop({ enabled: true, startMeasure: start, endMeasure: end });
-        playback.seekMeasure(start);
-      }
+      const { length } = activeDocument.measures;
+      const next = loopAfterClick(playback.loop, measureIndex, length, shiftKey);
+      playback.setLoop(next);
+      // Clicking the only measure picked lets go of it, and the music goes on from where it is
+      const { startMeasure, endMeasure } = playback.loop;
+      const wasOnlyThis = startMeasure === measureIndex && endMeasure === measureIndex;
+      if (!shiftKey && !wasOnlyThis) playback.seekMeasure(next.startMeasure);
     },
     [activeDocument, playback],
   );
 
   const handleResetLoop = useCallback(() => {
     if (!activeDocument) return;
-    loopAnchorRef.current = null;
     playback.setLoop({
       enabled: true,
       startMeasure: 0,

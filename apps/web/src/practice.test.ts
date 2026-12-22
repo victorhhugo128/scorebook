@@ -10,6 +10,7 @@ import {
   sortByRecent,
   sustainedBpm,
 } from './progress';
+import { loopAfterClick } from './loop-selection';
 import { findUpcomingLine, followScrollTop } from './score-follow';
 import {
   applyStored,
@@ -148,6 +149,36 @@ describe('reloading the studies', () => {
     expect(after[0]).toBe(before[0]);
     expect(after[1]).not.toBe(before[1]);
     expect(after.map((s) => s.id)).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('choosing the loop on the score', () => {
+  const loop = (startMeasure: number, endMeasure: number, enabled = true) => ({
+    enabled,
+    startMeasure,
+    endMeasure,
+  });
+
+  it('takes the first click as one end and the second as the other', () => {
+    expect(loopAfterClick(loop(0, 7), 2, 8)).toEqual(loop(2, 2));
+    expect(loopAfterClick(loop(2, 2), 5, 8)).toEqual(loop(2, 5));
+    expect(loopAfterClick(loop(5, 5), 2, 8)).toEqual(loop(2, 5));
+    expect(loopAfterClick(loop(0, 0), 7, 8)).toEqual(loop(0, 7));
+  });
+
+  it('starts over from a finished range or a loop that is off', () => {
+    expect(loopAfterClick(loop(2, 5), 6, 8)).toEqual(loop(6, 6));
+    expect(loopAfterClick(loop(2, 2, false), 6, 8)).toEqual(loop(6, 6));
+  });
+
+  it('goes back to the whole piece when the only measure is clicked again', () => {
+    expect(loopAfterClick(loop(2, 2), 2, 8)).toEqual(loop(0, 7));
+  });
+
+  it('changes a range with shift', () => {
+    expect(loopAfterClick(loop(2, 5), 7, 8, true)).toEqual(loop(2, 7));
+    expect(loopAfterClick(loop(2, 5), 3, 8, true)).toEqual(loop(2, 3));
+    expect(loopAfterClick(loop(2, 5), 0, 8, true)).toEqual(loop(0, 5));
   });
 });
 

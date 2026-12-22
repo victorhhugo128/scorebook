@@ -1043,6 +1043,9 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
             </>
           )}
         </p>
+        {isPartialLoop && loopStart === loopEnd && (
+          <span className="score-hint">Clique em outro para completar o trecho</span>
+        )}
         {isPartialLoop ? (
           <button
             type="button"
@@ -1056,7 +1059,10 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
             <Icon name="close" size={14} />
           </button>
         ) : (
-          <span className="score-hint">Clique em um compasso para repetir um trecho</span>
+          <span className="score-hint">
+            {loopEnabled && 'Repetindo a música toda · '}
+            Clique em um compasso para repetir um trecho
+          </span>
         )}
       </div>
 
