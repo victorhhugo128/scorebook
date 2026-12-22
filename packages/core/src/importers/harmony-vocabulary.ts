@@ -71,7 +71,13 @@ export const DEGREES: Record<HarmonyMode, Record<string, DegreeInfo>> = {
     'V/IV': ['1P', '7', 'D', 3, 'intermediate', true],
     v: ['5P', 'm7', 'S', 0, 'jazz'],
     subV: ['2m', '7', 'D', 3, 'jazz', true],
+    bII: ['2m', 'maj7', 'S', 0, 'jazz'],
+    bIII: ['3m', 'maj7', 'T', 0, 'jazz'],
+    // Diminished chords that rise are dominants; the ones that fall only connect the basses
+    'biii°': ['3m', 'dim', 'S', 0, 'intermediate'],
+    '#v°': ['5A', 'dim', 'D', 0, 'intermediate'],
     '#i°': ['1A', 'dim', 'D', 0, 'jazz'],
+    '#ii°': ['2A', 'dim', 'D', 0, 'jazz'],
     '#iv°': ['4A', 'dim', 'S', 0, 'jazz'],
   }),
   minor: degrees({
@@ -87,6 +93,11 @@ export const DEGREES: Record<HarmonyMode, Record<string, DegreeInfo>> = {
     bII: ['2m', 'maj7', 'S', 2, 'intermediate'],
     'V/iv': ['1P', '7', 'D', 5, 'intermediate', true],
     'V/V': ['2M', '7', 'D', 4, 'intermediate', true],
+    // Chromatic line inside the tonic: root, major 7th, minor 7th, major 6th
+    iT: ['1P', 'm', 'T', 0, 'intermediate'],
+    iM: ['1P', 'm(maj7)', 'T', 0, 'intermediate'],
+    i6: ['1P', 'm6', 'T', 0, 'intermediate'],
+    '#iv°': ['4A', 'dim', 'S', 0, 'intermediate'],
     'v°': ['5P', 'm7b5', 'S', 0, 'jazz'],
     'vi°': ['6M', 'm7b5', 'S', 0, 'jazz'],
     subV: ['2m', '7', 'D', 3, 'jazz', true],
@@ -181,7 +192,7 @@ export const PHRASES: Record<HarmonyMode, Record<HarmonyLevel, SlotTable>> = {
         [6, 'I V/V ii V', JAZZ],
         [5, 'I V/vi IV iv', POP],
         [4, 'I V/V IV I', POP],
-        [3, 'bVI bVII I I', ROCK],
+        [4, 'I biii° ii V', JAZZ],        [3, 'bVI bVII I I', ROCK],
       ],
       open: [
         [10, 'I V/ii ii V', JAZZ],
@@ -191,7 +202,7 @@ export const PHRASES: Record<HarmonyMode, Record<HarmonyLevel, SlotTable>> = {
         [6, 'I V/vi vi IV', POP],
         [6, 'I V/V ii V', JAZZ],
         [6, 'ii V I V/ii', JAZZ],
-        [5, 'I V/vi IV iv', POP],
+        [5, 'I biii° ii V', JAZZ],        [5, 'I V/vi IV iv', POP],
       ],
       bridge: [
         [8, 'V/IV IV V/V V', ['rock', 'groove', 'jazz']],
@@ -199,7 +210,7 @@ export const PHRASES: Record<HarmonyMode, Record<HarmonyLevel, SlotTable>> = {
         [7, 'IV iv iii V/ii', JAZZ],
         [7, 'V/vi vi V/V V'],
         [5, 'IV iv I V/ii', SOFT],
-        [4, 'bVI bVII I V', ROCK],
+        [4, 'IV V-#v° vi V/ii', SOFT],        [4, 'bVI bVII I V', ROCK],
       ],
       cadence: [
         [8, 'V/ii ii V I', JAZZ],
@@ -218,7 +229,8 @@ export const PHRASES: Record<HarmonyMode, Record<HarmonyLevel, SlotTable>> = {
         [6, 'ii V I-V/ii ii-V'],
         [5, 'I V/ii ii subV'],
         [4, 'iii-V/ii ii-V I-vi ii-V'],
-      ],
+        [3, 'I-#i° ii-#ii° iii-V/ii ii-V'],
+        [3, 'I bIII bVI bII'],      ],
       open: [
         [10, 'I-V/ii ii-V iii-V/ii ii-V'],
         [9, 'I-vi ii-V I-vi ii-V'],
@@ -226,10 +238,11 @@ export const PHRASES: Record<HarmonyMode, Record<HarmonyLevel, SlotTable>> = {
         [7, 'I vii-V/vi vi V/ii'],
         [7, 'I #i° ii V'],
         [5, 'I V/ii ii subV'],
+        [5, 'I-#i° ii-#ii° iii-V/ii ii-V'],
       ],
       bridge: [
         [9, 'v-V/IV IV iv-bVII I'],
-        [8, 'V/vi V/ii V/V V'],
+        [5, 'ii V iii-V/ii ii-V'],        [8, 'V/vi V/ii V/V V'],
         [8, 'vii-V/vi vi vi-V/V ii-V'],
         [7, 'IV iv-bVII iii-V/ii ii-V'],
         [5, 'IV #iv° I-V/ii ii-V'],
@@ -239,7 +252,7 @@ export const PHRASES: Record<HarmonyMode, Record<HarmonyLevel, SlotTable>> = {
         [8, 'ii-V iii-V/ii ii-V I'],
         [7, 'iii-V/ii ii-V I-V/ii ii-V'],
         [6, 'iv bVII I ii-V'],
-        [5, 'ii subV I I'],
+        [5, 'iii-biii° ii-V I I'],        [5, 'ii subV I I'],
       ],
     },
   },
@@ -287,12 +300,14 @@ export const PHRASES: Record<HarmonyMode, Record<HarmonyLevel, SlotTable>> = {
         [6, 'i VI V/V V', JAZZ],
         [5, 'i IV VI V', ['groove', 'pop']],
         [3, 'i bII V i', ['latin', 'jazz']],
-      ],
+        [5, 'iT-iM i-i6 iv V', ['pop', 'latin', 'jazz']],      ],
       open: [
         [9, 'i V/iv iv V'],
         [8, 'i III IV VI', ROCK],
         [6, 'i VI V/V V', JAZZ],
         [5, 'i IV VI V', ['groove', 'pop']],
+        [6, 'iT-iM i-i6 iv V', ['pop', 'latin', 'jazz']],
+        [4, 'iT-iM i-i6 VI V', ['pop', 'latin', 'jazz']],
       ],
       bridge: [
         [9, 'V/iv iv VII III', JAZZ],
@@ -304,7 +319,7 @@ export const PHRASES: Record<HarmonyMode, Record<HarmonyLevel, SlotTable>> = {
         [7, 'VI V/V V i', JAZZ],
         [6, 'V/V V i i'],
         [5, 'bII V i i', ['latin', 'jazz']],
-      ],
+        [4, 'iv #iv° V i', ['latin', 'jazz']],      ],
     },
     jazz: {
       loop: [

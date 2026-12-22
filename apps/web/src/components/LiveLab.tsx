@@ -17,6 +17,7 @@ import {
   type ProgressionPresetInfo,
 } from '@epart/core';
 import type { SaveStudyResponse } from '../hooks/useStudies';
+import { formatKey } from '../library';
 import {
   buildLabDocument,
   cancelQueued,
@@ -31,6 +32,8 @@ import {
   type LabSound,
   type LiveLabState,
 } from '../live-lab';
+import { Icon } from './Icon';
+import { Popover } from './Popover';
 
 export interface LiveLabProps {
   state: LiveLabState;
@@ -48,6 +51,8 @@ export interface LiveLabProps {
   yaml: string;
   /** Saves what is playing; undefined when there is no local server to write files. */
   onSave?: (title: string) => Promise<SaveStudyResponse>;
+  /** Score and fretboard of the current progression. */
+  children: React.ReactNode;
 }
 
 const COMP_OPTIONS: Array<{ value: CompInstrument; label: string }> = [
@@ -66,9 +71,9 @@ const GUIDE_BASS_OPTIONS: Array<{ value: GuideBassMode; label: string }> = [
 
 const TIME_OPTIONS = ['4/4', '3/4', '6/8'] as const;
 
-const PRESET_CATEGORIES: ReadonlyArray<[ProgressionPresetCategory, string]> = (
-  ['harmonic_fields', 'blues', 'jazz_bossa', 'grooves'] as const
-).map((id) => [id, PRESET_CATEGORY_LABELS[id]]);
+const PRESET_CATEGORIES = Object.entries(PRESET_CATEGORY_LABELS) as ReadonlyArray<
+  [ProgressionPresetCategory, string]
+>;
 
 const SOURCE_OPTIONS: ReadonlyArray<['generator' | 'presets', string]> = [
   ['generator', 'Gerador'],
@@ -153,6 +158,7 @@ export const LiveLab: React.FC<LiveLabProps> = ({
   onFillsChange,
   yaml,
   onSave,
+  children,
 }) => {
   // null = the field mirrors the current progression
   const [draft, setDraft] = useState<string | null>(null);
@@ -162,7 +168,7 @@ export const LiveLab: React.FC<LiveLabProps> = ({
   // null = the name follows the current progression
   const [saveName, setSaveName] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [saveResult, setSaveResult] = useState<SaveStudyResponse | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [copyLabel, setCopyLabel] = useState('Copiar YAML');
   const { current, queued, sound } = state;
 
@@ -198,7 +204,8 @@ export const LiveLab: React.FC<LiveLabProps> = ({
     setSaving(true);
     const result = await onSave(saveName?.trim() || current.title);
     setSaving(false);
-    setSaveResult(result);
+    // Success is announced by the notice every change in studies/ gets
+    setSaveError(result.ok ? null : (result.error ?? 'Não foi possível salvar.'));
     if (result.ok) setSaveName(null);
   };
 
@@ -243,62 +250,84 @@ export const LiveLab: React.FC<LiveLabProps> = ({
 
   const loopsLeft = queued?.auto ? Math.max(1, state.every - state.loopsPlayed) : 1;
 
-  return (
-    <section className="panel-card" aria-label="Toque Livre">
-      <div className="panel-card-header">
-        <div className="panel-card-title">
-          <span>Toque Livre · Laboratório ao vivo</span>
-          <span className="meta-chip">Tom: {labKeyLabel(current)}</span>
-          <span className="meta-chip">{sound.time}</span>
-        </div>
-        <div className="panel-controls">
-          {onSave && (
-            <>
-              <input
-                type="text"
-                className="builder-input lab-save-name"
-                aria-label="Nome para salvar"
-                value={saveName ?? current.title}
-                onChange={(e) => setSaveName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') void handleSave();
-                }}
-              />
-              <button
-                type="button"
-                className="btn"
-                disabled={saving}
-                onClick={() => void handleSave()}
-                title="Salvar em studies/ o que está tocando agora"
-              >
-                {saving ? 'Salvando…' : 'Salvar'}
-              </button>
-            </>
-          )}
-          <button
-            type="button"
-            className="btn btn-primary"
-            onClick={onGenerate}
-            title="Gerar outra progressão (tecla G)"
-          >
-            Gerar progressão
-          </button>
-        </div>
-      </div>
+  const instrumentLabel = INSTRUMENT_LIST.find((i) => i.id === sound.instrument)?.label;
+  const soundSummary = [
+    instrumentLabel,
+    getBackingStyleInfo(sound.style).label,
+    COMP_OPTIONS.find((c) => c.value === sound.comp)?.label,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
-      <div className="backing-builder-body">
-        {saveResult && (
-          <div
-            role="status"
-            className={`builder-status-banner lab-save-result ${
-              saveResult.ok ? 'is-success' : 'is-error'
-            }`}
-          >
-            <span>
-              {saveResult.ok ? `Salvo em studies/${saveResult.filename}` : saveResult.error}
-            </span>
-            <button type="button" className="btn btn-sm" onClick={() => setSaveResult(null)}>
-              Fechar
+  return (
+    <div className="lab-layout">
+      <div className="lab-main">
+        <header className="page-header">
+          <div className="page-header-text">
+            <h1 className="page-title">{current.title}</h1>
+            <p className="page-summary">
+              {formatKey(labKeyLabel(current))} · {sound.time} · {soundSummary}
+            </p>
+          </div>
+          <div className="page-header-actions">
+            {onSave && (
+              <Popover
+                label="Salvar progressão"
+                title="Salvar em studies/ o que está tocando agora"
+                trigger={
+                  <>
+                    <Icon name="save" />
+                    Salvar
+                  </>
+                }
+              >
+                {(close) => (
+                  <form
+                    className="settings-list"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void handleSave().then(close);
+                    }}
+                  >
+                    <label className="settings-stack">
+                      Nome do estudo
+                      <input
+                        type="text"
+                        autoFocus
+                        className="field"
+                        value={saveName ?? current.title}
+                        onChange={(e) => setSaveName(e.target.value)}
+                      />
+                    </label>
+                    <button type="submit" className="btn btn-primary" disabled={saving}>
+                      {saving ? 'Salvando…' : 'Salvar na biblioteca'}
+                    </button>
+                  </form>
+                )}
+              </Popover>
+            )}
+            <button
+              type="button"
+              className="btn"
+              onClick={onGenerate}
+              title="Gerar outra progressão (tecla G)"
+            >
+              <Icon name="refresh" />
+              Gerar progressão
+            </button>
+          </div>
+        </header>
+
+        {saveError && (
+          <div role="alert" className="status-banner is-error">
+            <span>{saveError}</span>
+            <button
+              type="button"
+              className="btn btn-quiet btn-icon"
+              title="Fechar"
+              onClick={() => setSaveError(null)}
+            >
+              <Icon name="close" />
             </button>
           </div>
         )}
@@ -307,19 +336,19 @@ export const LiveLab: React.FC<LiveLabProps> = ({
           <div className="lab-queue" role="status">
             <div className="lab-queue-text">
               <span className="builder-label">
-                A seguir em {labKeyLabel(queued.progression)} ·{' '}
+                A seguir em {formatKey(labKeyLabel(queued.progression))},{' '}
                 {loopsLeft === 1 ? 'no fim desta volta' : `em ${loopsLeft} voltas`}
               </span>
               <code>{queued.progression.text}</code>
             </div>
             <div className="generator-actions">
-              <button type="button" className="btn btn-sm" onClick={onEnterNow}>
+              <button type="button" className="btn" onClick={onEnterNow}>
                 Entrar agora
               </button>
               {!queued.auto && (
                 <button
                   type="button"
-                  className="btn btn-sm"
+                  className="btn btn-quiet"
                   onClick={() => onChange(cancelQueued(state))}
                 >
                   Cancelar
@@ -329,6 +358,10 @@ export const LiveLab: React.FC<LiveLabProps> = ({
           </div>
         )}
 
+        {children}
+      </div>
+
+      <aside className="side-panel lab-panel" aria-label="Ajustes do Toque Livre">
         <div className="builder-field">
           <span className="builder-label">Tom</span>
           <div className="key-selector-grid" role="group" aria-label="Selecionar tonalidade">
@@ -350,7 +383,7 @@ export const LiveLab: React.FC<LiveLabProps> = ({
           </div>
         </div>
 
-        <div className="generator-controls-bar">
+        <div className="lab-section">
           <Segmented
             label="Origem"
             options={SOURCE_OPTIONS}
@@ -388,7 +421,8 @@ export const LiveLab: React.FC<LiveLabProps> = ({
           </div>
         )}
 
-        <div className="generator-controls-bar">
+        {source === 'generator' && (
+        <div className="lab-section">
           <Segmented
             label="Harmonia"
             options={MODE_OPTIONS}
@@ -408,8 +442,9 @@ export const LiveLab: React.FC<LiveLabProps> = ({
             onSelect={(complexity) => onChange(updateLabSettings(state, { complexity }))}
           />
         </div>
+        )}
 
-        <div className="generator-controls-bar">
+        <div className="lab-section">
           <Segmented
             label="Ao fechar o loop"
             options={EVOLUTION_OPTIONS}
@@ -426,14 +461,19 @@ export const LiveLab: React.FC<LiveLabProps> = ({
           )}
         </div>
 
-        <div className="builder-controls-grid">
+        <details className="lab-details">
+          <summary>
+            Som e instrumento
+            <small>{soundSummary}</small>
+          </summary>
+          <div className="lab-sound-grid">
           <div className="builder-field">
             <label className="builder-label" htmlFor="lab-instrument">
               Instrumento
             </label>
             <select
               id="lab-instrument"
-              className="builder-select"
+              className="field"
               value={sound.instrument}
               onChange={(e) => setSound({ instrument: e.target.value as InstrumentId })}
             >
@@ -450,7 +490,7 @@ export const LiveLab: React.FC<LiveLabProps> = ({
             </label>
             <select
               id="lab-style"
-              className="builder-select"
+              className="field"
               value={sound.style}
               onChange={(e) => handleStyle(e.target.value as BackingStyle)}
             >
@@ -467,7 +507,7 @@ export const LiveLab: React.FC<LiveLabProps> = ({
             </label>
             <select
               id="lab-comp"
-              className="builder-select"
+              className="field"
               value={sound.comp}
               onChange={(e) => setSound({ comp: e.target.value as CompInstrument })}
             >
@@ -478,13 +518,13 @@ export const LiveLab: React.FC<LiveLabProps> = ({
               ))}
             </select>
           </div>
-          <div className="builder-field builder-field-compact">
+          <div className="builder-field">
             <label className="builder-label" htmlFor="lab-time">
               Compasso
             </label>
             <select
               id="lab-time"
-              className="builder-select"
+              className="field"
               value={sound.time}
               onChange={(e) => setSound({ time: e.target.value })}
             >
@@ -501,7 +541,7 @@ export const LiveLab: React.FC<LiveLabProps> = ({
             </label>
             <select
               id="lab-guide-bass"
-              className="builder-select"
+              className="field"
               value={guideBassMode}
               onChange={(e) => onGuideBassChange(e.target.value as GuideBassMode)}
             >
@@ -513,29 +553,35 @@ export const LiveLab: React.FC<LiveLabProps> = ({
             </select>
           </div>
           <div className="builder-field">
-            <span className="builder-label">Viradas</span>
-            <button
-              type="button"
-              aria-pressed={fillsEnabled}
-              className={`btn btn-sm${fillsEnabled ? ' btn-active' : ''}`}
-              onClick={() => onFillsChange(!fillsEnabled)}
-            >
-              {fillsEnabled ? 'Viradas ON' : 'Viradas OFF'}
-            </button>
+            <span className="builder-label">Bateria</span>
+            <label className="settings-inline">
+              <input
+                type="checkbox"
+                checked={fillsEnabled}
+                onChange={(e) => onFillsChange(e.target.checked)}
+              />
+              Fazer viradas
+            </label>
           </div>
-        </div>
+          </div>
+        </details>
 
         <div className="builder-field">
           <div className="builder-label-row">
             <label className="builder-label" htmlFor="lab-chords">
-              Cifras (edite e aplique com Ctrl+Enter)
+              Cifras
             </label>
             {draft !== null && (
               <div className="generator-actions">
-                <button type="button" className="btn btn-sm" onClick={discardDraft}>
+                <button type="button" className="btn btn-quiet" onClick={discardDraft}>
                   Descartar
                 </button>
-                <button type="button" className="btn btn-sm btn-primary" onClick={applyDraft}>
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={applyDraft}
+                  title="Aplicar (Ctrl+Enter)"
+                >
                   {isPlaying ? 'Tocar na próxima volta' : 'Aplicar'}
                 </button>
               </div>
@@ -543,7 +589,7 @@ export const LiveLab: React.FC<LiveLabProps> = ({
           </div>
           <textarea
             id="lab-chords"
-            className="builder-textarea"
+            className="field is-code"
             rows={Math.min(6, Math.max(2, (draft ?? current.text).split('\n').length))}
             value={draft ?? current.text}
             onChange={(e) => {
@@ -560,7 +606,7 @@ export const LiveLab: React.FC<LiveLabProps> = ({
             spellCheck={false}
           />
           {draftError && (
-            <div className="builder-inline-error" role="alert">
+            <div className="inline-error" role="alert">
               {draftError}
             </div>
           )}
@@ -586,16 +632,14 @@ export const LiveLab: React.FC<LiveLabProps> = ({
           </div>
         )}
 
-        <details>
-          <summary className="builder-label">YAML</summary>
-          <div className="builder-yaml-preview">
-            <button type="button" className="btn btn-sm" onClick={() => void handleCopy()}>
-              {copyLabel}
-            </button>
-            <pre>{yaml}</pre>
-          </div>
+        <details className="lab-details">
+          <summary>YAML</summary>
+          <button type="button" className="btn" onClick={() => void handleCopy()}>
+            {copyLabel}
+          </button>
+          <pre className="yaml-preview">{yaml}</pre>
         </details>
-      </div>
-    </section>
+      </aside>
+    </div>
   );
 };

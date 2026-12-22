@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { analyzeProgression } from '@epart/core';
 import { initialStudiesPayload } from 'virtual:epart-studies';
+import { reuseUnchanged } from '../library';
 import type { StudiesPayload, StudyEntry } from '../types/studies';
 
 function hydrateStudyHarmonicFunctions(studies: StudyEntry[]): StudyEntry[] {
@@ -26,6 +27,13 @@ export interface DeleteStudyResponse {
   error?: string;
 }
 
+/** What is needed to bring a deleted study back. */
+export interface DeletedStudy {
+  id: string;
+  relativePath: string;
+  yaml: string;
+}
+
 export interface SaveStudyResponse {
   ok: boolean;
   filename?: string;
@@ -46,6 +54,10 @@ export interface UseStudiesReturn {
   deleteStudy: (
     entry: Pick<StudyEntry, 'id' | 'relativePath' | 'filename'>,
   ) => Promise<DeleteStudyResponse>;
+  /** The study deleted last, until it is restored or dismissed. */
+  deletedStudy: DeletedStudy | null;
+  dismissDeleted: () => void;
+  restoreStudy: (deleted: DeletedStudy) => Promise<UpdateStudyResponse>;
   saveStudy: (title: string, yaml: string) => Promise<SaveStudyResponse>;
   /** Rewrites a study, unless its file no longer matches `expectedYaml`. */
   updateStudy: (
@@ -62,15 +74,24 @@ export function useStudies(): UseStudiesReturn {
   const [updatedAt, setUpdatedAt] = useState<number>(initialStudiesPayload.updatedAt);
   const [lastChangeLabel, setLastChangeLabel] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [deletedStudy, setDeletedStudy] = useState<DeletedStudy | null>(null);
+  const dismissDeleted = useCallback(() => setDeletedStudy(null), []);
+
+  /** Order of the list requests, so a late answer cannot undo a newer one. */
+  const requestsRef = useRef({ sent: 0, applied: 0 });
 
   const fetchStudies = useCallback(async (reason?: string) => {
     if (!import.meta.env.DEV) return;
+    const requests = requestsRef.current;
+    const request = ++requests.sent;
     setLoading(true);
     try {
       const res = await fetch('/api/studies', { cache: 'no-store' });
       if (!res.ok) return;
       const data = (await res.json()) as StudiesPayload;
-      setStudies(hydrateStudyHarmonicFunctions(data.studies));
+      if (request < requests.applied) return;
+      requests.applied = request;
+      setStudies((prev) => hydrateStudyHarmonicFunctions(reuseUnchanged(prev, data.studies)));
       setUpdatedAt(data.updatedAt);
       if (reason) {
         setLastChangeLabel(reason);
@@ -99,7 +120,7 @@ export function useStudies(): UseStudiesReturn {
         );
         const data = (await res.json().catch(() => ({}))) as {
           ok?: boolean;
-          filename?: string;
+          yaml?: string;
           error?: string;
         };
         if (!res.ok || !data.ok) {
@@ -108,16 +129,37 @@ export function useStudies(): UseStudiesReturn {
             error: data.error ?? 'Não foi possível deletar o estudo.',
           };
         }
-        const label = `Removido: ${data.filename ?? entry.filename}`;
-        setStudies((prev) => prev.filter((item) => item.id !== entry.id));
-        setLastChangeLabel(label);
-        void fetchStudies(label);
+        const { id, relativePath } = entry;
+        setStudies((prev) => prev.filter((item) => item.id !== id));
+        if (data.yaml !== undefined) setDeletedStudy({ id, relativePath, yaml: data.yaml });
+        void fetchStudies(`Removido: ${relativePath}`);
         return { ok: true };
       } catch {
         return {
           ok: false,
           error: 'Endpoint local indisponível (disponível no servidor Vite dev).',
         };
+      }
+    },
+    [fetchStudies],
+  );
+
+  const restoreStudy = useCallback(
+    async ({ relativePath, yaml }: DeletedStudy): Promise<UpdateStudyResponse> => {
+      try {
+        const res = await fetch('/api/studies', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          // Null: the file must not exist
+          body: JSON.stringify({ relativePath, yaml, expectedYaml: null }),
+        });
+        const data = (await res.json()) as UpdateStudyResponse;
+        if (!data.ok) return { ok: false, error: data.error ?? 'Não foi possível restaurar.' };
+        setDeletedStudy(null);
+        await fetchStudies(`Restaurado: ${relativePath}`);
+        return { ok: true };
+      } catch {
+        return { ok: false, error: 'O servidor local não respondeu.' };
       }
     },
     [fetchStudies],
@@ -204,6 +246,9 @@ export function useStudies(): UseStudiesReturn {
     loading,
     refresh: () => fetchStudies('Recarregado'),
     deleteStudy,
+    deletedStudy,
+    dismissDeleted,
+    restoreStudy,
     saveStudy,
     updateStudy,
   };

@@ -1,141 +1,198 @@
-import React from 'react';
-import { useTheme, type ThemeId } from '../theme';
+import React, { useEffect, useState } from 'react';
+import type { InstrumentProfile } from '@epart/core';
+import type { DeletedStudy } from '../hooks/useStudies';
+import { routeHref, type Route } from '../routes';
+import { useTheme } from '../theme';
 import type { ScaffoldingSettings } from '../types/studies';
+import { Icon } from './Icon';
+import { Popover } from './Popover';
 
 export interface TopBarProps {
+  page: Route['page'];
+  /** Study the "Praticar" link goes back to. */
+  studyId: string | null;
+  /** Instrument on screen; null when there is no score to show. */
+  instrument: InstrumentProfile | null;
   scaffolding: ScaffoldingSettings;
   onToggleScaffolding: (key: keyof ScaffoldingSettings) => void;
-  lastChangeLabel: string | null;
-  sidebarOpen: boolean;
-  onToggleSidebar: () => void;
-  liveLabActive: boolean;
-  onToggleLiveLab: () => void;
 }
 
-const PANEL_TOGGLES: Array<{ key: keyof ScaffoldingSettings; label: string }> = [
-  { key: 'showScore', label: 'Partitura' },
-  { key: 'showTab', label: 'Tablatura' },
-  { key: 'showFretboard', label: 'Braço' },
-];
+type Toggle = { key: keyof ScaffoldingSettings; label: string };
 
-const OVERLAY_TOGGLES: Array<{ key: keyof ScaffoldingSettings; label: string }> = [
-  { key: 'showNoteNames', label: 'Nomes' },
+const OVERLAY_TOGGLES: Toggle[] = [
+  { key: 'showChordsAndTips', label: 'Cifras e dicas' },
+  { key: 'showHarmonicFunction', label: 'Funções harmônicas' },
+  { key: 'showNoteNames', label: 'Nomes das notas' },
   { key: 'showDegrees', label: 'Graus' },
   { key: 'showFingering', label: 'Dedilhado' },
-  { key: 'showChordsAndTips', label: 'Cifras/Dicas' },
-  { key: 'showHarmonicFunction', label: 'Funções' },
 ];
 
+function panelToggles(instrument: InstrumentProfile): Toggle[] {
+  const hasStrings = instrument.strings.length > 0;
+  return [
+    { key: 'showScore', label: 'Partitura' },
+    ...(hasStrings ? [{ key: 'showTab', label: 'Tablatura' } as const] : []),
+    { key: 'showFretboard', label: hasStrings ? 'Braço' : 'Teclado' },
+  ];
+}
+
 export const TopBar: React.FC<TopBarProps> = ({
+  page,
+  studyId,
+  instrument,
   scaffolding,
   onToggleScaffolding,
-  lastChangeLabel,
-  sidebarOpen,
-  onToggleSidebar,
-  liveLabActive,
-  onToggleLiveLab,
 }) => {
   const { themeId, setThemeId, themes } = useTheme();
+
+  const pages: Array<{ route: Route; label: string }> = [
+    { route: { page: 'library' }, label: 'Biblioteca' },
+    { route: { page: 'practice', studyId }, label: 'Praticar' },
+    { route: { page: 'live-lab' }, label: 'Toque Livre' },
+  ];
 
   return (
     <header className="topbar">
       <div className="topbar-brand">
-        <button
-          type="button"
-          className="btn btn-sm"
-          onClick={onToggleSidebar}
-          title={sidebarOpen ? 'Recolher biblioteca' : 'Abrir biblioteca'}
-        >
-          {sidebarOpen ? '☰' : '☰ Biblioteca'}
-        </button>
-        <div className="brand-mark">e♭</div>
-        <div>
-          <div className="brand-title">e-partitura</div>
-          <div className="brand-subtitle">Estúdio de Prática Musical</div>
-        </div>
+        <span className="brand-mark" aria-hidden="true">
+          e♭
+        </span>
+        <span className="brand-title">e-partitura</span>
       </div>
 
-      {/* Instant Scaffolding Bar */}
-      <nav className="scaffolding-bar" aria-label="Camadas didáticas">
-        <div className="scaffolding-group">
-          {PANEL_TOGGLES.map(({ key, label }) => {
-            const active = scaffolding[key];
-            return (
-              <button
-                key={key}
-                type="button"
-                className={`toggle-pill${active ? ' active' : ''}`}
-                aria-pressed={active}
-                onClick={() => onToggleScaffolding(key)}
-              >
-                <span className="toggle-dot" />
-                {label}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="scaffolding-group">
-          {OVERLAY_TOGGLES.map(({ key, label }) => {
-            const active = scaffolding[key];
-            return (
-              <button
-                key={key}
-                type="button"
-                className={`toggle-pill${active ? ' active' : ''}`}
-                aria-pressed={active}
-                onClick={() => onToggleScaffolding(key)}
-              >
-                <span className="toggle-dot" />
-                {label}
-              </button>
-            );
-          })}
-        </div>
+      <nav className="topbar-nav" aria-label="Páginas">
+        {pages.map(({ route, label }) => (
+          <a
+            key={route.page}
+            href={routeHref(route)}
+            className="nav-link"
+            aria-current={route.page === page ? 'page' : undefined}
+          >
+            {label}
+          </a>
+        ))}
       </nav>
 
-      {/* Hot-reload indicator, Toque Livre toggle & Theme selector */}
       <div className="topbar-actions">
-        <button
-          type="button"
-          className={`btn btn-sm${liveLabActive ? ' btn-primary' : ''}`}
-          onClick={onToggleLiveLab}
-          title="Laboratório ao vivo: gere progressões, toque na hora e salve só se quiser"
-        >
-          {liveLabActive ? '← Voltar aos Estudos' : 'Toque Livre'}
-        </button>
-
-        <span className="live-indicator" title="Pasta studies/ observada em tempo real">
-          <span className="live-dot" />
-          {lastChangeLabel ?? 'Hot-reload'}
-        </span>
-
-        <select
-          className="theme-select"
-          value={themeId}
-          onChange={(e) => setThemeId(e.target.value as ThemeId)}
-          aria-label="Selecionar tema de cores"
-        >
-          <optgroup label="Temas Escuros">
-            {themes
-              .filter((t) => t.mode === 'dark')
-              .map((t) => (
-                <option key={t.id} value={t.id}>
-                  Tema: {t.name}
-                </option>
+        {instrument && (
+          <>
+            <div className="segmented-control" role="group" aria-label="Painéis">
+              {panelToggles(instrument).map(({ key, label }) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={`segmented-btn${scaffolding[key] ? ' active' : ''}`}
+                  aria-pressed={scaffolding[key]}
+                  onClick={() => onToggleScaffolding(key)}
+                >
+                  {label}
+                </button>
               ))}
-          </optgroup>
-          <optgroup label="Temas Claros">
-            {themes
-              .filter((t) => t.mode === 'light')
-              .map((t) => (
-                <option key={t.id} value={t.id}>
-                  Tema: {t.name}
-                </option>
-              ))}
-          </optgroup>
-        </select>
+            </div>
+
+            <Popover
+              label="O que mostrar"
+              title="Escolher o que aparece nas notas e nos compassos"
+              buttonClassName="btn btn-quiet"
+              trigger={
+                <>
+                  <Icon name="eye" />
+                  Exibir
+                </>
+              }
+            >
+              <div className="menu-list">
+                {OVERLAY_TOGGLES.map(({ key, label }) => (
+                  <label key={key} className="menu-item">
+                    <input
+                      type="checkbox"
+                      checked={scaffolding[key]}
+                      onChange={() => onToggleScaffolding(key)}
+                    />
+                    {label}
+                  </label>
+                ))}
+              </div>
+            </Popover>
+          </>
+        )}
+
+        <Popover
+          label="Tema de cores"
+          title="Tema de cores"
+          buttonClassName="btn btn-quiet btn-icon"
+          trigger={<Icon name="theme" />}
+        >
+          <div className="menu-list" role="radiogroup" aria-label="Tema de cores">
+            {(['light', 'dark'] as const).map((mode) => (
+              <React.Fragment key={mode}>
+                <span className="menu-heading">{mode === 'light' ? 'Claros' : 'Escuros'}</span>
+                {themes
+                  .filter((t) => t.mode === mode)
+                  .map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={t.id === themeId}
+                      className={`menu-item${t.id === themeId ? ' active' : ''}`}
+                      onClick={() => setThemeId(t.id)}
+                    >
+                      <span
+                        className="theme-swatch"
+                        style={{ background: t.ui.bg, borderColor: t.ui.accent }}
+                      />
+                      {t.name}
+                    </button>
+                  ))}
+              </React.Fragment>
+            ))}
+          </div>
+        </Popover>
       </div>
     </header>
+  );
+};
+
+const TOAST_MS = 4000;
+
+/** Tells for a few seconds that a file in studies/ changed. */
+export const ChangeToast: React.FC<{ label: string | null; updatedAt: number }> = ({
+  label,
+  updatedAt,
+}) => {
+  const [visible, setVisible] = useState(false);
+
+  useEffect(() => {
+    if (!label) return;
+    setVisible(true);
+    const timer = window.setTimeout(() => setVisible(false), TOAST_MS);
+    return () => window.clearTimeout(timer);
+  }, [label, updatedAt]);
+
+  return visible && label ? <span className="toast">{label}</span> : null;
+};
+
+const UNDO_MS = 10_000;
+
+/** Offers for a while to bring back the study that was just deleted. */
+export const UndoToast: React.FC<{
+  deleted: DeletedStudy;
+  onUndo: () => void;
+  onExpire: () => void;
+}> = ({ deleted, onUndo, onExpire }) => {
+  useEffect(() => {
+    const timer = window.setTimeout(onExpire, UNDO_MS);
+    return () => window.clearTimeout(timer);
+  }, [deleted, onExpire]);
+
+  return (
+    <span className="toast has-action">
+      Removido: {deleted.relativePath}
+      <button type="button" className="btn" onClick={onUndo}>
+        <Icon name="undo" />
+        Desfazer
+      </button>
+    </span>
   );
 };

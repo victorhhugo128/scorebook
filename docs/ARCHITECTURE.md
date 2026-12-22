@@ -112,6 +112,7 @@ flowchart LR
   - `buildFretboardMap` — gera o conjunto de `FretboardHighlight` sobre todas as cordas e casas do instrumento ativo para o acorde/escala vigente.
   - `generateCompVoicing` — calcula *voicings* polifônicos de acompanhamento dentro da região `C3–G4` (`MIDI 48–67`) com *voice leading* mínimo em relação ao acorde anterior, evitando mascaramento de frequências graves do baixo.
   - `analyzeProgression` dá a função de cada acorde olhando os dois seguintes: II cadencial secundário, dominantes secundárias, auxiliares, estendidas e deceptivas, substitutos tritonais e tipos de diminuto.
+  - `findLocalTonics` marca os acordes de fora do tom que chegam pelo próprio II–V e soam como tônica passageira.
   - `normalizeChordSymbol` aceita também a cifra brasileira (`C7M`, `Cº`, `C7/4`, `G7(b9/b13)`).
 - **`chord-scales.ts`**
   - `inferProgressionScales` escolhe a escala de cada acorde pelo tom, pelas tensões escritas e, nas dominantes, pelo acorde em que resolvem.
@@ -127,7 +128,7 @@ flowchart LR
   Gera eventos determinísticos de bateria (`kick`, `snare`, `rimshot`, `hihat`, `ride`, `click`, `click_accent`) e *comping* harmônico para cada estilo (`metronome_only`, `pop_rock`, `bossa`, `funk`, `jazz_swing`, `ballad`), adaptados à fórmula de compasso (`4/4`, `3/4`, `6/8`, etc.).
 - **`importers/chords.ts`, `importers/presets.ts` e `importers/midi.ts`**
   - `chords.ts`: parseia cifras livres com barras (`|`), subdivisões (`Dm7(2) G7(2)`), repetições (`%` / `/`) e cabeçalhos de seção (`[A]`, `Verso:`), emitindo `.epart.yaml` válido em `mode: backing`.
-  - `presets.ts`: gera progressões diatônicas/funcionais para os 7 presets × 12 tonalidades com enarmonia limpa.
+  - `presets.ts`: gera as progressões dos presets nas 12 tonalidades com enarmonia limpa; `buildMarch` repete um padrão em outros tons (marchas modulantes).
   - `midi.ts`: lê buffers `.mid` via `@tonejs/midi`, detecta automaticamente a faixa de baixo (por programa GM `32–39`, nome ou tessitura média), quantiza eventos em compassos no formato de tokens `.epart` e estima a harmonia por compasso.
 
 ---
@@ -171,13 +172,14 @@ sequenceDiagram
     Vite->>Core: validateEpartYaml(rawYaml) para cada arquivo
     Core-->>Vite: ValidationResult (document + errors + warnings)
     Vite-->>Web: JSON StudiesPayload
-    Web->>Web: Atualiza Sidebar, ScoreView, FretboardView ou DiagnosticsPanel
+    Web->>Web: Atualiza LibraryPage, ScoreView, FretboardView ou DiagnosticsPanel
 ```
 
 Endpoints expostos durante `npm run dev`:
 - **`GET /api/studies`**: lê, valida e retorna todos os `.epart.yaml` ordenados naturalmente.
 - **`POST /api/studies`**: recebe `{ title?, filename?, yaml }`, executa `validateEpartYaml(yaml)` (retorna `400` se inválido), sanitiza o nome do arquivo (`sanitizeStudyFilename`) com verificação estrita de contenção de caminho (`targetPath.startsWith(studiesDir + path.sep)`), grava em `studies/` e dispara `epart:studies-updated`.
-- **`PUT /api/studies`**: recebe `{ relativePath, yaml, expectedYaml }` e regrava o estudo só se o arquivo ainda tiver o conteúdo esperado (senão, `409`).
+- **`PUT /api/studies`**: recebe `{ relativePath, yaml, expectedYaml }` e regrava o estudo só se o arquivo ainda tiver o conteúdo esperado (senão, `409`). Com `expectedYaml: null`, recria um estudo deletado, desde que o arquivo não exista.
+- **`DELETE /api/studies`**: apaga o arquivo e devolve o conteúdo em `yaml`, usado pelo **Desfazer**.
 - **`POST /api/generate`** e **`POST /api/edit`**: criam e alteram estudos com IA (seção 7).
 - **Módulo virtual `virtual:epart-studies`**: pré-carrega os estudos validados também para a build estática de produção (`npm run build`).
 
@@ -188,7 +190,7 @@ Endpoints expostos durante `npm run dev`:
   - `score` (fundo da pauta, linhas, cabeças de nota, cursor, destaque ativo, loop, tablatura, cifras)
   - `fretboard` (madeira, pestana, trastes, marcações, cordas, sombreamento de região)
   - `intervals` (cores semânticas por grau harmônico: `root`, `third`, `fifth`, `seventh`, `scale`, `outside`, `active`).
-- **`themes.ts`**: implementa os presets `vaporwave-dark` (paleta neon de alto contraste) e `light-paper` (estética de partitura impressa).
+- **`themes.ts`**: define os 8 temas; `vaporwave-dark` (paleta neon de alto contraste) é o padrão.
 - **`ThemeProvider.tsx`**:
   - Persiste a escolha em `localStorage`.
   - Injeta todos os tokens como CSS Custom Properties (`--epart-ui-*`, `--epart-score-*`, `--epart-fret-*`, `--epart-interval-*`) no elemento `:root`.
@@ -232,19 +234,35 @@ Detalhes-chave do `AudioEngine.ts`:
   - Ligaduras (*ties*) fundidas em uma única nota contínua de áudio; *staccato* (`[.]`) encurta a duração sonora para `45%`.
 - **Sincronização visual:** `getSnapshot()` consulta `ctx.currentTime` contra o array `spans[]`, determinando em tempo real `currentMeasureIndex`, `currentBeat`, `activeEventId`, `activeEvent` e `activeChord` sem sofrer com *jitter* de timers JS.
 
-### 5.4. Componentes de Interface (`src/components/`)
+### 5.4. Páginas e Componentes de Interface
+
+As páginas ficam no *hash* do endereço (`src/routes.ts` e `src/hooks/useRoute.ts`), o que dispensa regras de servidor na build estática. Ir para a Biblioteca pausa a reprodução, porque lá não há barra de transporte.
+
+Tamanhos de texto e raios de canto vêm das escalas no topo de `src/styles/global.css`.
+
+O que é do usuário fica no `localStorage`, por estudo (chave: o `id`, ou seja, o caminho do arquivo; renomear o arquivo começa do zero):
+
+- `src/study-settings.ts`: BPM, loop, rampa e mixer. Guarda só o que difere do arquivo, para que mudanças no `.epart.yaml` continuem valendo.
+- `src/progress.ts` e `src/hooks/useProgress.ts`: tempo praticado, última vez e maior BPM.
+- `src/hooks/useStored.ts`: estado persistido (progresso, favoritos, ordem da biblioteca, ajustes do braço), sincronizado entre abas.
+
+Ao recarregar a lista, `useStudies` mantém os objetos dos arquivos que não mudaram (`reuseUnchanged`): um objeto novo contaria como edição do estudo aberto e pararia a música. A rolagem automática fica em `src/score-follow.ts` (cálculo) e `src/hooks/useFollowPlayhead.ts`.
+
+Componentes em `src/components/`:
 
 | Componente | Responsabilidade |
 | --- | --- |
-| `App.tsx` | Orquestrador do estúdio; gerencia modo ativo (`library` ou `live-lab`), persistência de *scaffolding*, atalho global `Espaço`, seleção de loop `A → B` por clique nos compassos e geração em memória do `LiveLab`. |
-| `TopBar.tsx` | Toggles instantâneos de *scaffolding* (`Partitura`, `Tablatura`, `Braço`, `Nomes`, `Graus`, `Dedilhado`, `Cifras/Dicas`), indicador de hot-reload, alternância para o Toque Livre e seletor de tema. |
-| `Sidebar.tsx` | Biblioteca de estudos com filtro por modo (`Todos` / `Estudo` / `Backing`), badges de instrumento/BPM/tom/diagnósticos e botão `Toque Livre`. |
+| `App.tsx` | Orquestrador do estúdio; escolhe a página pela rota, guarda o último estudo, persistência de *scaffolding*, atalhos globais, seleção de loop `A → B` por clique nos compassos e geração em memória do `LiveLab`. |
+| `TopBar.tsx` | Navegação entre as páginas, painéis visíveis (`Partitura`, `Tablatura`, `Braço`), menu `Exibir` com as camadas didáticas, menu de temas e aviso temporário (`ChangeToast`) quando um arquivo de `studies/` muda. |
+| `LibraryPage.tsx` | Página Biblioteca: cards com busca e filtros (lógica pura em `src/library.ts`), exclusão e gerador com IA. Fica montada ao trocar de página, para não cancelar uma geração em andamento. |
+| `StudyHeader.tsx` / `StudyDrawer.tsx` | Título e ações do estudo na página Praticar; lista rápida para trocar de estudo sem sair dela. |
+| `Popover.tsx` / `Icon.tsx` | Botão com painel flutuante e conjunto único de ícones SVG, usados em toda a interface. |
 | `LiveLab.tsx` | Toque Livre: laboratório ao vivo, em memória, com presets, cifra livre, salvamento sob demanda em `studies/`, fila da próxima progressão e evolução automática por volta (lógica pura em `src/live-lab.ts`). |
 | `KeyboardView.tsx` | Teclado de 88 teclas com o acorde/escala atual e as notas de cada mão; substitui o braço no piano. |
-| `StudyChat.tsx` | Conversa sobre o estudo aberto, com alteração de compassos selecionados e desfazer. |
+| `StudyChat.tsx` | Painel lateral "Editar com IA": conversa sobre o estudo aberto, com alteração de compassos selecionados e desfazer. |
 | `FretboardView.tsx` | SVG responsivo de 4 a 6 cordas (`0–20` casas) com camada de fundo (mapa harmônico colorido por grau + filtro de região) e camada de frente (nota ativa + dedilhado). |
 | `ScoreView.tsx` | Renderização VexFlow SVG da pauta (clave de fá, de sol ou sistema duplo do piano) + tablatura alinhada, armadura de clave, acidentes por compasso, quiálteras, ligaduras, overlays didáticos e *chord chart* interativo no modo `backing`. |
-| `TransportBar.tsx` | Play/Pause/Stop, indicador de contagem/compasso/volta, slider e input de BPM, configuração de Rampa de BPM, *count-in*, seletores de loop e mixer de 3 canais com *Mute* individual. |
+| `TransportBar.tsx` | Play/Pause/Stop, posição, BPM e loop sempre visíveis; painéis `Treino` (*count-in*, subdivisão, rampa de BPM, ritmo), `Mixer` (3 canais com *Mute*) e atalhos de teclado. |
 | `DiagnosticsPanel.tsx` | Exibe erros bloqueantes e avisos ergonômicos com código, linha, compasso, token e sugestão de correção. |
 
 ---
@@ -255,6 +273,8 @@ Configuração central em `vitest.config.ts`, apontando o alias `@epart/core` di
 
 - **`packages/core/src/core.test.ts`:** testa perfis de 4/5 cordas, conversão MIDI/pitch/casa, parser de tokens (*carry-over*, tercinas, posição-first), harmonia/voicings/mapa de braço, validador (erros bloqueantes + avisos ergonômicos), padrões de acompanhamento, importador de cifras, matriz completa de **7 presets × 12 tons**, e inspeção MIDI.
 - **`packages/cli/src/cli.test.ts`:** testa `validate`, `from-chords`, `midi-inspect` e `info` com saída textual e JSON.
+- **`apps/web/src/pages.test.ts`:** testa rotas, busca e filtros da biblioteca e nomes dos tons.
+- **`apps/web/src/practice.test.ts`:** testa ajustes por estudo, progresso, recarga da lista e rolagem automática.
 - **`apps/web/src/web.test.ts`:** testa integridade da paleta de temas e tokens de intervalo, carregamento/validação do módulo virtual em `vite-plugin-studies.ts`, sanitização de nomes de arquivo (`sanitizeStudyFilename`) e geração em memória do `LiveLab`.
 
 ---
@@ -267,7 +287,7 @@ A separação atual foi desenhada para evoluir sem refatoração do núcleo:
 2. **Novos Instrumentos:**
    - Adicionar o id em `INSTRUMENT_IDS` (`types.ts`) e o `InstrumentProfile` em `instruments.ts`; seletores, CLI e validador o reconhecem a partir daí.
    - Escolher o timbre em `LEAD_SOUNDS` (`AudioEngine.ts`).
-   - Para uma família nova, criar `knowledge/<família>/`, carregada pela IA junto com `dsl-spec.md`.
+   - Para uma família nova, criar `knowledge/<família>/`, carregada pela IA junto com os guias comuns (`dsl-spec.md` e `harmony.md`).
 3. **Painel de IA Embutido (Fase 2 — Visão A):**
    - `vite-plugin-ai.ts` expõe `POST /api/generate` e `POST /api/edit` no servidor dev e monta o prompt com os guias do instrumento; `ai/provider.ts` é o único arquivo que conhece o serviço de IA usado; fala o protocolo *chat completions* e é configurado por `AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL` e `AI_EFFORT`, lidos do `.env` da raiz por `vite.config.ts`. As duas rotas aceitam `effort` (níveis em `ai/effort.ts`), que tem prioridade sobre `AI_EFFORT`.
    - `ai/study-generator.ts` executa `validateEpartYaml()` em loop de autocorreção (até 3 tentativas), sem depender da rede. Erros precisam ser corrigidos; avisos de ergonomia também voltam para a IA, mas não invalidam o resultado.

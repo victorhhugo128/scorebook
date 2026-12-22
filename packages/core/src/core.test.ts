@@ -8,6 +8,7 @@ import {
   buildBackingYamlFromChords,
   buildFretboardMap,
   buildPresetBackingYaml,
+  buildPresetProgression,
   findPositionsForPitch,
   formatMidiInspectionSummary,
   fretToMidi,
@@ -502,6 +503,29 @@ describe('importers: chords', () => {
     expect(validation.document?.backing.count_in).toBe(false);
   });
 
+  it('moves the marches through other keys, spelled in each one', () => {
+    expect(buildPresetProgression('march_two_five_12', 'C')).toBe(
+      '| Dm7 G7 | Cmaj7 | Cm7 F7 | Bbmaj7 |\n' +
+        '| Bbm7 Eb7 | Abmaj7 | Abm7 Db7 | Gbmaj7 |\n' +
+        '| F#m7 B7 | Emaj7 | Em7 A7 | Dmaj7 |',
+    );
+    expect(buildPresetProgression('march_minor_line_12', 'A')).toMatch(
+      /^\| Am Am\(maj7\) \| Am7 D7 \| Gm Gm\(maj7\) \| Gm7 C7 \|/,
+    );
+    // Every dominant of a march goes where it points to, also when the loop closes
+    for (const id of ['march_two_five_12', 'march_minor_line_12', 'march_descending_bass_24'] as const) {
+      for (const key of MUSICAL_KEYS) {
+        const chords = buildPresetProgression(id, key).split(/[|\s]+/).filter(Boolean);
+        const chroma = (symbol: string) => pitchToMidi(`${resolveChord(symbol).root}4`)! % 12;
+        chords.forEach((chord, i) => {
+          if (!/^[A-G][#b]?7/.test(chord)) return;
+          const next = chords[(i + 1) % chords.length];
+          expect((chroma(next) - chroma(chord) + 12) % 12, `${id} ${key}: ${chord} ${next}`).toBe(5);
+        });
+      }
+    }
+  });
+
   it('generates valid backing YAML across all presets (including long blues/jazz forms) and all 12 keys', () => {
     expect(PROGRESSION_PRESETS.length).toBeGreaterThanOrEqual(20);
     expect(MUSICAL_KEYS).toHaveLength(12);
@@ -653,6 +677,31 @@ describe('harmonic function analysis', () => {
     expect(read('Am', 'Am7 Bb7M E7')[1]).toBe('bIImaj7: Subdominante Menor (Napolitano)');
     expect(read('C', 'F7M F#m7b5 Fm6 C7M')[1]).toBe('#IVm7b5: Subdominante Alterada');
     expect(read('Am', 'Am(maj7) Dm7')[0]).toBe('Im(maj7): Tônica Menor');
+  });
+
+  it('hears a chord prepared by its own II–V as a passing tonic', () => {
+    expect(read('C', 'Dm7 G7 C7M Abm7 Db7 Gb7M').slice(4)).toEqual([
+      'V7/#IV: Dominante Auxiliar',
+      '#IVmaj7: Tônica Passageira',
+    ]);
+    expect(read('Cm', 'Cm7 F7 Bbm Bbm(maj7) Bbm7 Eb7').slice(2, 5)).toEqual([
+      'bVIIm: Tônica Passageira',
+      'bVIIm(maj7): Tônica Passageira',
+      'IIm7/bVI: II Cadencial Secundário',
+    ]);
+    // Chords of the key, borrowed chords and dominants keep their own names
+    expect(read('C', 'Em7 A7 Dm7 G7')[2]).toBe('IIm7: Subdominante');
+    expect(read('C', 'C7M Eb7 Ab7M G7')[2]).toBe('bVImaj7: Empréstimo Modal');
+    expect(read('C', 'C7M Am7 D7 G7').join()).not.toContain('Passageira');
+
+    expect(inferProgressionScales('Cm7 F7 Bb7M Em7 A7 D7M'.split(' '), 'C')).toEqual([
+      'C dorian',
+      'F mixolydian',
+      'Bb ionian',
+      'E dorian',
+      'A mixolydian',
+      'D ionian',
+    ]);
   });
 
   it('transposes progression text while preserving section headers and barlines', () => {
@@ -888,6 +937,15 @@ describe('functional harmony engine', () => {
     }
     // The rest are deliberate idioms such as I–V/V–ii–V and I–V/vi–IV–iv
     expect(resolved / applied).toBeGreaterThan(0.7);
+  });
+
+  it('uses passing diminished chords and the chromatic minor line', () => {
+    const all = (mode: HarmonyMode, complexity: HarmonyLevel) =>
+      Array.from({ length: 400 }, (_, s) => roll({ mode, complexity, bars: 8 }, s)).join(' ');
+    expect(all('major', 'intermediate')).toMatch(/Cmaj7 \| Ebdim \| Dm7/);
+    expect(all('major', 'jazz')).toMatch(/Cmaj7 C#dim \| Dm7 D#dim \| Em7/);
+    expect(all('minor', 'intermediate')).toMatch(/Cm Cm\(maj7\) \| Cm7 Cm6/);
+    expect(all('major', 'diatonic')).not.toContain('dim');
   });
 
   it('spells borrowed chords by degree', () => {

@@ -181,6 +181,10 @@ export interface ResolvedNoteEvent extends ResolvedTone {
 
 export type StudyMode = 'study' | 'backing';
 
+/** How hard a study is, easiest first. */
+export const STUDY_LEVELS = ['beginner', 'intermediate', 'advanced'] as const;
+export type StudyLevel = (typeof STUDY_LEVELS)[number];
+
 export type BackingStyle =
   | 'metronome_only'
   | 'pop_rock'
@@ -255,6 +259,7 @@ export interface ResolvedMeasure {
 export interface EpartDocument {
   title: string;
   mode: StudyMode;
+  level?: StudyLevel;
   instrument: InstrumentId;
   instrumentProfile: InstrumentProfile;
   key?: string;

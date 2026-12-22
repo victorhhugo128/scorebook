@@ -59,4 +59,4 @@ Use `n` = casa da tônica na corda `S` (funciona idêntico começando em `B`, `E
 ## 4. Diretrizes para Estudos de Campo Harmônico
 1. **Concentre toda a progressão em uma região de 4–5 casas** (ex.: casas `5–9`) para treinar visualização vertical e independência da corda `B`.
 2. **Resolva notas-guia (*guide tones*):** ao mudar de acorde, conecte a última nota do compasso por semitom ou tom à tônica, 3ª ou 5ª do próximo acorde (ex.: `F2` [b7 de G7] resolvendo em `E2` [3 de Cmaj7]).
-3. **Informe sempre `chord` e `scale`** em cada compasso — o motor `@epart/core` calcula graus (`R, b3, 3, 5, b7, 7`) e colore o braço automaticamente.
+3. **Informe sempre `chord`** em cada compasso — o motor `@epart/core` escolhe a escala pelo contexto, calcula graus (`R, b3, 3, 5, b7, 7`) e colore o braço. Use `scale` só para pedir outra cor.

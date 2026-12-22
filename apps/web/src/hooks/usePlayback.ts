@@ -12,6 +12,14 @@ import {
   type PlaybackSnapshot,
   type RampConfig,
 } from '../audio/AudioEngine';
+import {
+  applyStored,
+  changesFrom,
+  defaultSettings,
+  loadStudySettings,
+  saveStudySettings,
+  type StudySettings,
+} from '../study-settings';
 
 const COUNT_IN_STORAGE_KEY = 'epart-count-in-v1';
 
@@ -30,6 +38,8 @@ export interface UsePlaybackOptions {
   onLoopWrap?: (iteration: number) => void;
   /** When true, document updates keep playback running seamlessly (e.g. key rotation). */
   preservePlaybackOnDocChange?: boolean;
+  /** Keeps tempo, loop, ramp and mixer of each study between visits. */
+  rememberSettings?: boolean;
 }
 
 export interface UsePlaybackReturn {
@@ -52,6 +62,8 @@ export interface UsePlaybackReturn {
   setRamp: (next: RampConfig) => void;
   mixer: MixerState;
   setMixer: (next: MixerState) => void;
+  /** Puts the mixer back to what the study asks for; undefined when it already is. */
+  resetMixer?: () => void;
   play: (fromMeasure?: number, options?: { skipCountIn?: boolean }) => void;
   pause: () => void;
   stop: () => void;
@@ -116,6 +128,15 @@ export function usePlayback(
     soundfontStatus: 'idle',
   });
 
+  // Only called by the player's own changes: the tempo a ramp reaches is not a setting
+  const rememberRef = useRef<(changed: Partial<StudySettings>) => void>(() => {});
+  const defaults = doc && defaultSettings(doc, guideBassMode !== 'off');
+  rememberRef.current = (changed) => {
+    if (defaults && options.rememberSettings) {
+      saveStudySettings(studyKey, changesFrom(defaults, changed));
+    }
+  };
+
   // Lazily instantiate engine once
   if (!engineRef.current) {
     engineRef.current = new AudioEngine({
@@ -133,16 +154,19 @@ export function usePlayback(
     });
   }
 
+  const lastStudyKeyRef = useRef<string>('');
+
   // Dispose on unmount
   useEffect(() => {
     const engine = engineRef.current;
     return () => {
       engine?.dispose();
+      // Mounting again, as React's strict mode does, must load the study from scratch
+      lastStudyKeyRef.current = '';
     };
   }, []);
 
   // Re-initialize document defaults when study changes or hot-reloads
-  const lastStudyKeyRef = useRef<string>('');
   const lastMaxMeasureIdxRef = useRef<number>(0);
   const lastCompRef = useRef<string>('rhodes');
   useEffect(() => {
@@ -152,7 +176,8 @@ export function usePlayback(
     const isNewStudy = lastStudyKeyRef.current !== studyKey;
     const prevMaxIdx = lastMaxMeasureIdxRef.current;
     const prevComp = lastCompRef.current;
-    lastStudyKeyRef.current = studyKey;
+    // A study that cannot be read yet still has to load its settings once it is fixed
+    if (doc) lastStudyKeyRef.current = studyKey;
 
     const preservePlayback = !isNewStudy && Boolean(options.preservePlaybackOnDocChange);
     engine.setDocument(doc, { preservePlayback });
@@ -163,34 +188,19 @@ export function usePlayback(
       lastCompRef.current = doc.backing.comp;
 
       if (isNewStudy) {
-        setBpmState(doc.tempo.default);
-        const nextLoop: LoopConfig = {
-          enabled: true,
-          startMeasure: 0,
-          endMeasure: maxIdx,
-        };
-        setLoopState(nextLoop);
-        engine.setLoop(nextLoop);
-
-        const nextRamp: RampConfig = {
-          enabled: Boolean(doc.tempo.ramp_bpm),
-          stepBpm: doc.tempo.ramp_bpm ?? 5,
-          targetBpm: doc.tempo.max,
-        };
-        setRampState(nextRamp);
-        engine.setRamp(nextRamp);
-
-        const isGuideActive = doc.mode === 'backing' && guideBassMode !== 'off';
-        const nextMixer: MixerState = {
-          bass: doc.backing.mix.bass > 0 ? doc.backing.mix.bass : 0.8,
-          comp: doc.backing.mix.comp > 0 ? doc.backing.mix.comp : 0.72,
-          drums: doc.backing.mix.drums > 0 ? doc.backing.mix.drums : 0.65,
-          muteBass: doc.backing.mix.bass === 0 && !isGuideActive,
-          muteComp: doc.backing.comp === 'none' || doc.backing.mix.comp === 0,
-          muteDrums: doc.backing.mix.drums === 0,
-        };
-        setMixerState(nextMixer);
-        engine.setMixer(nextMixer);
+        const settings = applyStored(
+          defaultSettings(doc, guideBassMode !== 'off'),
+          options.rememberSettings ? loadStudySettings(studyKey) : {},
+        );
+        setBpmState(settings.bpm);
+        engine.setBpm(settings.bpm);
+        setLoopState(settings.loop);
+        engine.setLoop(settings.loop);
+        engine.seekMeasure(settings.loop.enabled ? settings.loop.startMeasure : 0);
+        setRampState(settings.ramp);
+        engine.setRamp(settings.ramp);
+        setMixerState(settings.mixer);
+        engine.setMixer(settings.mixer);
 
         const nextCountIn = doc.backing.count_in ?? preferredRef.current.countIn;
         setCountInState(nextCountIn);
@@ -259,6 +269,7 @@ export function usePlayback(
   const setBpm = useCallback((nextBpm: number) => {
     setBpmState(nextBpm);
     engineRef.current?.setBpm(nextBpm);
+    rememberRef.current({ bpm: nextBpm });
   }, []);
 
   const setTimeScale = useCallback((scale: TimeScaleMultiplier) => {
@@ -311,16 +322,19 @@ export function usePlayback(
   const setLoop = useCallback((next: LoopConfig) => {
     setLoopState(next);
     engineRef.current?.setLoop(next);
+    rememberRef.current({ loop: next });
   }, []);
 
   const setRamp = useCallback((next: RampConfig) => {
     setRampState(next);
     engineRef.current?.setRamp(next);
+    rememberRef.current({ ramp: next });
   }, []);
 
   const setMixer = useCallback((next: MixerState) => {
     setMixerState(next);
     engineRef.current?.setMixer(next);
+    rememberRef.current({ mixer: next });
   }, []);
 
   const play = useCallback((fromMeasure?: number, playOptions?: { skipCountIn?: boolean }) => {
@@ -382,6 +396,10 @@ export function usePlayback(
     setRamp,
     mixer,
     setMixer,
+    resetMixer:
+      defaults && changesFrom(defaults, { mixer }).mixer
+        ? () => setMixer(defaults.mixer)
+        : undefined,
     play,
     pause,
     stop,

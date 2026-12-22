@@ -22,7 +22,7 @@ import {
   toDisplayPitch,
 } from './instruments.js';
 import { parseNoteTokens } from './token-parser.js';
-import { INSTRUMENT_IDS } from './types.js';
+import { INSTRUMENT_IDS, STUDY_LEVELS } from './types.js';
 import type {
   BackingStyle,
   ChordSegment,
@@ -99,6 +99,7 @@ const MeasureSchema = z.object({
 export const EpartRawSchema = z.object({
   title: z.string().min(1, 'title is required'),
   mode: z.enum(['study', 'backing']).default('study'),
+  level: z.enum(STUDY_LEVELS).optional(),
   instrument: z.enum(INSTRUMENT_IDS).default('bass_5_beadg'),
   key: z.string().min(1).optional(),
   time: z
@@ -702,6 +703,7 @@ export function parseEpartYaml(yamlText: string): InternalParseOutcome {
   const document: EpartDocument = {
     title: raw.title,
     mode,
+    level: raw.level,
     instrument: raw.instrument,
     instrumentProfile,
     key: raw.key,

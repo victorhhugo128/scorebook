@@ -9,8 +9,9 @@ import {
   type ResolvedNoteEvent,
   type ResolvedTone,
 } from '@epart/core';
-import { getHarmonicFunctionColor, getIntervalColor, PIANO_KEY_COLORS, useTheme } from '../theme';
+import { getIntervalColor, PIANO_KEY_COLORS, useTheme } from '../theme';
 import type { ScaffoldingSettings } from '../types/studies';
+import { ChordHeadline } from './ChordHeadline';
 
 export interface KeyboardViewProps {
   instrument: InstrumentProfile;
@@ -95,7 +96,6 @@ export const KeyboardView: React.FC<KeyboardViewProps> = ({
   const labelOf = (tone: ResolvedTone) =>
     scaffolding.showDegrees && tone.degree ? tone.degree : (tone.pitch ?? '').replace(/-?\d+$/, '');
 
-  const functionInfo = activeChord?.harmonicFunction;
   const leftColor = theme.intervals.fifth;
 
   const renderKey = ({ midi, isBlack, x, width }: PianoKey) => {
@@ -183,7 +183,7 @@ export const KeyboardView: React.FC<KeyboardViewProps> = ({
   const legend = [
     ['Mão direita', theme.intervals.active],
     ['Mão esquerda', leftColor],
-    ['Tônica (R)', theme.intervals.root],
+    ['Tônica', theme.intervals.root],
     ['3ª', theme.intervals.third],
     ['5ª', theme.intervals.fifth],
     ['7ª', theme.intervals.seventh],
@@ -191,29 +191,13 @@ export const KeyboardView: React.FC<KeyboardViewProps> = ({
   ];
 
   return (
-    <section className="panel-card">
+    <section className="panel-card" aria-label="Teclado">
       <div className="panel-card-header">
-        <div className="panel-card-title">
-          <span>Teclado Interativo</span>
-          {activeChord && (
-            <span className="badge badge-study">
-              {activeChord.symbol}
-              {activeChord.scale ? ` · ${activeChord.scale}` : ''}
-            </span>
-          )}
-          {scaffolding.showHarmonicFunction && functionInfo && (
-            <span
-              className="badge"
-              style={{ color: getHarmonicFunctionColor(theme, functionInfo.category) }}
-              title={functionInfo.description}
-            >
-              {functionInfo.roman} · {functionInfo.label}
-            </span>
-          )}
-          {nextChord && activeChord && nextChord.symbol !== activeChord.symbol && (
-            <span className="badge next-chord-badge">Próximo → {nextChord.symbol}</span>
-          )}
-        </div>
+        <ChordHeadline
+          chord={activeChord}
+          nextChord={nextChord?.symbol !== activeChord?.symbol ? nextChord : undefined}
+          showFunction={scaffolding.showHarmonicFunction}
+        />
       </div>
       <div className="fretboard-body">
         <div className="fretboard-svg-wrap">

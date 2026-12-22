@@ -3,7 +3,12 @@ import { getBackingStyleInfo } from '../backing-styles.js';
 import type { BackingStyle, CompInstrument, InstrumentId } from '../types.js';
 import { buildBackingYamlFromChords } from './chords.js';
 
-export type ProgressionPresetCategory = 'harmonic_fields' | 'blues' | 'jazz_bossa' | 'grooves';
+export type ProgressionPresetCategory =
+  | 'harmonic_fields'
+  | 'voice_leading'
+  | 'blues'
+  | 'jazz_bossa'
+  | 'grooves';
 
 export type ProgressionPresetId =
   | 'major_diatonic'
@@ -11,6 +16,11 @@ export type ProgressionPresetId =
   | 'ii_v_i_major'
   | 'ii_v_i_minor'
   | 'circle_of_fourths'
+  | 'passing_diminished_8'
+  | 'minor_line_8'
+  | 'march_two_five_12'
+  | 'march_minor_line_12'
+  | 'march_descending_bass_24'
   | 'pop_i_v_vi_iv'
   | 'canon_pop_8'
   | 'andalusian_minor'
@@ -45,6 +55,7 @@ export interface ProgressionPresetInfo {
 
 export const PRESET_CATEGORY_LABELS: Record<ProgressionPresetCategory, string> = {
   harmonic_fields: 'Campos & Ciclos',
+  voice_leading: 'Linhas & Marchas',
   blues: 'Blues (12–24c)',
   jazz_bossa: 'Jazz & Bossa (4–32c)',
   grooves: 'Pop, Rock, Funk & Grooves',
@@ -106,6 +117,55 @@ export const PROGRESSION_PRESETS: readonly ProgressionPresetInfo[] = [
     bars: 12,
     ...styleDefaults('jazz_swing'),
     defaultTempo: 96,
+  },
+
+  // Linhas & Marchas
+  {
+    id: 'passing_diminished_8',
+    category: 'voice_leading',
+    name: 'Diminutos de Passagem (8c)',
+    description: '#I° · #II° · bIII° · #IV° ligando os baixos por semitom',
+    bars: 8,
+    ...styleDefaults('samba'),
+    defaultTempo: 88,
+  },
+  {
+    id: 'minor_line_8',
+    category: 'voice_leading',
+    name: 'Linha Cromática Menor (8c)',
+    description: 'Im · Im(7M) · Im7 · Im6 — uma voz desce por semitom sobre a tônica',
+    bars: 8,
+    isMinor: true,
+    ...styleDefaults('bossa'),
+    defaultTempo: 84,
+  },
+  {
+    id: 'march_two_five_12',
+    category: 'voice_leading',
+    name: 'Marcha II–V–I (12c)',
+    description: 'II–V–I maior que desce um tom a cada 2 compassos, por 6 tons',
+    bars: 12,
+    ...styleDefaults('jazz_swing'),
+    defaultTempo: 100,
+  },
+  {
+    id: 'march_minor_line_12',
+    category: 'voice_leading',
+    name: 'Marcha Menor Cromática (12c)',
+    description: 'Im · Im(7M) · Im7 · V7 do próximo tom, descendo de tom em tom',
+    bars: 12,
+    isMinor: true,
+    ...styleDefaults('bossa'),
+    defaultTempo: 80,
+  },
+  {
+    id: 'march_descending_bass_24',
+    category: 'voice_leading',
+    name: 'Marcha com Baixo Descendente (24c)',
+    description: 'I · V7/VI · VIm · V7/IV com inversões, em quartas pelos 12 tons',
+    bars: 24,
+    ...styleDefaults('ballad'),
+    defaultTempo: 72,
   },
 
   // Blues (12 e 24 compassos)
@@ -301,6 +361,29 @@ function transposeClean(root: string, semitones: number, preferFlats: boolean): 
   return preferFlats ? FLAT_NAMES[target] : SHARP_NAMES[target];
 }
 
+/**
+ * Repeats a short pattern in other keys (a modulating sequence): the tonic moves `step`
+ * semitones each time. Every repetition is spelled in its own key.
+ */
+function buildMarch(
+  key: string,
+  step: number,
+  times: number,
+  isMinor: boolean,
+  pattern: (chord: (semitones: number, suffix: string) => string) => string[],
+): string {
+  const start = Note.chroma(key) ?? 0;
+  const sections = Array.from({ length: times }, (_, i) => {
+    const tonic = FLAT_NAMES[(((start + step * i) % 12) + 12) % 12];
+    // C#, F# and G# are the usual names of these minor keys; all the others prefer flats
+    const preferFlats = isMinor
+      ? !['Db', 'E', 'Gb', 'Ab', 'A', 'B'].includes(tonic)
+      : FLAT_KEYS.has(tonic) || tonic === 'C';
+    return pattern((semitones, suffix) => transposeClean(tonic, semitones, preferFlats) + suffix);
+  });
+  return formatSectionedChart([{ bars: sections.flat() }]);
+}
+
 function formatSectionedChart(sections: Array<{ label?: string; bars: string[] }>): string {
   return sections
     .map((sec) => {
@@ -378,6 +461,58 @@ export function buildPresetProgression(presetId: ProgressionPresetId, key: strin
       }
       return formatSectionedChart([{ label: 'Ciclo 12 Tons', bars }]);
     }
+
+    case 'passing_diminished_8': {
+      // Rising diminished chords are spelled with sharps, the falling one with flats
+      const rising = (semitones: number) => `${transposeClean(key, semitones, false)}dim`;
+      const falling = (semitones: number) => `${transposeClean(key, semitones, true)}dim`;
+      return formatSectionedChart([
+        {
+          label: 'A',
+          bars: [
+            `${M(0, 'maj7')} ${rising(1)}`,
+            `${M(2, 'm7')} ${rising(3)}`,
+            `${M(4, 'm7')} ${M(9, '7')}`,
+            `${M(2, 'm7')} ${M(7, '7')}`,
+          ],
+        },
+        {
+          label: 'B',
+          bars: [
+            `${M(4, 'm7')} ${falling(3)}`,
+            `${M(2, 'm7')} ${M(7, '7')}`,
+            `${M(5, 'maj7')} ${rising(6)}`,
+            `${M(0, '')}/${M(7, '')} ${M(7, '7')}`,
+          ],
+        },
+      ]);
+    }
+
+    case 'minor_line_8': {
+      const line = [`${m(0, 'm')} ${m(0, 'm(maj7)')}`, `${m(0, 'm7')} ${m(0, 'm6')}`];
+      return formatSectionedChart([
+        { label: 'A', bars: [...line, m(5, 'm7'), m(7, '7')] },
+        { label: 'B', bars: [...line, `${m(8, 'maj7')} ${m(7, '7')}`, m(0, 'm')] },
+      ]);
+    }
+
+    case 'march_two_five_12':
+      return buildMarch(key, -2, 6, false, (chord) => [
+        `${chord(2, 'm7')} ${chord(7, '7')}`,
+        chord(0, 'maj7'),
+      ]);
+
+    case 'march_minor_line_12':
+      return buildMarch(key, -2, 6, true, (chord) => [
+        `${chord(0, 'm')} ${chord(0, 'm(maj7)')}`,
+        `${chord(0, 'm7')} ${chord(5, '7')}`,
+      ]);
+
+    case 'march_descending_bass_24':
+      return buildMarch(key, 5, 12, false, (chord) => [
+        `${chord(0, '')} ${chord(4, '7')}/${chord(11, '')}`,
+        `${chord(9, 'm')} ${chord(0, '7')}/${chord(7, '')}`,
+      ]);
 
     case 'pop_i_v_vi_iv':
       return `| ${M(0, '')} | ${M(7, '')} | ${M(9, 'm')} | ${M(5, '')} |`;

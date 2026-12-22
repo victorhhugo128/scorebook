@@ -45,12 +45,19 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
 - `epart info <arquivo.epart.yaml>` — exibe resumo estruturado de compassos, duração estimada, acordes, contagem de notas, extensão de pitches, casas e cordas utilizadas.
 
 ### 3. Estúdio Web (`@epart/web`)
+- **Três páginas**, cada uma com endereço próprio (o botão voltar do navegador funciona e cada estudo tem seu link):
+  - **Biblioteca** (`#/biblioteca`): todos os estudos, com busca, favoritos e filtros por tipo, instrumento, tom e nível. **Continuar** abre o último estudo praticado, e a lista pode ser ordenada pelos mais recentes.
+  - **Praticar** (`#/praticar/<estudo>`): a partitura e os controles de reprodução. O app abre aqui, no último estudo. Troque de estudo pelas setas ou pela lista `☰`.
+  - **Toque Livre** (`#/toque-livre`): o laboratório de progressões.
 - **Hot-Reload em tempo real sobre `studies/`:** salvar, criar ou remover qualquer `.epart.yaml` em `studies/` atualiza o navegador instantaneamente, exibindo inclusive erros/avisos de validação na tela (`DiagnosticsPanel`).
+- **Deletar com volta:** depois de deletar um estudo, o aviso oferece **Desfazer** por 10 segundos, e o arquivo volta idêntico.
+- **Memória de cada estudo** (salva no navegador): BPM, loop, rampa e mixer voltam como você deixou. O app também registra o tempo praticado, a última vez e o maior BPM mantido por 4 compassos seguidos.
 - **Scaffolding Progressivo (camadas ligáveis/desligáveis com persistência):**
   - Painéis: `Partitura` (Clave de Fá `8vb`), `Tablatura` e `Braço` interativo (teclado, no piano).
-  - Overlays didáticos: `Nomes` das notas, `Graus` / intervalos (`R`, `b3`, `3`, `5`, `b7`, `7`), `Dedilhado` (`1–4`) e `Cifras/Dicas` por compasso.
+  - Menu `Exibir`: cifras e dicas por compasso, funções harmônicas, nomes das notas, graus / intervalos (`R`, `b3`, `3`, `5`, `b7`, `7`) e dedilhado (`1–4`).
 - **Partitura & Tablatura (VexFlow SVG):**
   - Transposição visual automática `+1 oitava` (`8vb`) para contrabaixo.
+  - Rolagem automática: a página acompanha a música e mostra a próxima linha no último compasso da atual.
   - Cursor de reprodução sincronizado em tempo real e seleção de loop `A → B` clicando diretamente nos compassos.
   - Em `mode: backing`, exibe grade de acordes (*chord chart*) interativa com marcação de tempos ao vivo.
 - **Braço Interativo do Baixo (SVG 2 camadas):**
@@ -59,30 +66,31 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
   - **Camada de frente:** destaca a casa exata tocada no instante + dedo da mão esquerda.
 - **Sistema de Temas via Design Tokens:**
   - Zero cores *hardcoded* nos componentes, SVG do braço ou VexFlow.
-  - Presets prontos: **`vaporwave-dark`** (padrão) e **`light-paper`** (estilo partitura impressa), com troca instantânea no topo e persistência em `localStorage`.
+  - 8 temas prontos: cinco escuros (**Vaporwave Dark**, o padrão, Jazz Club, Studio Slate, Bossa Forest e Midnight Ocean) e três claros (Light Paper, Real Book Vintage e Nord Frost), com troca instantânea no menu do topo e persistência em `localStorage`.
 - **Motor de Áudio & Ferramentas de Prática:**
   - Scheduler Web Audio com *lookahead* preciso e sincronização visual via `requestAnimationFrame`.
   - Timbres SoundFont via `smplr` (baixo, guitarra, violão, piano e Rhodes) com **fallback sintetizado offline** automático (baixo com fundamental firme até `B0`, Rhodes/Violão e bateria sintetizada).
   - **Mixer 3 canais:** volume + *Mute* independentes para **Instrumento**, **Harmonia** (Rhodes/Violão) e **Ritmo** (bateria/metrônomo).
-  - **Ferramentas de treino:** atalho `Espaço` (Play/Pause), controle de BPM (40%–150%), **Contagem inicial (*count-in*)** de 1 compasso, **Loop de compassos** e **Rampa de BPM** (`+N BPM` automático a cada volta do loop até o alvo).
+  - **Ferramentas de treino:** atalho `Espaço` (Play/Pause; `Shift + Espaço` pula a contagem), controle de BPM (40%–150%) e **Loop de compassos** sempre à mão; no painel `Treino`, **Contagem inicial (*count-in*)** de 1 compasso, metade/dobro do tempo, modo de ritmo e **Rampa de BPM** (`+N BPM` automático a cada volta do loop até o alvo).
 - **Toque Livre (`LiveLab` — laboratório ao vivo):**
   - Não depende de estudo ou track selecionada: a progressão existe só em memória até você clicar em **Salvar**, que grava em `studies/` o que está tocando (acordes, tom, estilo, BPM atual, count-in e viradas), sem sobrescrever arquivos existentes.
-  - Presets clássicos por categoria, editor livre de cifras, 4 ou 5 cordas, cama harmônica, fórmula de compasso, baixo-guia e cópia do YAML.
+  - Presets por categoria (campos, linhas e marchas modulantes, blues, jazz e bossa, grooves), editor livre de cifras, 4 ou 5 cordas, cama harmônica, fórmula de compasso, baixo-guia e cópia do YAML.
   - Gera progressões na hora (botão ou tecla `G`); durante a reprodução, a nova entra no fim da volta, ou imediatamente com **Entrar agora**.
   - Motor de harmonia funcional: sorteia progressões consagradas com peso maior para as mais comuns, separadas em diatônico, intermediário e jazz, ajustadas pelo estilo e pela conexão com o acorde anterior. O vocabulário e os pesos ficam em `packages/core/src/importers/harmony-vocabulary.ts`.
   - Ao fechar o loop pode repetir, trazer uma nova progressão, subir um semitom ou andar em ciclo de 4ªs, a cada 1, 2 ou 4 voltas.
 
 - **Gerar estudo com IA (servidor dev):**
-  - Descreva o estudo na barra lateral; a IA escreve o `.epart.yaml` com base nos guias do instrumento escolhido, o validador devolve erros e avisos de ergonomia para correção (até 3 tentativas) e o resultado é salvo em `studies/` e aberto.
+  - Descreva o estudo na Biblioteca, em **Gerar estudo com IA**; a IA escreve o `.epart.yaml` com base nos guias do instrumento escolhido, o validador devolve erros e avisos de ergonomia para correção (até 3 tentativas) e o resultado é salvo em `studies/` e aberto.
   - A chamada parte do servidor local, então a credencial nunca chega ao navegador. O uso é cobrado na sua conta do serviço de IA.
 
 - **Conversar com a IA sobre um estudo (servidor dev):**
-  - Tire dúvidas ou peça mudanças no estudo aberto. Selecione compassos na partitura para alterar só eles; o resto do arquivo fica intacto.
+  - Em **Editar com IA**, tire dúvidas ou peça mudanças no estudo aberto. Selecione compassos na partitura para alterar só eles; o resto do arquivo fica intacto.
   - Cada alteração é validada, gravada no arquivo e pode ser desfeita na conversa. Se o arquivo mudar enquanto a IA responde, nada é sobrescrito.
 
 ### 4. Base de Conhecimento Modular (`knowledge/`)
 Guias curtos e acionáveis consultados por agentes de IA antes de gerar ou adaptar estudos:
 - [dsl-spec.md](knowledge/dsl-spec.md) — referência rápida da sintaxe `.epart.yaml`, comum a todos os instrumentos.
+- [harmony.md](knowledge/harmony.md) — harmonia funcional: tensões, preparações, diminutos, empréstimo modal, linhas e marchas; também comum a todos.
 
 **Contrabaixo**
 - [instrument.md](knowledge/bass/instrument.md) — afinações, mapeamento do braço, ergonomia e uso estratégico da corda `B`.
@@ -129,7 +137,7 @@ npm run dev
 
 Abra o endereço exibido pelo Vite (por padrão **`http://localhost:5173`**).
 
-- Os estudos da pasta `studies/` aparecem automaticamente na barra lateral esquerda.
+- Os estudos da pasta `studies/` aparecem automaticamente na **Biblioteca**.
 - Qualquer edição em `studies/*.epart.yaml` recarrega a partitura e o braço automaticamente sem precisar atualizar a página.
 - Clique em **`Toque Livre`** para improvisar sobre progressões geradas na hora e salvar as que quiser guardar.
 - Pressione **`Espaço`** para iniciar/pausar a reprodução.

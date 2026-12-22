@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 import { eventTones } from '@epart/core';
 import type {
   ChordSegment,
@@ -9,15 +9,18 @@ import type {
   ResolvedNoteEvent,
   StringName,
 } from '@epart/core';
-import { getHarmonicFunctionColor, getIntervalColor, useTheme } from '../theme';
+import { useStored } from '../hooks/useStored';
+import { getIntervalColor, useTheme } from '../theme';
 import type { ScaffoldingSettings } from '../types/studies';
+import { ChordHeadline } from './ChordHeadline';
+import { Icon } from './Icon';
+import { Popover } from './Popover';
 
 export interface FretboardViewProps {
   instrument: InstrumentProfile;
   activeChord?: ChordSegment;
   nextChord?: ChordSegment;
   isApproachingNextChord?: boolean;
-  documentKey?: string;
   activeEvent?: ResolvedNoteEvent | null;
   nextEvent?: ResolvedNoteEvent | null;
   activeMeasure?: ResolvedMeasure;
@@ -27,6 +30,14 @@ export interface FretboardViewProps {
 type RegionPreset = 'all' | 'auto' | '0-5' | '4-9' | '7-12' | '12-17';
 type LabelMode = 'auto' | 'degree' | 'note';
 type TargetLayerFilter = 'all' | 'tetrad' | 'triad' | 'guide_tones' | 'roots_only';
+
+interface FretboardSettings {
+  region: RegionPreset;
+  labels: LabelMode;
+  layer: TargetLayerFilter;
+}
+
+const DEFAULT_SETTINGS: FretboardSettings = { region: 'all', labels: 'auto', layer: 'all' };
 
 const MAX_DISPLAY_FRET = 20;
 const INLAY_FRETS = new Set([3, 5, 7, 9, 15, 17, 19]);
@@ -54,6 +65,15 @@ function noteClassOnly(pitch?: string): string {
   return pitch.replace(/-?\d+$/, '');
 }
 
+/** "C2 (R), dedo 4 na casa 8 da corda E" */
+function describeNote({ pitch, position, degree, finger }: ResolvedNoteEvent): string {
+  const note = `${pitch ?? ''}${degree ? ` (${degree})` : ''}`;
+  if (!position) return note;
+  const where =
+    position.fret === 0 ? `corda ${position.string} solta` : `casa ${position.fret} da corda ${position.string}`;
+  return `${note}, ${finger ? `dedo ${finger}, ` : ''}${where}`;
+}
+
 function matchesLayerFilter(role: IntervalRole, filter: TargetLayerFilter): boolean {
   switch (filter) {
     case 'all':
@@ -74,16 +94,16 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
   activeChord,
   nextChord,
   isApproachingNextChord = false,
-  documentKey,
   activeEvent,
   nextEvent,
   activeMeasure,
   scaffolding,
 }) => {
   const { theme } = useTheme();
-  const [regionPreset, setRegionPreset] = useState<RegionPreset>('all');
-  const [labelMode, setLabelMode] = useState<LabelMode>('auto');
-  const [layerFilter, setLayerFilter] = useState<TargetLayerFilter>('all');
+  const [settings, changeSettings] = useStored('epart-fretboard-v1', DEFAULT_SETTINGS);
+  const { region: regionPreset, labels: labelMode, layer: layerFilter } = settings;
+  const patch = (next: Partial<FretboardSettings>) =>
+    changeSettings((prev) => ({ ...prev, ...next }));
 
   const stringsTopDown = useMemo(
     () => [...instrument.strings].reverse(),
@@ -194,60 +214,36 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
   const activeStringNames = new Set(
     activeEvent ? eventTones(activeEvent).map((tone) => tone.position?.string) : [],
   );
-  const funcInfo = activeChord?.harmonicFunction;
-  const funcColor = funcInfo ? getHarmonicFunctionColor(theme, funcInfo.category) : undefined;
-  const nextFuncInfo = nextChord?.harmonicFunction;
   const showNextPreview = Boolean(nextChord && activeChord && nextChord.symbol !== activeChord.symbol);
 
   return (
-    <section className="panel-card">
+    <section className="panel-card" aria-label={`Braço (${instrument.label})`}>
       <div className="panel-card-header">
-        <div className="panel-card-title">
-          <span>Braço Interativo ({instrument.label})</span>
-          {activeChord && (
-            <span className="badge badge-study">
-              {activeChord.symbol}
-              {activeChord.scale ? ` · ${activeChord.scale}` : ''}
-            </span>
-          )}
-          {showNextPreview && nextChord && (
-            <span
-              className={`badge next-chord-badge${isApproachingNextChord ? ' is-approaching' : ''}`}
-              title="Próximo acorde da progressão"
-            >
-              Próximo → {nextChord.symbol}
-              {scaffolding.showHarmonicFunction && nextFuncInfo ? ` (${nextFuncInfo.roman})` : ''}
-            </span>
-          )}
-          {activeEvent?.kind === 'note' && activeEvent.pitch && activePos && (
-            <span className="badge badge-backing">
-              {activeEvent.pitch} @{activePos.string}
-              {activePos.fret}
-              {activeEvent.degree ? ` (${activeEvent.degree})` : ''}
-              {activeEvent.finger !== undefined ? ` · dedo ${activeEvent.finger}` : ''}
-            </span>
-          )}
-          {nextEvent?.kind === 'note' && nextPos && (
-            <span
-              className="badge badge-next-note"
-              title="Próxima nota a ser tocada no braço"
-            >
-              Próx. nota → {nextEvent.pitch ? `${nextEvent.pitch} ` : ''}@{nextPos.string}
-              {nextPos.fret}
-              {nextEvent.degree ? ` (${nextEvent.degree})` : ''}
-              {nextEvent.finger !== undefined ? ` · dedo ${nextEvent.finger}` : ''}
-              {isSameNextPos ? ' · repetir' : ''}
-            </span>
-          )}
-        </div>
+        <ChordHeadline
+          chord={activeChord}
+          nextChord={showNextPreview ? nextChord : undefined}
+          isApproaching={isApproachingNextChord}
+          showFunction={scaffolding.showHarmonicFunction}
+        />
 
-        <div className="panel-controls">
-          <label className="inline-control-label">
-            Notas:
+        <Popover
+          label="Ajustes do braço"
+          title="Escolher notas, região e rótulos do braço"
+          buttonClassName="btn btn-quiet"
+          trigger={
+            <>
+              <Icon name="settings" />
+              Ajustar braço
+            </>
+          }
+        >
+          <div className="settings-list">
+          <label className="settings-stack">
+            Notas
             <select
-              className="compact-select"
+              className="field"
               value={layerFilter}
-              onChange={(e) => setLayerFilter(e.target.value as TargetLayerFilter)}
+              onChange={(e) => patch({ layer: e.target.value as TargetLayerFilter })}
               aria-label="Filtrar notas-alvo no braço"
             >
               <option value="all">Escala completa</option>
@@ -258,12 +254,12 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
             </select>
           </label>
 
-          <label className="inline-control-label">
-            Região:
+          <label className="settings-stack">
+            Região
             <select
-              className="compact-select"
+              className="field"
               value={regionPreset}
-              onChange={(e) => setRegionPreset(e.target.value as RegionPreset)}
+              onChange={(e) => patch({ region: e.target.value as RegionPreset })}
             >
               <option value="all">Braço todo (0–20)</option>
               <option value="auto">Região ativa</option>
@@ -274,12 +270,12 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
             </select>
           </label>
 
-          <label className="inline-control-label">
-            Rótulo:
+          <label className="settings-stack">
+            Rótulos
             <select
-              className="compact-select"
+              className="field"
               value={labelMode}
-              onChange={(e) => setLabelMode(e.target.value as LabelMode)}
+              onChange={(e) => patch({ labels: e.target.value as LabelMode })}
             >
               <option value="auto">
                 Auto ({effectiveLabelMode === 'degree' ? 'Graus' : 'Notas'})
@@ -288,39 +284,9 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
               <option value="note">Notas (C, E, G, B)</option>
             </select>
           </label>
-        </div>
-      </div>
-
-      {/* Harmonic Function Legend Banner for the Current Chord */}
-      {scaffolding.showHarmonicFunction && activeChord && funcInfo && funcColor && (
-        <div
-          className="harmonic-function-banner"
-          style={{ borderLeftColor: funcColor }}
-        >
-          <div className="harmonic-function-main">
-            <span
-              className="harmonic-roman-pill"
-              style={{
-                background: funcColor,
-                color:
-                  theme.mode === 'dark'
-                    ? theme.intervals.noteTextDark
-                    : theme.intervals.noteTextLight,
-              }}
-            >
-              {funcInfo.roman}
-            </span>
-            <span className="harmonic-chord-name">{activeChord.symbol}</span>
-            <span className="harmonic-role-tag" style={{ color: funcColor, borderColor: funcColor }}>
-              {funcInfo.label}
-            </span>
-            {documentKey && (
-              <span className="harmonic-key-pill">Tom: {documentKey}</span>
-            )}
           </div>
-          <span className="harmonic-function-desc">{funcInfo.description}</span>
-        </div>
-      )}
+        </Popover>
+      </div>
 
       <div className="fretboard-body">
         <div className="fretboard-svg-wrap">
@@ -890,19 +856,19 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
           <div className="legend-items">
             <span className="legend-item">
               <span className="legend-swatch" style={{ background: theme.intervals.root }} />
-              Tônica (R)
+              Tônica
             </span>
             <span className="legend-item">
               <span className="legend-swatch" style={{ background: theme.intervals.third }} />
-              3ª (3 / b3)
+              3ª
             </span>
             <span className="legend-item">
               <span className="legend-swatch" style={{ background: theme.intervals.fifth }} />
-              5ª (5 / b5)
+              5ª
             </span>
             <span className="legend-item">
               <span className="legend-swatch" style={{ background: theme.intervals.seventh }} />
-              7ª (7 / b7)
+              7ª
             </span>
             <span className="legend-item">
               <span className="legend-swatch" style={{ background: theme.intervals.scale }} />
@@ -916,7 +882,7 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
                   boxShadow: `0 0 8px ${theme.intervals.active}`,
                 }}
               />
-              Nota Ativa
+              Tocando
             </span>
             {nextPos && (
               <span
@@ -930,7 +896,7 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
                     border: `2px dashed ${theme.ui.warning}`,
                   }}
                 />
-                Próx. Nota
+                Próxima nota
               </span>
             )}
             {showNextPreview && (
@@ -942,16 +908,22 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
                     border: `2px dashed ${theme.intervals.root}`,
                   }}
                 />
-                Próx. Tônica
+                Próxima tônica
               </span>
             )}
           </div>
 
-          {activeChord && (
-            <div style={{ fontFamily: 'JetBrains Mono, monospace' }}>
-              Acorde: <strong>{activeChord.chordNotes.join(' – ')}</strong>
-            </div>
-          )}
+          <span className="fretboard-status">
+            {activeEvent?.kind === 'note' && activePos
+              ? describeNote(activeEvent)
+              : activeChord?.chordNotes.join(' – ')}
+            {nextEvent?.kind === 'note' && nextPos && (
+              <span className="fretboard-next">
+                {' → '}
+                {isSameNextPos ? 'repetir' : describeNote(nextEvent)}
+              </span>
+            )}
+          </span>
         </div>
       </div>
     </section>

@@ -3,8 +3,12 @@ import type { AiEffort } from '../../ai/effort';
 import type { UpdateStudyResponse } from '../hooks/useStudies';
 import type { StudyEntry } from '../types/studies';
 import { EffortSelect } from './EffortSelect';
+import { Icon } from './Icon';
 
 export interface StudyChatProps {
+  /** The panel stays mounted while closed, to keep conversations and pending answers. */
+  open: boolean;
+  onClose: () => void;
   entry: StudyEntry;
   /** Measures picked on the score (0-based, inclusive); null when the loop covers the whole piece. */
   selection: { start: number; end: number } | null;
@@ -40,6 +44,8 @@ function rangeLabel({ start, end }: { start: number; end: number }): string {
 
 /** Chat about the open study; changes are written to its file and can be undone. */
 export const StudyChat: React.FC<StudyChatProps> = ({
+  open,
+  onClose,
   entry,
   selection,
   effort,
@@ -53,6 +59,7 @@ export const StudyChat: React.FC<StudyChatProps> = ({
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const logRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
   const messages = conversations[entry.id] ?? [];
   const pendingHere = pending?.id === entry.id;
@@ -63,7 +70,10 @@ export const StudyChat: React.FC<StudyChatProps> = ({
   useEffect(() => {
     const log = logRef.current;
     if (log) log.scrollTop = log.scrollHeight;
-  }, [messages.length, pendingHere]);
+  }, [messages.length, pendingHere, open]);
+  useEffect(() => {
+    if (open) inputRef.current?.focus();
+  }, [open]);
 
   const send = async () => {
     const text = draft.trim();
@@ -124,34 +134,55 @@ export const StudyChat: React.FC<StudyChatProps> = ({
   };
 
   return (
-    <details className="study-chat">
-      <summary>Conversar com a IA sobre este estudo</summary>
+    <aside
+      className="side-panel study-chat"
+      aria-label="Editar com IA"
+      hidden={!open}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') onClose();
+      }}
+    >
+      <div className="side-panel-header">
+        <h2 className="side-panel-title">Editar com IA</h2>
+        <button
+          type="button"
+          className="btn btn-quiet btn-icon"
+          onClick={onClose}
+          title="Fechar painel"
+        >
+          <Icon name="close" />
+        </button>
+      </div>
 
-      {(messages.length > 0 || pendingHere) && (
-        <div className="study-chat-log" ref={logRef} aria-live="polite">
-          {messages.map((message, idx) => (
-            <div key={idx} className={`study-chat-message is-${message.role}`}>
-              {message.text}
-              {message.change && sameText(message.change.after, entry.rawYaml) && (
-                <button
-                  type="button"
-                  className="btn btn-sm"
-                  disabled={pending !== null}
-                  onClick={() => void undo(message.change!)}
-                >
-                  Desfazer alteração
-                </button>
-              )}
-            </div>
-          ))}
-          {pendingHere && (
-            <>
-              <div className="study-chat-message is-user">{pending.text}</div>
-              <div className="study-chat-message is-assistant">Pensando…</div>
-            </>
-          )}
-        </div>
-      )}
+      <div className="study-chat-log" ref={logRef} aria-live="polite">
+        {messages.length === 0 && !pendingHere && (
+          <p className="empty-note">
+            Peça uma mudança ou tire uma dúvida sobre este estudo. Para mexer só em um trecho,
+            clique nos compassos da partitura.
+          </p>
+        )}
+        {messages.map((message, idx) => (
+          <div key={idx} className={`study-chat-message is-${message.role}`}>
+            {message.text}
+            {message.change && sameText(message.change.after, entry.rawYaml) && (
+              <button
+                type="button"
+                className="btn"
+                disabled={pending !== null}
+                onClick={() => void undo(message.change!)}
+              >
+                Desfazer alteração
+              </button>
+            )}
+          </div>
+        ))}
+        {pendingHere && (
+          <>
+            <div className="study-chat-message is-user">{pending.text}</div>
+            <div className="study-chat-message is-assistant">Pensando…</div>
+          </>
+        )}
+      </div>
 
       <form
         className="study-chat-form"
@@ -160,9 +191,27 @@ export const StudyChat: React.FC<StudyChatProps> = ({
           void send();
         }}
       >
+        {error && (
+          <div className="inline-error" role="alert">
+            {error}
+          </div>
+        )}
+        {selection ? (
+          <label className="study-chat-scope is-range">
+            <input
+              type="checkbox"
+              checked={onlySelection}
+              onChange={(e) => setOnlySelection(e.target.checked)}
+            />
+            Alterar só {selection.start === selection.end ? 'o' : 'os'} {rangeLabel(selection)}
+          </label>
+        ) : (
+          <span className="study-chat-scope">Vale para o estudo todo</span>
+        )}
         <textarea
-          className="builder-textarea"
-          rows={2}
+          ref={inputRef}
+          className="field"
+          rows={3}
           maxLength={2000}
           aria-label="Mensagem para a IA"
           placeholder="Ex.: deixe mais fácil, com menos saltos de corda"
@@ -176,41 +225,18 @@ export const StudyChat: React.FC<StudyChatProps> = ({
           }}
         />
         <div className="study-chat-actions">
-          {selection ? (
-            <label className="study-chat-scope">
-              <input
-                type="checkbox"
-                checked={onlySelection}
-                onChange={(e) => setOnlySelection(e.target.checked)}
-              />
-              Alterar só {selection.start === selection.end ? 'o' : 'os'} {rangeLabel(selection)}
-            </label>
-          ) : (
-            <span className="study-chat-scope">
-              Vale para o estudo todo. Clique em um compasso da partitura para alterar só ele.
-            </span>
-          )}
-          <EffortSelect
-            value={effort}
-            disabled={pending !== null}
-            onChange={onEffortChange}
-          />
+          <EffortSelect value={effort} disabled={pending !== null} onChange={onEffortChange} />
           {pending ? (
-            <button type="button" className="btn btn-sm" onClick={() => abortRef.current?.abort()}>
+            <button type="button" className="btn" onClick={() => abortRef.current?.abort()}>
               Cancelar
             </button>
           ) : (
-            <button type="submit" className="btn btn-sm btn-primary" disabled={!draft.trim()}>
+            <button type="submit" className="btn btn-primary" disabled={!draft.trim()}>
               Enviar
             </button>
           )}
         </div>
-        {error && (
-          <div className="builder-inline-error" role="alert">
-            {error}
-          </div>
-        )}
       </form>
-    </details>
+    </aside>
   );
 };

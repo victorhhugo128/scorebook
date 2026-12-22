@@ -829,14 +829,96 @@ export function followingChords(symbols: readonly string[], index: number): stri
   return found;
 }
 
+/**
+ * Marks the chords that sound like a new tonic for a moment: foreign to the key, but reached by
+ * their own II–V (or by their own V7, when borrowing from the parallel key does not explain them).
+ */
+export function findLocalTonics(symbols: readonly string[], key?: string): boolean[] {
+  const center = parseKeyCenter(key);
+  if (!center) return symbols.map(() => false);
+  const scale = Scale.get(`${center.tonic} ${center.isMinor ? 'minor' : 'major'}`);
+  const keyChromas = scale.notes.map((note) => Note.chroma(note));
+  const chords = symbols.map((symbol) => placeInKey(symbol, center));
+  const reversed = [...symbols].reverse();
+  const isFourthUp = (from: KeyChord | undefined, to: KeyChord | undefined) =>
+    from && to && (to.semitones - from.semitones + 12) % 12 === 5;
+
+  const canBeTonic = (index: number): boolean => {
+    const chord = chords[index];
+    if (!chord || !['maj', 'maj7', 'min', 'min7'].includes(chord.kind)) return false;
+    if (chord.semitones === 0 || (center.isMinor && chord.semitones === 7)) return false;
+    // Already on its way to somewhere else, as a II or as a V
+    const next = placeInKey(followingChords(symbols, index)[0], center);
+    if (isFourthUp(chord, next) && (chord.kind === 'maj' || next?.kind === 'dom7')) return false;
+    return resolveChord(chord.symbol).notes.some((note) => !keyChromas.includes(Note.chroma(note)));
+  };
+  const isPrepared = (index: number): boolean => {
+    const chord = chords[index]!;
+    const [previous, beforeIt] = followingChords(reversed, symbols.length - 1 - index).map((name) =>
+      placeInKey(name, center),
+    );
+    if (previous?.kind !== 'dom7' || !isFourthUp(previous, chord)) return false;
+    const hasTwo = beforeIt && isMinorKind(beforeIt.kind) && isFourthUp(beforeIt, previous);
+    const isBorrowed = center.isMinor
+      ? chord.semitones === 1
+      : chord.kind.startsWith('maj')
+        ? [1, 3, 8, 10].includes(chord.semitones)
+        : [5, 7].includes(chord.semitones);
+    return Boolean(hasTwo) || !isBorrowed;
+  };
+
+  const found = chords.map((_, index) => canBeTonic(index) && isPrepared(index));
+  // The new tonic lasts while the root stays: "Bbm Bbm(maj7)"
+  for (let index = 1; index < found.length; index++) {
+    found[index] ||=
+      found[index - 1] &&
+      canBeTonic(index) &&
+      chords[index]!.semitones === chords[index - 1]!.semitones;
+  }
+  return found;
+}
+
 /** Analyzes every chord of a progression, each one seen in its context. */
 export function analyzeProgression(
   symbols: readonly string[],
   key?: string,
 ): Array<HarmonicFunctionInfo | undefined> {
+  const localTonics = findLocalTonics(symbols, key);
+  const center = parseKeyCenter(key);
+
+  // The degree alone does not explain a V7 that prepares a passing tonic ("Db7 Gbmaj7" in C)
+  const prepareLocalTonic = (index: number, info: HarmonicFunctionInfo): HarmonicFunctionInfo => {
+    let target = (index + 1) % symbols.length;
+    while (target !== index && symbols[target] === symbols[index]) {
+      target = (target + 1) % symbols.length;
+    }
+    if (!center || !localTonics[target] || info.category === 'secondary_dominant') return info;
+    const chord = placeInKey(symbols[index], center);
+    const tonic = placeInKey(symbols[target], center);
+    if (chord?.kind !== 'dom7' || !tonic || (tonic.semitones - chord.semitones + 12) % 12 !== 5) {
+      return info;
+    }
+    return {
+      roman: `V7/${CHROMATIC_ROMAN_UPPER[tonic.semitones]}`,
+      category: 'secondary_dominant',
+      label: 'Dominante Auxiliar',
+      description: `Prepara ${tonic.symbol}, que soa como um novo centro por um momento.`,
+      resolvesTo: tonic.symbol,
+    };
+  };
+
   return symbols.map((symbol, index) => {
     const [next, afterNext] = followingChords(symbols, index);
-    return analyzeChordFunction(symbol, key, next, afterNext);
+    const info = analyzeChordFunction(symbol, key, next, afterNext);
+    if (!info) return info;
+    if (!localTonics[index]) return prepareLocalTonic(index, info);
+    const isMinorMajor = /m\(?(maj7|M7)/.test(normalizeChordSymbol(symbol));
+    return {
+      roman: isMinorMajor ? info.roman.replace(/m7$/, 'm(maj7)') : info.roman,
+      category: 'tonic',
+      label: 'Tônica Passageira',
+      description: `Preparado pela própria dominante, ${symbol} soa como um novo centro por um momento.`,
+    };
   });
 }
 
@@ -1045,7 +1127,9 @@ function analyzeDegree(
               ? 'Im(maj7)'
               : kind === 'min7'
                 ? 'Im7'
-                : 'Im',
+                : /m6/.test(symbol)
+                  ? 'Im6'
+                  : 'Im',
             category: 'tonic',
             label: 'Tônica Menor',
             description: `Centro tonal de ${center.tonic} menor — repouso e referência do tom.`,

@@ -20,7 +20,7 @@ export const EffortSelect: React.FC<EffortSelectProps> = ({ value, disabled, onC
   <label className="inline-control-label effort-select">
     Esforço da IA
     <select
-      className="builder-select"
+      className="field"
       value={value ?? ''}
       disabled={disabled}
       onChange={(e) => onChange(isAiEffort(e.target.value) ? e.target.value : null)}

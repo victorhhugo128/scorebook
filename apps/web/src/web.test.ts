@@ -27,6 +27,7 @@ import {
 import {
   deleteStudyFile,
   resolveStudyFilePath,
+  restoreStudyFile,
   sanitizeStudyFilename,
   studiesPlugin,
   uniqueStudyFilename,
@@ -169,6 +170,31 @@ describe('vite-plugin-studies', () => {
         expect(deletedNested.relativePath).toBe('custom/track-b.epart.yaml');
       }
       expect(fs.existsSync(nestedFile)).toBe(false);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('undoing a deletion', () => {
+  it('restores the exact file, even in a folder that is gone, and never overwrites', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'epart-studies-restore-'));
+    try {
+      const folder = path.join(tmpDir, 'custom');
+      const file = path.join(folder, 'Meu Estudo.epart.yaml');
+      const yaml = 'title: Ré\r\n# com erro\r\nmeasures: [';
+      fs.mkdirSync(folder);
+      fs.writeFileSync(file, yaml, 'utf-8');
+
+      const deleted = deleteStudyFile(tmpDir, 'custom/Meu Estudo.epart.yaml');
+      if (!deleted.ok) throw new Error(deleted.error);
+      fs.rmdirSync(folder);
+
+      expect(restoreStudyFile(tmpDir, deleted.relativePath, deleted.yaml).ok).toBe(true);
+      expect(fs.readFileSync(file, 'utf-8')).toBe(yaml);
+      expect(restoreStudyFile(tmpDir, deleted.relativePath, 'outro')).toMatchObject({ status: 409 });
+      expect(fs.readFileSync(file, 'utf-8')).toBe(yaml);
+      expect(restoreStudyFile(tmpDir, '../fora', yaml)).toMatchObject({ status: 400 });
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }

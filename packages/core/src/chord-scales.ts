@@ -1,6 +1,7 @@
 import { Note, Scale } from 'tonal';
 import {
   classifyChordQuality,
+  findLocalTonics,
   followingChords,
   normalizeChordSymbol,
   parseKeyCenter,
@@ -142,7 +143,9 @@ export function inferScaleForChord(
       if (intervals.has(11) || (isMinorSixth && (semitones === 0 || semitones === 5))) {
         return `${root} melodic minor`;
       }
-      return `${root} ${semitones === 0 ? 'aeolian' : 'dorian'}`;
+      // "Cm7 F7" in C is a II–V, not the borrowed tonic
+      const isTwo = following?.semitonesFromHere === 5 && following.kind === 'dom7';
+      return `${root} ${semitones === 0 && !isTwo ? 'aeolian' : 'dorian'}`;
     }
     case 'dom7':
     case 'sus':
@@ -167,7 +170,22 @@ export function inferProgressionScales(
   key?: string,
 ): Array<string | undefined> {
   const dorian = isDorianProgression(symbols, key);
-  return symbols.map((symbol, index) =>
-    inferScaleForChord(symbol, key, { dorian, next: followingChords(symbols, index)[0] }),
-  );
+  const localTonics = findLocalTonics(symbols, key);
+  // Names that are a passing tonic somewhere, to recognize the II–V that leads there
+  const tonicNames = new Set(symbols.filter((_, index) => localTonics[index]));
+  return symbols.map((symbol, index) => {
+    const [next, afterNext] = followingChords(symbols, index);
+    const scale = inferScaleForChord(symbol, key, { dorian, next });
+    // A passing tonic sounds like the I of its own key, not like a borrowed chord...
+    if (localTonics[index]) return scale?.replace(/ lydian$/, ' ionian');
+    // ...and its II is dorian even when the chord also belongs to the main key
+    const [root, nextRoot, target] = [symbol, next, afterNext].map((name) =>
+      Note.chroma(resolveChord(name ?? '').root),
+    );
+    const isTwoFive =
+      tonicNames.has(afterNext) &&
+      (nextRoot! - root! + 12) % 12 === 5 &&
+      (target! - nextRoot! + 12) % 12 === 5;
+    return isTwoFive ? scale?.replace(/ (phrygian|aeolian)$/, ' dorian') : scale;
+  });
 }
