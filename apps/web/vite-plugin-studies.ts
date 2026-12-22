@@ -44,6 +44,104 @@ export function sanitizeStudyFilename(rawName: string): string {
   return `${safeBase}.epart.yaml`;
 }
 
+export function resolveStudyFilePath(
+  studiesDir: string,
+  idOrRelativePath: string,
+): string | null {
+  const trimmed = idOrRelativePath.trim().replace(/\\/g, '/').replace(/^\/+/, '');
+  if (!trimmed || trimmed.includes('\0') || trimmed.includes(':')) {
+    return null;
+  }
+
+  const segments = trimmed.split('/');
+  if (segments.some((seg) => !seg || seg === '.' || seg === '..')) {
+    return null;
+  }
+
+  const withExt = /\.epart\.yaml$/i.test(trimmed) ? trimmed : `${trimmed}.epart.yaml`;
+  const baseDir = path.resolve(studiesDir);
+  const targetPath = path.resolve(baseDir, withExt);
+  const rel = path.relative(baseDir, targetPath);
+
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
+    return null;
+  }
+  if (!/\.epart\.yaml$/i.test(targetPath)) {
+    return null;
+  }
+  return targetPath;
+}
+
+export type DeleteStudyResult =
+  | {
+      ok: true;
+      id: string;
+      filename: string;
+      relativePath: string;
+      targetPath: string;
+    }
+  | {
+      ok: false;
+      status: number;
+      error: string;
+    };
+
+export function deleteStudyFile(
+  studiesDir: string,
+  idOrRelativePath: string,
+): DeleteStudyResult {
+  const targetPath = resolveStudyFilePath(studiesDir, idOrRelativePath);
+  if (!targetPath) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Identificador ou caminho de estudo inválido.',
+    };
+  }
+
+  if (!fs.existsSync(targetPath)) {
+    return {
+      ok: false,
+      status: 404,
+      error: 'Estudo não encontrado na pasta studies/.',
+    };
+  }
+
+  const stat = fs.lstatSync(targetPath);
+  if (!stat.isFile()) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'O caminho informado não é um arquivo regular.',
+    };
+  }
+
+  const realBaseDir = fs.realpathSync(path.resolve(studiesDir));
+  const realTargetPath = fs.realpathSync(targetPath);
+  const realRel = path.relative(realBaseDir, realTargetPath);
+  if (!realRel || realRel.startsWith('..') || path.isAbsolute(realRel)) {
+    return {
+      ok: false,
+      status: 400,
+      error: 'Caminho de estudo fora da pasta studies/.',
+    };
+  }
+
+  fs.unlinkSync(targetPath);
+
+  const relativePath = path.relative(path.resolve(studiesDir), targetPath).replace(/\\/g, '/');
+  const filename = path.basename(targetPath);
+  const id = relativePath.replace(/\.epart\.yaml$/i, '');
+
+  return {
+    ok: true,
+    id,
+    filename,
+    relativePath,
+    targetPath,
+  };
+}
+
 function readJsonBody(req: IncomingMessage, maxBytes = 256 * 1024): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
@@ -296,6 +394,66 @@ export function studiesPlugin(options: { studiesDir: string }): Plugin {
               res.setHeader('Content-Type', 'application/json; charset=utf-8');
               res.end(
                 JSON.stringify({
+                  error: err instanceof Error ? err.message : String(err),
+                }),
+              );
+            }
+          })();
+          return;
+        }
+
+        if (req.method === 'DELETE') {
+          void (async () => {
+            try {
+              const reqUrl = new URL(req.url ?? '/', 'http://localhost');
+              const queryTarget =
+                reqUrl.searchParams.get('id') ?? reqUrl.searchParams.get('relativePath') ?? '';
+              let pathPart = '';
+              try {
+                pathPart = decodeURIComponent(reqUrl.pathname.replace(/^\/+/, ''));
+              } catch {
+                res.statusCode = 400;
+                res.setHeader('Content-Type', 'application/json; charset=utf-8');
+                res.end(JSON.stringify({ ok: false, error: 'URL inválida.' }));
+                return;
+              }
+
+              let target = queryTarget.trim() || pathPart.trim();
+              if (!target) {
+                const body = await readJsonBody(req);
+                if (typeof body.id === 'string' && body.id.trim()) {
+                  target = body.id.trim();
+                } else if (typeof body.relativePath === 'string' && body.relativePath.trim()) {
+                  target = body.relativePath.trim();
+                }
+              }
+
+              const result = deleteStudyFile(studiesDir, target);
+              if (!result.ok) {
+                res.statusCode = result.status;
+                res.setHeader('Content-Type', 'application/json; charset=utf-8');
+                res.end(JSON.stringify({ ok: false, error: result.error }));
+                return;
+              }
+
+              notifyChange('unlink', result.targetPath);
+
+              res.statusCode = 200;
+              res.setHeader('Content-Type', 'application/json; charset=utf-8');
+              res.end(
+                JSON.stringify({
+                  ok: true,
+                  id: result.id,
+                  filename: result.filename,
+                  relativePath: result.relativePath,
+                }),
+              );
+            } catch (err) {
+              res.statusCode = 500;
+              res.setHeader('Content-Type', 'application/json; charset=utf-8');
+              res.end(
+                JSON.stringify({
+                  ok: false,
                   error: err instanceof Error ? err.message : String(err),
                 }),
               );

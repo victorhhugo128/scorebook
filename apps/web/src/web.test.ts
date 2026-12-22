@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { buildBackingYamlFromChords, validateEpartYaml } from '@epart/core';
@@ -10,7 +12,12 @@ import {
   THEMES,
   VAPORWAVE_DARK_THEME,
 } from './theme/index';
-import { sanitizeStudyFilename, studiesPlugin } from '../vite-plugin-studies';
+import {
+  deleteStudyFile,
+  resolveStudyFilePath,
+  sanitizeStudyFilename,
+  studiesPlugin,
+} from '../vite-plugin-studies';
 
 describe('@epart/web theme architecture', () => {
   it('defines vaporwave-dark using the SPEC palette and light-paper alternative', () => {
@@ -95,6 +102,63 @@ describe('vite-plugin-studies', () => {
     );
     expect(sanitizeStudyFilename('../../evil/path.epart.yaml')).toBe('evil-path.epart.yaml');
     expect(sanitizeStudyFilename('ii-v-i-bossa.epart.yaml')).toBe('ii-v-i-bossa.epart.yaml');
+  });
+
+  it('resolves and deletes study files safely while blocking path traversal', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'epart-studies-delete-'));
+    try {
+      const rootFile = path.join(tmpDir, 'track-a.epart.yaml');
+      const nestedDir = path.join(tmpDir, 'custom');
+      const nestedFile = path.join(nestedDir, 'track-b.epart.yaml');
+      const nonStudyFile = path.join(tmpDir, 'notes.txt');
+
+      fs.mkdirSync(nestedDir, { recursive: true });
+      fs.writeFileSync(rootFile, 'title: Track A\n', 'utf-8');
+      fs.writeFileSync(nestedFile, 'title: Track B\n', 'utf-8');
+      fs.writeFileSync(nonStudyFile, 'do not delete\n', 'utf-8');
+
+      // Blocks traversal, empty input, and absolute paths
+      expect(resolveStudyFilePath(tmpDir, '')).toBeNull();
+      expect(resolveStudyFilePath(tmpDir, '../package.json')).toBeNull();
+      expect(resolveStudyFilePath(tmpDir, '../../etc/passwd')).toBeNull();
+      expect(resolveStudyFilePath(tmpDir, 'C:/windows/system32/foo')).toBeNull();
+
+      const badTraversal = deleteStudyFile(tmpDir, '../notes.txt');
+      expect(badTraversal.ok).toBe(false);
+      if (!badTraversal.ok) expect(badTraversal.status).toBe(400);
+
+      // Non-study extension gets .epart.yaml appended and thus cannot hit notes.txt
+      const nonStudyAttempt = deleteStudyFile(tmpDir, 'notes.txt');
+      expect(nonStudyAttempt.ok).toBe(false);
+      if (!nonStudyAttempt.ok) expect(nonStudyAttempt.status).toBe(404);
+      expect(fs.existsSync(nonStudyFile)).toBe(true);
+
+      // Deletes root study by id
+      const deletedRoot = deleteStudyFile(tmpDir, 'track-a');
+      expect(deletedRoot.ok).toBe(true);
+      if (deletedRoot.ok) {
+        expect(deletedRoot.id).toBe('track-a');
+        expect(deletedRoot.filename).toBe('track-a.epart.yaml');
+        expect(deletedRoot.relativePath).toBe('track-a.epart.yaml');
+      }
+      expect(fs.existsSync(rootFile)).toBe(false);
+
+      // Deleting again returns 404
+      const missing = deleteStudyFile(tmpDir, 'track-a');
+      expect(missing.ok).toBe(false);
+      if (!missing.ok) expect(missing.status).toBe(404);
+
+      // Deletes nested study by relativePath
+      const deletedNested = deleteStudyFile(tmpDir, 'custom/track-b.epart.yaml');
+      expect(deletedNested.ok).toBe(true);
+      if (deletedNested.ok) {
+        expect(deletedNested.id).toBe('custom/track-b');
+        expect(deletedNested.relativePath).toBe('custom/track-b.epart.yaml');
+      }
+      expect(fs.existsSync(nestedFile)).toBe(false);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });
 
