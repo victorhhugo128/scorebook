@@ -13,9 +13,9 @@ import { ChangeToast, TopBar, UndoToast } from './components/TopBar';
 import { TransportBar } from './components/TransportBar';
 import { useAiEffort } from './hooks/useAiEffort';
 import { usePlayback } from './hooks/usePlayback';
+import { usePractice } from './hooks/usePractice';
 import { useProgress } from './hooks/useProgress';
 import { useRoute } from './hooks/useRoute';
-import { useStored } from './hooks/useStored';
 import { useStudies, type DeletedStudy } from './hooks/useStudies';
 import {
   advanceOnLoop,
@@ -26,6 +26,9 @@ import {
   submitProgression,
   uniqueTitle,
 } from './live-lab';
+import { favoriteIds, toggleFavorite } from './practice-data';
+import { practiceStore } from './practice-store';
+import { loopAfterClick } from './loop-selection';
 import type { ScaffoldingSettings, StudyEntry } from './types/studies';
 
 const SCAFFOLDING_STORAGE_KEY = 'epart-scaffolding-v1';
@@ -86,10 +89,10 @@ export function App() {
   const [aiEffort, setAiEffort] = useAiEffort();
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
-  const [favorites, changeFavorites] = useStored<readonly string[]>('epart-favorites-v1', []);
+  const practice = usePractice();
+  const favorites = useMemo(() => favoriteIds(practice), [practice]);
   /** Study to go back to if its deletion is undone. */
   const reopenIdRef = useRef<string | null>(null);
-  const loopAnchorRef = useRef<number | null>(null);
   const labRestartRef = useRef<boolean>(false);
   const hasLocalServer = import.meta.env.DEV;
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
@@ -124,7 +127,6 @@ export function App() {
   }, [route.page, selectedId]);
 
   useEffect(() => {
-    loopAnchorRef.current = null;
     setDrawerOpen(false);
     setFileError(null);
   }, [route.page, selectedId]);
@@ -225,7 +227,6 @@ export function App() {
       let nextSelectedId: string | null = null;
       if (isDeletingCurrent) {
         playback.stop();
-        loopAnchorRef.current = null;
         const neighbour = studies[selectedIndex + 1] ?? studies[selectedIndex - 1];
         nextSelectedId = neighbour?.id ?? null;
       }
@@ -258,10 +259,8 @@ export function App() {
     }
   };
 
-  const toggleFavorite = (studyId: string) =>
-    changeFavorites((prev) =>
-      prev.includes(studyId) ? prev.filter((id) => id !== studyId) : [...prev, studyId],
-    );
+  const handleToggleFavorite = (studyId: string) =>
+    practiceStore().change((data) => toggleFavorite(data, studyId, Date.now()));
 
   // Hands-free practice keyboard shortcuts (Space, Shift+Space, R, H, D, C, L, M, [, ], and G in Toque Livre)
   useEffect(() => {
@@ -326,42 +325,19 @@ export function App() {
     (measureIndex: number, shiftKey: boolean) => {
       if (!activeDocument) return;
 
-      if (shiftKey && loopAnchorRef.current !== null) {
-        const start = Math.min(loopAnchorRef.current, measureIndex);
-        const end = Math.max(loopAnchorRef.current, measureIndex);
-        playback.setLoop({ enabled: true, startMeasure: start, endMeasure: end });
-        return;
-      }
-
-      if (loopAnchorRef.current === null) {
-        loopAnchorRef.current = measureIndex;
-        playback.setLoop({
-          enabled: true,
-          startMeasure: measureIndex,
-          endMeasure: measureIndex,
-        });
-        playback.seekMeasure(measureIndex);
-      } else if (loopAnchorRef.current === measureIndex) {
-        loopAnchorRef.current = null;
-        playback.setLoop({
-          enabled: true,
-          startMeasure: 0,
-          endMeasure: Math.max(0, activeDocument.measures.length - 1),
-        });
-      } else {
-        const start = Math.min(loopAnchorRef.current, measureIndex);
-        const end = Math.max(loopAnchorRef.current, measureIndex);
-        loopAnchorRef.current = null;
-        playback.setLoop({ enabled: true, startMeasure: start, endMeasure: end });
-        playback.seekMeasure(start);
-      }
+      const { length } = activeDocument.measures;
+      const next = loopAfterClick(playback.loop, measureIndex, length, shiftKey);
+      playback.setLoop(next);
+      // Clicking the only measure picked lets go of it, and the music goes on from where it is
+      const { startMeasure, endMeasure } = playback.loop;
+      const wasOnlyThis = startMeasure === measureIndex && endMeasure === measureIndex;
+      if (!shiftKey && !wasOnlyThis) playback.seekMeasure(next.startMeasure);
     },
     [activeDocument, playback],
   );
 
   const handleResetLoop = useCallback(() => {
     if (!activeDocument) return;
-    loopAnchorRef.current = null;
     playback.setLoop({
       enabled: true,
       startMeasure: 0,
@@ -463,7 +439,7 @@ export function App() {
             selectedId={selectedId}
             progress={progress}
             favorites={favorites}
-            onToggleFavorite={toggleFavorite}
+            onToggleFavorite={handleToggleFavorite}
             onDelete={hasLocalServer ? handleDeleteStudy : undefined}
             deletingId={deletingId}
             generator={
@@ -515,7 +491,7 @@ export function App() {
                     next={studies[selectedIndex + 1] ?? null}
                     progress={progress[selectedEntry.id]}
                     favorite={favorites.includes(selectedEntry.id)}
-                    onToggleFavorite={() => toggleFavorite(selectedEntry.id)}
+                    onToggleFavorite={() => handleToggleFavorite(selectedEntry.id)}
                     onOpenList={() => setDrawerOpen(true)}
                     chatOpen={chatOpen}
                     onToggleChat={hasLocalServer ? () => setChatOpen((v) => !v) : undefined}
@@ -532,7 +508,7 @@ export function App() {
               ) : (
                 <p className="empty-note">
                   Nenhum estudo ainda. Adicione arquivos <code>.epart.yaml</code> na pasta{' '}
-                  <code>studies/</code> para começar a praticar.
+                  <code>data/studies/</code> para começar a praticar.
                 </p>
               )}
             </main>

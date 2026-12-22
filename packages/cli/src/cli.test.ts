@@ -15,8 +15,19 @@ const MidiCtor =
   (midiPkg as unknown as { Midi?: typeof MidiType }).Midi ??
   (midiPkg as unknown as typeof MidiType);
 
-const REPO_ROOT = path.resolve(process.cwd());
-const STUDIES_DIR = path.join(REPO_ROOT, 'studies');
+const STUDY = `title: "II–V–I em Dó"
+mode: study
+instrument: bass_5_beadg
+key: C
+time: 4/4
+measures:
+  - chord: Dm7
+    notes: "D2/4.@A5:1 A1/8@E5:1 D2/4@A5:1 F2/8@A8:4 A2@D7:3"
+  - chord: G7
+    notes: "G1/4.@B8:4 D2/8@A5:1 B1/8@E7:3 D2@A5:1 F2@A8:4 D2@A5:1"
+  - chord: Cmaj7
+    notes: "C2/4.@E8:4 G1/8@B8:4 C2/8@E8:4 E2@A7:3 G2@D5:1 B2@G4:1"
+`;
 
 const tempDirs: string[] = [];
 function makeTempDir(): string {
@@ -33,10 +44,14 @@ afterEach(() => {
 });
 
 describe('CLI commands', () => {
-  it('validates all initial studies with 0 errors and 0 warnings', () => {
-    const res = runValidateCommand(STUDIES_DIR, { cwd: REPO_ROOT });
+  it('validates every study of a folder', () => {
+    const tmp = makeTempDir();
+    fs.mkdirSync(path.join(tmp, 'custom'));
+    fs.writeFileSync(path.join(tmp, 'a.epart.yaml'), STUDY, 'utf8');
+    fs.writeFileSync(path.join(tmp, 'custom', 'b.epart.yaml'), STUDY, 'utf8');
+    const res = runValidateCommand(tmp);
     expect(res.exitCode).toBe(0);
-    expect(res.reports.length).toBeGreaterThanOrEqual(4);
+    expect(res.reports).toHaveLength(2);
     for (const r of res.reports) {
       expect(r.valid).toBe(true);
       expect(r.errors).toEqual([]);
@@ -97,10 +112,11 @@ describe('CLI commands', () => {
   });
 
   it('prints study metadata and fret/pitch summary via info', () => {
-    const studyFile = path.join(STUDIES_DIR, '02-ii-v-i-bossa-5cordas.epart.yaml');
+    const studyFile = path.join(makeTempDir(), 'study.epart.yaml');
+    fs.writeFileSync(studyFile, STUDY, 'utf8');
     const res = runInfoCommand(studyFile, { json: true });
     expect(res.exitCode).toBe(0);
-    expect(res.info?.measures).toBe(4);
+    expect(res.info?.measures).toBe(3);
     expect(res.info?.stringsUsed).toEqual(['B', 'E', 'A', 'D', 'G']);
     expect(res.info?.valid).toBe(true);
   });

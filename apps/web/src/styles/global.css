@@ -1130,6 +1130,7 @@ kbd {
 }
 
 .score-tip {
+  flex: 1;
   color: var(--epart-score-tip-text);
 }
 

@@ -12,12 +12,12 @@ import {
   type PlaybackSnapshot,
   type RampConfig,
 } from '../audio/AudioEngine';
+import { changeSettings } from '../practice-data';
+import { practiceStore } from '../practice-store';
 import {
   applyStored,
   changesFrom,
   defaultSettings,
-  loadStudySettings,
-  saveStudySettings,
   type StudySettings,
 } from '../study-settings';
 
@@ -133,7 +133,8 @@ export function usePlayback(
   const defaults = doc && defaultSettings(doc, guideBassMode !== 'off');
   rememberRef.current = (changed) => {
     if (defaults && options.rememberSettings) {
-      saveStudySettings(studyKey, changesFrom(defaults, changed));
+      const changes = changesFrom(defaults, changed);
+      practiceStore().change((data) => changeSettings(data, studyKey, changes, Date.now()));
     }
   };
 
@@ -190,7 +191,7 @@ export function usePlayback(
       if (isNewStudy) {
         const settings = applyStored(
           defaultSettings(doc, guideBassMode !== 'off'),
-          options.rememberSettings ? loadStudySettings(studyKey) : {},
+          (options.rememberSettings && practiceStore().get().settings[studyKey]?.value) || {},
         );
         setBpmState(settings.bpm);
         engine.setBpm(settings.bpm);

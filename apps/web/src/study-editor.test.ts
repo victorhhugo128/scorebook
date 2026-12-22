@@ -83,7 +83,7 @@ describe('updateStudyFile', () => {
     expect(read()).toBe('title: B\r\nkey: C\r\n');
   });
 
-  it('refuses when the file changed meanwhile, does not exist or is outside studies/', () => {
+  it('refuses when the file changed meanwhile, does not exist or is outside data/studies/', () => {
     expect(updateStudyFile(dir, 'a', 'x', 'title: Z\n')).toMatchObject({ status: 409 });
     expect(updateStudyFile(dir, 'b', 'x', '')).toMatchObject({ status: 404 });
     expect(updateStudyFile(dir, '../a', 'x', '')).toMatchObject({ status: 400 });

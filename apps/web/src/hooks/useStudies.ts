@@ -180,7 +180,7 @@ export function useStudies(): UseStudiesReturn {
           const detail = data.errors?.[0]?.message;
           return {
             ok: false,
-            error: `${data.error ?? 'Não foi possível salvar em studies/.'}${detail ? ` (${detail})` : ''}`,
+            error: `${data.error ?? 'Não foi possível salvar em data/studies/.'}${detail ? ` (${detail})` : ''}`,
           };
         }
         // Wait, so callers can select the new study right away

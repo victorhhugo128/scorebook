@@ -19,7 +19,7 @@ import {
 
 /*
  * State logic for "Toque Livre" (live lab). Everything here is in-memory only;
- * a file is written to studies/ only when the player explicitly saves.
+ * a file is written to data/studies/ only when the player explicitly saves.
  */
 
 export type LabEvolution = 'repeat' | 'new' | 'semitone' | 'fourths';

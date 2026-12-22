@@ -1,3 +1,4 @@
+import type { PracticeData } from './practice-data';
 import type { StudyEntry } from './types/studies';
 
 export interface StudyProgress {
@@ -15,28 +16,19 @@ export type ProgressLog = Readonly<Record<string, StudyProgress>>;
 /** How many measures in a row a tempo must last to count as reached. */
 const SUSTAINED_MEASURES = 4;
 
-export function addPracticeTime(
-  log: ProgressLog,
-  studyId: string,
-  seconds: number,
-  now: number,
-): ProgressLog {
-  const previous = log[studyId];
-  return {
-    ...log,
-    [studyId]: { ...previous, seconds: (previous?.seconds ?? 0) + seconds, lastAt: now },
-  };
-}
-
-export function addReachedBpm(
-  log: ProgressLog,
-  studyId: string,
-  bpm: number,
-  now: number,
-): ProgressLog {
-  const previous = log[studyId] ?? { seconds: 0, lastAt: now };
-  if (bpm <= (previous.maxBpm ?? 0)) return log;
-  return { ...log, [studyId]: { ...previous, maxBpm: bpm } };
+/** Totals of each study, over all of its sessions. */
+export function progressByStudy(sessions: PracticeData['sessions']): ProgressLog {
+  const log: Record<string, StudyProgress> = {};
+  for (const { studyId, seconds, endedAt, maxBpm = 0 } of Object.values(sessions)) {
+    const total = log[studyId] ?? { seconds: 0, lastAt: 0 };
+    const fastest = Math.max(total.maxBpm ?? 0, maxBpm);
+    log[studyId] = {
+      seconds: total.seconds + seconds,
+      lastAt: Math.max(total.lastAt, endedAt),
+      ...(fastest > 0 ? { maxBpm: fastest } : {}),
+    };
+  }
+  return log;
 }
 
 /**

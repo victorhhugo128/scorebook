@@ -1,8 +1,5 @@
 import type { EpartDocument } from '@epart/core';
 import type { LoopConfig, MixerState, RampConfig } from './audio/AudioEngine';
-import { readStored, writeStored } from './storage';
-
-const STORAGE_KEY = 'epart-study-settings-v1';
 
 /** Practice settings that belong to one study. */
 export interface StudySettings {
@@ -84,14 +81,4 @@ export function applyStored(defaults: StudySettings, stored: StoredSettings): St
     ramp: { ...defaults.ramp, ...stored.ramp },
     mixer: { ...defaults.mixer, ...stored.mixer },
   };
-}
-
-export function loadStudySettings(studyId: string): StoredSettings {
-  return readStored<Record<string, StoredSettings>>(STORAGE_KEY, {})[studyId] ?? {};
-}
-
-export function saveStudySettings(studyId: string, changes: StoredSettings): void {
-  const all = readStored<Record<string, StoredSettings>>(STORAGE_KEY, {});
-  // Going through JSON drops the undefined ones, which are back to what the file asks for
-  writeStored(STORAGE_KEY, { ...all, [studyId]: { ...all[studyId], ...changes } });
 }

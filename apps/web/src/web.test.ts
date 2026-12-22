@@ -30,6 +30,7 @@ import {
   restoreStudyFile,
   sanitizeStudyFilename,
   studiesPlugin,
+  type StudiesPayload,
   uniqueStudyFilename,
 } from '../vite-plugin-studies';
 
@@ -85,28 +86,31 @@ describe('@epart/web theme architecture', () => {
 });
 
 describe('vite-plugin-studies', () => {
-  it('loads and validates all studies from studies/ via the virtual module', () => {
-    const studiesDir = path.resolve(__dirname, '../../../studies');
-    const plugin = studiesPlugin({ studiesDir });
-    const resolveId = plugin.resolveId as (id: string) => string | undefined;
-    const load = plugin.load as (id: string) => string | undefined;
+  it('serves every study of the folder, with its problems, via the virtual module', () => {
+    const studiesDir = fs.mkdtempSync(path.join(os.tmpdir(), 'epart-studies-load-'));
+    try {
+      const load = () => {
+        const plugin = studiesPlugin({ studiesDir });
+        const id = (plugin.resolveId as (id: string) => string | undefined)('virtual:epart-studies');
+        expect(id).toBe('\0virtual:epart-studies');
+        const code = (plugin.load as (id: string) => string | undefined)(id!)!;
+        const json = code.replace(/^export const initialStudiesPayload = /, '').replace(/;\s*$/, '');
+        return (JSON.parse(json) as StudiesPayload).studies.map((s) => [s.id, s.validation.valid]);
+      };
+      expect(load()).toEqual([]);
 
-    const resolved = resolveId('virtual:epart-studies');
-    expect(resolved).toBe('\0virtual:epart-studies');
-
-    const code = load(resolved!);
-    expect(code).toBeTruthy();
-    const jsonText = code!
-      .replace(/^export const initialStudiesPayload = /, '')
-      .replace(/;\s*$/, '');
-    const payload = JSON.parse(jsonText) as {
-      studies: Array<{ id: string; validation: { valid: boolean; errors: unknown[] } }>;
-    };
-
-    expect(payload.studies.length).toBeGreaterThanOrEqual(4);
-    for (const entry of payload.studies) {
-      expect(entry.validation.valid).toBe(true);
-      expect(entry.validation.errors).toHaveLength(0);
+      const yaml = 'title: A\nmode: backing\nmeasures:\n  - chord: Dm7\n';
+      fs.mkdirSync(path.join(studiesDir, 'custom'));
+      fs.writeFileSync(path.join(studiesDir, '10-b.epart.yaml'), yaml, 'utf-8');
+      fs.writeFileSync(path.join(studiesDir, '2-a.epart.yaml'), 'measures: [', 'utf-8');
+      fs.writeFileSync(path.join(studiesDir, 'custom', 'c.epart.yaml'), yaml, 'utf-8');
+      expect(load()).toEqual([
+        ['2-a', false],
+        ['10-b', true],
+        ['custom/c', true],
+      ]);
+    } finally {
+      fs.rmSync(studiesDir, { recursive: true, force: true });
     }
   });
 

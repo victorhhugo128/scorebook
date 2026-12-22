@@ -25,4 +25,6 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test
-      - run: npm run epart -- validate studies/
+      # The studies are personal and not in the repository, so the CLI is tried on a new one
+      - run: npm run epart -- from-chords "| Dm7 | G7 | Cmaj7 | A7 |" --key C --out "$RUNNER_TEMP/ci.epart.yaml"
+      - run: npm run epart -- validate "$RUNNER_TEMP/ci.epart.yaml"

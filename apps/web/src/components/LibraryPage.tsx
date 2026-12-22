@@ -219,7 +219,7 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
           {studies.length === 0 ? (
             <>
               Nenhum estudo ainda. Adicione arquivos <code>.epart.yaml</code> na pasta{' '}
-              <code>studies/</code>.
+              <code>data/studies/</code>.
             </>
           ) : (
             'Nenhum estudo combina com estes filtros.'

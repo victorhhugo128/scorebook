@@ -127,7 +127,7 @@ export const StudyHeader: React.FC<StudyHeaderProps> = ({
             trigger={<Icon name="more" />}
           >
             <div className="menu-list">
-              <span className="menu-path">studies/{entry.relativePath}</span>
+              <span className="menu-path">data/studies/{entry.relativePath}</span>
               {confirming ? (
                 <DeleteConfirm
                   busy={deleting}

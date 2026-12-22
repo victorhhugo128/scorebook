@@ -22,7 +22,7 @@ Criar um estúdio de prática para estudo solo que combine:
 - **Plataforma:** Web (TypeScript).
 
 ### Estratégia de Evolução (B → A)
-- **Fase 1 (Code-First / Agente-First):** Núcleo musical + DSL + CLI de validação/importação + Base de Conhecimento + Estúdio Web local com *hot-reload* sobre uma pasta `studies/`. Qualquer agente de IA gera/edita os arquivos `.epart.yaml`, valida via CLI e o navegador atualiza instantaneamente para a prática.
+- **Fase 1 (Code-First / Agente-First):** Núcleo musical + DSL + CLI de validação/importação + Base de Conhecimento + Estúdio Web local com *hot-reload* sobre uma pasta `data/studies/`. Qualquer agente de IA gera/edita os arquivos `.epart.yaml`, valida via CLI e o navegador atualiza instantaneamente para a prática.
 - **Fase 2 (App Web All-in-One):** Plug-in de um painel/chat de IA diretamente no aplicativo web, reutilizando exatamente o mesmo núcleo (DSL, validador, base de conhecimento e motor de áudio), com edição localizada por compasso e biblioteca de estudos.
 
 ---
@@ -196,7 +196,7 @@ Um motor determinístico em TypeScript (exposto via CLI `epart validate <arquivo
 
 1. **Prompt direto (via Agente de IA):**
    - O usuário pede um estudo (ex.: *"exercício de arpejos do campo harmônico de Ré maior em 5 cordas na região da 5ª casa"*).
-   - O agente consulta `knowledge/bass/`, gera `studies/<nome>.epart.yaml`, roda `epart validate` até passar limpo, e o navegador recarrega automaticamente.
+   - O agente consulta `knowledge/bass/`, gera `data/studies/<nome>.epart.yaml`, roda `epart validate` até passar limpo, e o navegador recarrega automaticamente.
 2. **Importação de Cifra (`epart from-chords`):**
    - Recebe uma progressão textual (ex.: `| Am7 | D7 | Gmaj7 | Cmaj7 |` ou cifra colada) e gera um arquivo `.epart.yaml` em `mode: backing` (já pronto para tocar junto!) ou como esqueleto para a IA preencher linhas de estudo.
 3. **Importação de MIDI (`epart midi-inspect`):**
@@ -262,7 +262,7 @@ e-partitura/
 │   └── SPEC.md               # Este documento
 ├── knowledge/
 │   └── bass/                 # Base de conhecimento para a IA (4 e 5 cordas)
-├── studies/                  # Estudos e progressões em .epart.yaml (hot-reload)
+├── data/studies/             # Estudos e progressões em .epart.yaml (hot-reload)
 ├── packages/
 │   ├── core/                 # Parser DSL, validador, teoria (tonal), MIDI/Cifra
 │   └── cli/                  # Comandos: validate, midi-inspect, from-chords
@@ -278,10 +278,10 @@ e-partitura/
 - **Braço do Baixo:** componente SVG customizado em React (controle total de cores por grau, 4/5 cordas, cursor ao vivo).
 - **Estilização & Temas:** CSS Custom Properties (Design Tokens) centralizados em um módulo de temas compartilhado entre UI, SVG do braço e renderização VexFlow.
 - **Áudio:** Web Audio API + samples/SoundFont (`smplr` ou `Tone.js` + soundfonts).
-- **Hot-Reload local:** plugin leve no Vite servindo e observando a pasta `studies/`.
+- **Hot-Reload local:** plugin leve no Vite servindo e observando a pasta `data/studies/`.
 
 ### Roadmap Sugerido
 1. **Marco 1 — Núcleo & Ferramentas da IA:** Parser `.epart.yaml`, validador musical/ergonômico de 4 e 5 cordas, CLI `epart validate`, base de conhecimento `knowledge/bass/` e 3–5 estudos de exemplo (campo harmônico + drill técnico + backing).
-2. **Marco 2 — Estúdio Web (MVP Praticável):** Leitor com hot-reload da pasta `studies/`, partitura (clave de fá `8vb`) + tablatura (VexFlow), braço interativo de 4/5 cordas com shapes/intervalos, toggles de scaffolding, player com baixo + cama harmônica + ritmo, mixer e loop.
+2. **Marco 2 — Estúdio Web (MVP Praticável):** Leitor com hot-reload da pasta `data/studies/`, partitura (clave de fá `8vb`) + tablatura (VexFlow), braço interativo de 4/5 cordas com shapes/intervalos, toggles de scaffolding, player com baixo + cama harmônica + ritmo, mixer e loop.
 3. **Marco 3 — Treino Avançado & Importadores:** Modo Backing / Gerador interativo de progressões no app, Rampa de BPM + count-in, CLI `epart from-chords` e `epart midi-inspect`.
 4. **Marco 4 — Fase 2 (Visão A):** Painel de IA integrado direto no navegador (gerar estudos, variar compassos específicos e adaptar nível sem sair do app) + expansão para outros instrumentos.
