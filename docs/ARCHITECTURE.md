@@ -112,6 +112,7 @@ flowchart LR
   - `buildFretboardMap` — gera o conjunto de `FretboardHighlight` sobre todas as cordas e casas do instrumento ativo para o acorde/escala vigente.
   - `generateCompVoicing` — calcula *voicings* polifônicos de acompanhamento dentro da região `C3–G4` (`MIDI 48–67`) com *voice leading* mínimo em relação ao acorde anterior, evitando mascaramento de frequências graves do baixo.
   - `analyzeProgression` dá a função de cada acorde olhando os dois seguintes: II cadencial secundário, dominantes secundárias, auxiliares, estendidas e deceptivas, substitutos tritonais e tipos de diminuto.
+  - `findLocalTonics` marca os acordes de fora do tom que chegam pelo próprio II–V e soam como tônica passageira.
   - `normalizeChordSymbol` aceita também a cifra brasileira (`C7M`, `Cº`, `C7/4`, `G7(b9/b13)`).
 - **`chord-scales.ts`**
   - `inferProgressionScales` escolhe a escala de cada acorde pelo tom, pelas tensões escritas e, nas dominantes, pelo acorde em que resolvem.

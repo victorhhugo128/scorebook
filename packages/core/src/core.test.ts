@@ -655,6 +655,31 @@ describe('harmonic function analysis', () => {
     expect(read('Am', 'Am(maj7) Dm7')[0]).toBe('Im(maj7): Tônica Menor');
   });
 
+  it('hears a chord prepared by its own II–V as a passing tonic', () => {
+    expect(read('C', 'Dm7 G7 C7M Abm7 Db7 Gb7M').slice(4)).toEqual([
+      'V7/#IV: Dominante Auxiliar',
+      '#IVmaj7: Tônica Passageira',
+    ]);
+    expect(read('Cm', 'Cm7 F7 Bbm Bbm(maj7) Bbm7 Eb7').slice(2, 5)).toEqual([
+      'bVIIm: Tônica Passageira',
+      'bVIIm(maj7): Tônica Passageira',
+      'IIm7/bVI: II Cadencial Secundário',
+    ]);
+    // Chords of the key, borrowed chords and dominants keep their own names
+    expect(read('C', 'Em7 A7 Dm7 G7')[2]).toBe('IIm7: Subdominante');
+    expect(read('C', 'C7M Eb7 Ab7M G7')[2]).toBe('bVImaj7: Empréstimo Modal');
+    expect(read('C', 'C7M Am7 D7 G7').join()).not.toContain('Passageira');
+
+    expect(inferProgressionScales('Cm7 F7 Bb7M Em7 A7 D7M'.split(' '), 'C')).toEqual([
+      'C dorian',
+      'F mixolydian',
+      'Bb ionian',
+      'E dorian',
+      'A mixolydian',
+      'D ionian',
+    ]);
+  });
+
   it('transposes progression text while preserving section headers and barlines', () => {
     const transposed = transposeChordProgressionText('[A] | Dm7 | G7 | Cmaj7 | % |', 2, false);
     expect(transposed).toBe('[A] | Em7 | A7 | Dmaj7 | % |');
