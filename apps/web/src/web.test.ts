@@ -2,8 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { buildBackingYamlFromChords, PROGRESSION_PRESETS, validateEpartYaml } from '@epart/core';
-import { createInitialBackingBuilderState } from './components/BackingBuilder';
+import { PROGRESSION_PRESETS, validateEpartYaml } from '@epart/core';
 import { findNextPlayableNoteEvent } from './audio/AudioEngine';
 import {
   advanceOnLoop,
@@ -173,26 +172,6 @@ describe('vite-plugin-studies', () => {
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
-  });
-});
-
-describe('BackingBuilder state & live generation', () => {
-  it('creates a valid playable in-memory backing document by default', () => {
-    const initial = createInitialBackingBuilderState();
-    const built = buildBackingYamlFromChords(initial.progressionText, {
-      title: initial.title,
-      key: initial.key,
-      instrument: initial.instrument,
-      time: initial.time,
-      tempo: initial.tempo,
-      style: initial.style,
-      comp: initial.comp,
-    });
-    expect(built.invalidChords).toEqual([]);
-    const validation = validateEpartYaml(built.yaml);
-    expect(validation.valid).toBe(true);
-    expect(validation.document?.instrument).toBe('bass_5_beadg');
-    expect(validation.document?.measures.length).toBe(8);
   });
 });
 

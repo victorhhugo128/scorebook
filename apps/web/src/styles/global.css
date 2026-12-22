@@ -1340,6 +1340,74 @@ select {
   line-height: 1.2;
 }
 
+/* Presets by category & procedural generator */
+.preset-chip-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.preset-chip-meta {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--epart-ui-accent);
+  flex-shrink: 0;
+}
+
+.generator-controls-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: flex-end;
+}
+
+.generator-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Toque Livre (live lab): upcoming progression */
+.lab-queue {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--epart-ui-surface-active);
+  border: 1px solid var(--epart-ui-accent);
+}
+
+.lab-save-name {
+  width: 260px;
+}
+
+.lab-save-result {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.lab-queue-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.lab-queue-text code {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 13px;
+  white-space: pre-wrap;
+  color: var(--epart-ui-text-primary);
+}
+
 /* Transport compact controls & shortcuts hint */
 .transport-countin-toggle {
   display: inline-flex;

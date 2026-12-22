@@ -1,0 +1,591 @@
+import React, { useState } from 'react';
+import {
+  BACKING_STYLE_LIST,
+  getBackingStyleInfo,
+  MUSICAL_KEYS,
+  PRESET_CATEGORY_LABELS,
+  PROGRESSION_PRESETS,
+  type BackingStyle,
+  type CompInstrument,
+  type GeneratorBarCount,
+  type GeneratorComplexity,
+  type GeneratorMode,
+  type GuideBassMode,
+  type ProgressionPresetCategory,
+  type ProgressionPresetInfo,
+} from '@epart/core';
+import type { SaveStudyResponse } from '../hooks/useStudies';
+import {
+  buildLabDocument,
+  cancelQueued,
+  labKeyLabel,
+  presetProgression,
+  submitProgression,
+  transposeProgression,
+  updateLabSettings,
+  type LabEvery,
+  type LabEvolution,
+  type LabProgression,
+  type LabSound,
+  type LiveLabState,
+} from '../live-lab';
+
+export interface LiveLabProps {
+  state: LiveLabState;
+  onChange: (next: LiveLabState) => void;
+  isPlaying: boolean;
+  onGenerate: () => void;
+  /** Swaps to the queued progression now, restarting from its first measure. */
+  onEnterNow: () => void;
+  onTempoChange: (bpm: number) => void;
+  guideBassMode: GuideBassMode;
+  onGuideBassChange: (mode: GuideBassMode) => void;
+  fillsEnabled: boolean;
+  onFillsChange: (enabled: boolean) => void;
+  /** YAML of what is playing right now. */
+  yaml: string;
+  /** Saves what is playing; undefined when there is no local server to write files. */
+  onSave?: (title: string) => Promise<SaveStudyResponse>;
+}
+
+const COMP_OPTIONS: Array<{ value: CompInstrument; label: string }> = [
+  { value: 'rhodes', label: 'Rhodes' },
+  { value: 'acoustic_guitar', label: 'Violão' },
+  { value: 'none', label: 'Sem harmonia' },
+];
+
+const GUIDE_BASS_OPTIONS: Array<{ value: GuideBassMode; label: string }> = [
+  { value: 'off', label: 'Desligado (você toca)' },
+  { value: 'roots', label: 'Só Tônicas' },
+  { value: 'root_fifth', label: 'Tônica + 5ª' },
+  { value: 'arpeggio', label: 'Arpejo Tétrade' },
+  { value: 'walking', label: 'Walking Bass' },
+];
+
+const TIME_OPTIONS = ['4/4', '3/4', '6/8'] as const;
+
+const PRESET_CATEGORIES: ReadonlyArray<[ProgressionPresetCategory, string]> = (
+  ['harmonic_fields', 'blues', 'jazz_bossa', 'grooves'] as const
+).map((id) => [id, PRESET_CATEGORY_LABELS[id]]);
+
+const SOURCE_OPTIONS: ReadonlyArray<['generator' | 'presets', string]> = [
+  ['generator', 'Gerador'],
+  ['presets', `Presets (${PROGRESSION_PRESETS.length})`],
+];
+
+const MODE_OPTIONS: ReadonlyArray<[GeneratorMode, string]> = [
+  ['major', 'Maior'],
+  ['minor', 'Menor'],
+  ['blues', 'Blues'],
+  ['dorian', 'Dórico'],
+];
+
+const BAR_OPTIONS: ReadonlyArray<[GeneratorBarCount, string]> = [
+  [4, '4c'],
+  [8, '8c'],
+  [12, '12c'],
+  [16, '16c'],
+  [24, '24c'],
+];
+
+const COMPLEXITY_OPTIONS: ReadonlyArray<[GeneratorComplexity, string]> = [
+  ['diatonic', 'Diatônico'],
+  ['intermediate', 'Intermediário'],
+  ['jazz', 'Jazz'],
+];
+
+const EVOLUTION_OPTIONS: ReadonlyArray<[LabEvolution, string]> = [
+  ['repeat', 'Repetir'],
+  ['new', 'Nova progressão'],
+  ['semitone', '+1 semitom'],
+  ['fourths', 'Ciclo de 4ªs'],
+];
+
+const EVERY_OPTIONS: ReadonlyArray<[LabEvery, string]> = [
+  [1, '1 volta'],
+  [2, '2 voltas'],
+  [4, '4 voltas'],
+];
+
+function Segmented<T extends string | number>({
+  label,
+  options,
+  value,
+  onSelect,
+}: {
+  label: string;
+  options: ReadonlyArray<[T, string]>;
+  value: T;
+  onSelect: (value: T) => void;
+}) {
+  return (
+    <div className="builder-field">
+      <span className="builder-label">{label}</span>
+      <div className="segmented-control" role="group" aria-label={label}>
+        {options.map(([val, text]) => (
+          <button
+            key={val}
+            type="button"
+            aria-pressed={value === val}
+            className={`segmented-btn${value === val ? ' active' : ''}`}
+            onClick={() => onSelect(val)}
+          >
+            {text}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export const LiveLab: React.FC<LiveLabProps> = ({
+  state,
+  onChange,
+  isPlaying,
+  onGenerate,
+  onEnterNow,
+  onTempoChange,
+  guideBassMode,
+  onGuideBassChange,
+  fillsEnabled,
+  onFillsChange,
+  yaml,
+  onSave,
+}) => {
+  // null = the field mirrors the current progression
+  const [draft, setDraft] = useState<string | null>(null);
+  const [draftError, setDraftError] = useState<string | null>(null);
+  const [source, setSource] = useState<'generator' | 'presets'>('generator');
+  const [category, setCategory] = useState<ProgressionPresetCategory>('harmonic_fields');
+  // null = the name follows the current progression
+  const [saveName, setSaveName] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [saveResult, setSaveResult] = useState<SaveStudyResponse | null>(null);
+  const [copyLabel, setCopyLabel] = useState('Copiar YAML');
+  const { current, queued, sound } = state;
+
+  const submit = (progression: LabProgression) =>
+    onChange(submitProgression(state, progression, isPlaying));
+
+  const setSound = (patch: Partial<LabSound>) =>
+    onChange({ ...state, sound: { ...sound, ...patch } });
+
+  const handleStyle = (style: BackingStyle) => {
+    const info = getBackingStyleInfo(style);
+    // Never jump the tempo under the player's fingers
+    if (isPlaying) {
+      setSound({ style, comp: info.defaultComp, time: info.defaultTime });
+      return;
+    }
+    setSound({
+      style,
+      comp: info.defaultComp,
+      time: info.defaultTime,
+      tempo: info.defaultTempo,
+    });
+    onTempoChange(info.defaultTempo);
+  };
+
+  const handlePreset = (preset: ProgressionPresetInfo) => {
+    submit(presetProgression(preset, state.key, !isPlaying));
+    if (!isPlaying) onTempoChange(preset.defaultTempo);
+  };
+
+  const handleSave = async () => {
+    if (!onSave || saving) return;
+    setSaving(true);
+    const result = await onSave(saveName?.trim() || current.title);
+    setSaving(false);
+    setSaveResult(result);
+    if (result.ok) setSaveName(null);
+  };
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(yaml);
+      setCopyLabel('Copiado!');
+    } catch {
+      setCopyLabel('Erro ao copiar');
+    }
+    window.setTimeout(() => setCopyLabel('Copiar YAML'), 2200);
+  };
+
+  const discardDraft = () => {
+    setDraft(null);
+    setDraftError(null);
+  };
+
+  const applyDraft = () => {
+    if (draft === null) return;
+    const progression: LabProgression = {
+      text: draft.trim(),
+      title: `Cifra livre em ${labKeyLabel({
+        key: state.key,
+        isMinor: state.mode === 'minor' || state.mode === 'dorian',
+      })}`,
+      key: state.key,
+      isMinor: state.mode === 'minor' || state.mode === 'dorian',
+    };
+    const { validation, invalidChords } = buildLabDocument(progression, sound);
+    if (invalidChords.length > 0) {
+      setDraftError(`Cifra(s) não reconhecida(s): ${invalidChords.join(', ')}`);
+      return;
+    }
+    if (!progression.text || !validation.valid) {
+      setDraftError(validation.errors[0]?.message ?? 'Escreva ao menos um acorde.');
+      return;
+    }
+    submit(progression);
+    discardDraft();
+  };
+
+  const loopsLeft = queued?.auto ? Math.max(1, state.every - state.loopsPlayed) : 1;
+
+  return (
+    <section className="panel-card" aria-label="Toque Livre">
+      <div className="panel-card-header">
+        <div className="panel-card-title">
+          <span>Toque Livre · Laboratório ao vivo</span>
+          <span className="meta-chip">Tom: {labKeyLabel(current)}</span>
+          <span className="meta-chip">{sound.time}</span>
+        </div>
+        <div className="panel-controls">
+          {onSave && (
+            <>
+              <input
+                type="text"
+                className="builder-input lab-save-name"
+                aria-label="Nome para salvar"
+                value={saveName ?? current.title}
+                onChange={(e) => setSaveName(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void handleSave();
+                }}
+              />
+              <button
+                type="button"
+                className="btn"
+                disabled={saving}
+                onClick={() => void handleSave()}
+                title="Salvar em studies/ o que está tocando agora"
+              >
+                {saving ? 'Salvando…' : 'Salvar'}
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            className="btn btn-primary"
+            onClick={onGenerate}
+            title="Gerar outra progressão (tecla G)"
+          >
+            Gerar progressão
+          </button>
+        </div>
+      </div>
+
+      <div className="backing-builder-body">
+        {saveResult && (
+          <div
+            role="status"
+            className={`builder-status-banner lab-save-result ${
+              saveResult.ok ? 'is-success' : 'is-error'
+            }`}
+          >
+            <span>
+              {saveResult.ok ? `Salvo em studies/${saveResult.filename}` : saveResult.error}
+            </span>
+            <button type="button" className="btn btn-sm" onClick={() => setSaveResult(null)}>
+              Fechar
+            </button>
+          </div>
+        )}
+
+        {queued && (
+          <div className="lab-queue" role="status">
+            <div className="lab-queue-text">
+              <span className="builder-label">
+                A seguir em {labKeyLabel(queued.progression)} ·{' '}
+                {loopsLeft === 1 ? 'no fim desta volta' : `em ${loopsLeft} voltas`}
+              </span>
+              <code>{queued.progression.text}</code>
+            </div>
+            <div className="generator-actions">
+              <button type="button" className="btn btn-sm" onClick={onEnterNow}>
+                Entrar agora
+              </button>
+              {!queued.auto && (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => onChange(cancelQueued(state))}
+                >
+                  Cancelar
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        <div className="builder-field">
+          <span className="builder-label">Tom</span>
+          <div className="key-selector-grid" role="group" aria-label="Selecionar tonalidade">
+            {MUSICAL_KEYS.map((k) => (
+              <button
+                key={k}
+                type="button"
+                aria-pressed={state.key === k}
+                className={`key-pill${state.key === k ? ' active' : ''}`}
+                onClick={() => {
+                  if (k === state.key) return;
+                  const base = queued && !queued.auto ? queued.progression : current;
+                  submit(transposeProgression(base, k));
+                }}
+              >
+                {k}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="generator-controls-bar">
+          <Segmented
+            label="Origem"
+            options={SOURCE_OPTIONS}
+            value={source}
+            onSelect={setSource}
+          />
+          {source === 'presets' && (
+            <Segmented
+              label="Categoria"
+              options={PRESET_CATEGORIES}
+              value={category}
+              onSelect={setCategory}
+            />
+          )}
+        </div>
+
+        {source === 'presets' && (
+          <div className="preset-grid">
+            {PROGRESSION_PRESETS.filter((p) => p.category === category).map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                className="preset-chip"
+                onClick={() => handlePreset(preset)}
+              >
+                <div className="preset-chip-top">
+                  <span className="preset-chip-name">{preset.name}</span>
+                  <span className="preset-chip-meta">
+                    {preset.bars}c · {preset.time}
+                  </span>
+                </div>
+                <span className="preset-chip-desc">{preset.description}</span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div className="generator-controls-bar">
+          <Segmented
+            label="Harmonia"
+            options={MODE_OPTIONS}
+            value={state.mode}
+            onSelect={(mode) => onChange(updateLabSettings(state, { mode }))}
+          />
+          <Segmented
+            label="Tamanho"
+            options={BAR_OPTIONS}
+            value={state.bars}
+            onSelect={(bars) => onChange(updateLabSettings(state, { bars }))}
+          />
+          <Segmented
+            label="Complexidade"
+            options={COMPLEXITY_OPTIONS}
+            value={state.complexity}
+            onSelect={(complexity) => onChange(updateLabSettings(state, { complexity }))}
+          />
+        </div>
+
+        <div className="generator-controls-bar">
+          <Segmented
+            label="Ao fechar o loop"
+            options={EVOLUTION_OPTIONS}
+            value={state.evolution}
+            onSelect={(evolution) => onChange(updateLabSettings(state, { evolution }))}
+          />
+          {state.evolution !== 'repeat' && (
+            <Segmented
+              label="Mudar a cada"
+              options={EVERY_OPTIONS}
+              value={state.every}
+              onSelect={(every) => onChange(updateLabSettings(state, { every }))}
+            />
+          )}
+        </div>
+
+        <div className="builder-controls-grid">
+          <Segmented
+            label="Instrumento"
+            options={[
+              ['bass_5_beadg', '5 Cordas'],
+              ['bass_4_eadg', '4 Cordas'],
+            ]}
+            value={sound.instrument}
+            onSelect={(instrument) => setSound({ instrument })}
+          />
+          <div className="builder-field">
+            <label className="builder-label" htmlFor="lab-style">
+              Estilo &amp; Batida
+            </label>
+            <select
+              id="lab-style"
+              className="builder-select"
+              value={sound.style}
+              onChange={(e) => handleStyle(e.target.value as BackingStyle)}
+            >
+              {BACKING_STYLE_LIST.map((opt) => (
+                <option key={opt.id} value={opt.id}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="builder-field">
+            <label className="builder-label" htmlFor="lab-comp">
+              Cama Harmônica
+            </label>
+            <select
+              id="lab-comp"
+              className="builder-select"
+              value={sound.comp}
+              onChange={(e) => setSound({ comp: e.target.value as CompInstrument })}
+            >
+              {COMP_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="builder-field builder-field-compact">
+            <label className="builder-label" htmlFor="lab-time">
+              Compasso
+            </label>
+            <select
+              id="lab-time"
+              className="builder-select"
+              value={sound.time}
+              onChange={(e) => setSound({ time: e.target.value })}
+            >
+              {TIME_OPTIONS.map((t) => (
+                <option key={t} value={t}>
+                  {t}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="builder-field">
+            <label className="builder-label" htmlFor="lab-guide-bass">
+              Baixo-Guia
+            </label>
+            <select
+              id="lab-guide-bass"
+              className="builder-select"
+              value={guideBassMode}
+              onChange={(e) => onGuideBassChange(e.target.value as GuideBassMode)}
+            >
+              {GUIDE_BASS_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="builder-field">
+            <span className="builder-label">Viradas</span>
+            <button
+              type="button"
+              aria-pressed={fillsEnabled}
+              className={`btn btn-sm${fillsEnabled ? ' btn-active' : ''}`}
+              onClick={() => onFillsChange(!fillsEnabled)}
+            >
+              {fillsEnabled ? 'Viradas ON' : 'Viradas OFF'}
+            </button>
+          </div>
+        </div>
+
+        <div className="builder-field">
+          <div className="builder-label-row">
+            <label className="builder-label" htmlFor="lab-chords">
+              Cifras (edite e aplique com Ctrl+Enter)
+            </label>
+            {draft !== null && (
+              <div className="generator-actions">
+                <button type="button" className="btn btn-sm" onClick={discardDraft}>
+                  Descartar
+                </button>
+                <button type="button" className="btn btn-sm btn-primary" onClick={applyDraft}>
+                  {isPlaying ? 'Tocar na próxima volta' : 'Aplicar'}
+                </button>
+              </div>
+            )}
+          </div>
+          <textarea
+            id="lab-chords"
+            className="builder-textarea"
+            rows={Math.min(6, Math.max(2, (draft ?? current.text).split('\n').length))}
+            value={draft ?? current.text}
+            onChange={(e) => {
+              setDraft(e.target.value);
+              setDraftError(null);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                e.preventDefault();
+                applyDraft();
+              }
+            }}
+            placeholder="| Dm7 | G7 | Cmaj7 | A7 |"
+            spellCheck={false}
+          />
+          {draftError && (
+            <div className="builder-inline-error" role="alert">
+              {draftError}
+            </div>
+          )}
+        </div>
+
+        {state.history.length > 0 && (
+          <div className="builder-field">
+            <span className="builder-label">Tocadas nesta sessão</span>
+            <div className="preset-grid">
+              {state.history.map((h) => (
+                <button
+                  key={h.text}
+                  type="button"
+                  className="preset-chip"
+                  onClick={() => submit(h)}
+                  title="Tocar de novo"
+                >
+                  <span className="preset-chip-name">{h.title}</span>
+                  <span className="preset-chip-desc">{h.text}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <details>
+          <summary className="builder-label">YAML</summary>
+          <div className="builder-yaml-preview">
+            <button type="button" className="btn btn-sm" onClick={() => void handleCopy()}>
+              {copyLabel}
+            </button>
+            <pre>{yaml}</pre>
+          </div>
+        </details>
+      </div>
+    </section>
+  );
+};

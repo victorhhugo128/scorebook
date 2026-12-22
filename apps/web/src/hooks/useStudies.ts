@@ -22,11 +22,6 @@ function hydrateStudyHarmonicFunctions(studies: StudyEntry[]): StudyEntry[] {
   });
 }
 
-export interface DeleteStudyResponse {
-  ok: boolean;
-  error?: string;
-}
-
 export interface SaveStudyResponse {
   ok: boolean;
   filename?: string;
@@ -39,6 +34,7 @@ export interface UseStudiesReturn {
   lastChangeLabel: string | null;
   loading: boolean;
   refresh: () => Promise<void>;
+  saveStudy: (title: string, yaml: string) => Promise<SaveStudyResponse>;
 }
 
 export function useStudies(): UseStudiesReturn {
@@ -68,6 +64,36 @@ export function useStudies(): UseStudiesReturn {
     }
   }, []);
 
+  const saveStudy = useCallback(
+    async (title: string, yaml: string): Promise<SaveStudyResponse> => {
+      try {
+        const res = await fetch('/api/studies', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title, yaml }),
+        });
+        const data = (await res.json()) as SaveStudyResponse & {
+          errors?: Array<{ message?: string }>;
+        };
+        if (!res.ok || !data.ok || !data.filename) {
+          const detail = data.errors?.[0]?.message;
+          return {
+            ok: false,
+            error: `${data.error ?? 'Não foi possível salvar em studies/.'}${detail ? ` (${detail})` : ''}`,
+          };
+        }
+        void fetchStudies(`Salvo: ${data.filename}`);
+        return { ok: true, filename: data.filename };
+      } catch {
+        return {
+          ok: false,
+          error: 'Endpoint local indisponível (disponível no servidor Vite dev).',
+        };
+      }
+    },
+    [fetchStudies],
+  );
+
   useEffect(() => {
     void fetchStudies();
   }, [fetchStudies]);
@@ -77,9 +103,8 @@ export function useStudies(): UseStudiesReturn {
     if (!import.meta.hot) return;
 
     const handler = (payload: { event?: string; file?: string }) => {
-      const label = payload?.file
-        ? `Atualizado: ${payload.file}`
-        : 'Estudos atualizados';
+      const prefix = payload?.event === 'unlink' ? 'Removido' : 'Atualizado';
+      const label = payload?.file ? `${prefix}: ${payload.file}` : 'Estudos atualizados';
       void fetchStudies(label);
     };
 
@@ -95,5 +120,6 @@ export function useStudies(): UseStudiesReturn {
     lastChangeLabel,
     loading,
     refresh: () => fetchStudies('Recarregado'),
+    saveStudy,
   };
 }

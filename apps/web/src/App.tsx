@@ -1,18 +1,23 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { buildBackingYamlFromChords, validateEpartYaml } from '@epart/core';
-import {
-  BackingBuilder,
-  createInitialBackingBuilderState,
-  type BackingBuilderState,
-} from './components/BackingBuilder';
+import { BACKING_STYLE_LIST } from '@epart/core';
 import { DiagnosticsPanel } from './components/DiagnosticsPanel';
 import { FretboardView } from './components/FretboardView';
+import { LiveLab } from './components/LiveLab';
 import { ScoreView } from './components/ScoreView';
 import { Sidebar } from './components/Sidebar';
 import { TopBar } from './components/TopBar';
 import { TransportBar } from './components/TransportBar';
 import { usePlayback } from './hooks/usePlayback';
 import { useStudies } from './hooks/useStudies';
+import {
+  advanceOnLoop,
+  buildLabDocument,
+  createInitialLiveLabState,
+  enterProgression,
+  rollProgression,
+  submitProgression,
+  uniqueTitle,
+} from './live-lab';
 import type { ScaffoldingSettings } from './types/studies';
 
 const SCAFFOLDING_STORAGE_KEY = 'epart-scaffolding-v1';
@@ -41,14 +46,9 @@ function loadScaffolding(): ScaffoldingSettings {
   return DEFAULT_SCAFFOLDING;
 }
 
-const STYLE_LABELS: Record<string, string> = {
-  metronome_only: 'Metrônomo',
-  pop_rock: 'Pop / Rock',
-  bossa: 'Bossa Nova',
-  funk: 'Funk',
-  jazz_swing: 'Jazz Swing',
-  ballad: 'Ballad',
-};
+const STYLE_LABELS: Record<string, string> = Object.fromEntries(
+  BACKING_STYLE_LIST.map((s) => [s.id, s.label]),
+);
 
 const COMP_LABELS: Record<string, string> = {
   rhodes: 'Rhodes',
@@ -57,15 +57,14 @@ const COMP_LABELS: Record<string, string> = {
 };
 
 export function App() {
-  const { studies, lastChangeLabel, refresh } = useStudies();
+  const { studies, lastChangeLabel, saveStudy } = useStudies();
   const [selectedId, setSelectedId] = useState<string | null>(() => studies[0]?.id ?? null);
-  const [workspaceMode, setWorkspaceMode] = useState<'library' | 'backing-builder'>('library');
-  const [builderState, setBuilderState] = useState<BackingBuilderState>(
-    createInitialBackingBuilderState,
-  );
+  const [workspaceMode, setWorkspaceMode] = useState<'library' | 'live-lab'>('library');
+  const [lab, setLab] = useState(createInitialLiveLabState);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [scaffolding, setScaffolding] = useState<ScaffoldingSettings>(loadScaffolding);
   const loopAnchorRef = useRef<number | null>(null);
+  const labRestartRef = useRef<boolean>(false);
 
   // Keep selectedId valid if files are added/removed via hot-reload
   useEffect(() => {
@@ -91,67 +90,78 @@ export function App() {
     [studies, selectedId],
   );
 
-  // Live in-memory backing track built from BackingBuilder state
-  const builderBuilt = useMemo(() => {
-    const isMinorPreset =
-      builderState.presetId === 'minor_natural' || builderState.presetId === 'ii_v_i_minor';
-    const keyLabel = isMinorPreset ? `${builderState.key}m` : builderState.key;
-    const built = buildBackingYamlFromChords(builderState.progressionText, {
-      title: builderState.title.trim() || `Progressão em ${keyLabel}`,
-      key: keyLabel,
-      instrument: builderState.instrument,
-      time: builderState.time,
-      tempo: builderState.tempo,
-      style: builderState.style,
-      comp: builderState.comp,
-    });
-    const validation = validateEpartYaml(built.yaml);
-    return {
-      yaml: built.yaml,
-      invalidChords: built.invalidChords,
-      validation,
-    };
-  }, [builderState]);
+  const isLabMode = workspaceMode === 'live-lab';
 
-  const isBuilderMode = workspaceMode === 'backing-builder';
+  // Toque Livre: the document only exists in memory
+  const labDocument = useMemo(
+    () => buildLabDocument(lab.current, lab.sound).validation.document ?? null,
+    [lab.current, lab.sound],
+  );
 
-  const activeDocument = isBuilderMode
-    ? builderBuilt.validation.valid
-      ? builderBuilt.validation.document ?? null
-      : null
+  const activeDocument = isLabMode
+    ? labDocument
     : selectedEntry?.validation.valid
       ? selectedEntry.validation.document ?? null
       : null;
 
-  const activeStudyKey = isBuilderMode ? '__backing_builder__' : (selectedEntry?.id ?? '');
-  const playback = usePlayback(activeDocument, activeStudyKey);
+  const activeStudyKey = isLabMode ? '__live_lab__' : (selectedEntry?.id ?? '');
 
-  const builderExportYaml = useMemo(() => {
-    if (!isBuilderMode) return builderBuilt.yaml;
-    const tempoMin = Math.max(40, Math.round(playback.bpm * 0.65));
-    const tempoMax = Math.min(220, Math.round(playback.bpm * 1.45));
-    return builderBuilt.yaml.replace(
-      /^tempo: \{ default: \d+, min: \d+, max: \d+ \}$/m,
-      `tempo: { default: ${playback.bpm}, min: ${tempoMin}, max: ${tempoMax} }`,
-    );
-  }, [isBuilderMode, builderBuilt.yaml, playback.bpm]);
+  const handleLoopWrap = () => {
+    if (isLabMode) setLab(advanceOnLoop(lab));
+  };
 
-  const handleBuilderChange = useCallback(
-    (next: BackingBuilderState) => {
-      if (next.tempo !== builderState.tempo) {
-        playback.setBpm(next.tempo);
-      }
-      setBuilderState(next);
-    },
-    [builderState.tempo, playback],
+  const playback = usePlayback(activeDocument, activeStudyKey, {
+    onLoopWrap: handleLoopWrap,
+    preservePlaybackOnDocChange: isLabMode && !labRestartRef.current,
+  });
+  const isPlaying = playback.snapshot.status === 'playing';
+
+  // "Entrar agora": must run after usePlayback has loaded the new document
+  const { play } = playback;
+  useEffect(() => {
+    if (!labRestartRef.current) return;
+    labRestartRef.current = false;
+    play(0, { skipCountIn: true });
+  }, [labDocument, play]);
+
+  const handleLabGenerate = () => {
+    const latest = lab.queued && !lab.queued.auto ? lab.queued.progression : lab.current;
+    setLab(submitProgression(lab, rollProgression(lab, latest.text), isPlaying));
+  };
+
+  const handleLabEnterNow = () => {
+    if (!lab.queued) return;
+    labRestartRef.current = isPlaying;
+    setLab(enterProgression(lab, lab.queued.progression));
+  };
+
+  // What is playing right now, including the live tempo, ready to be saved
+  const labExport = (title: string) =>
+    buildLabDocument(
+      { ...lab.current, title },
+      { ...lab.sound, tempo: playback.bpm },
+      { countIn: playback.countIn, fills: playback.fillsEnabled },
+    ).yaml;
+  const labYaml = useMemo(
+    () => (isLabMode ? labExport(lab.current.title) : ''),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [isLabMode, lab.current, lab.sound, playback.bpm, playback.countIn, playback.fillsEnabled],
   );
 
-  const handleToggleBackingBuilder = useCallback(() => {
+  const handleLabSave = (name: string) => {
+    const title = uniqueTitle(
+      name,
+      studies.map((s) => s.validation.document?.title ?? ''),
+    );
+    return saveStudy(title, labExport(title));
+  };
+
+  const handleToggleLiveLab = useCallback(() => {
     loopAnchorRef.current = null;
-    setWorkspaceMode((mode) => (mode === 'backing-builder' ? 'library' : 'backing-builder'));
+    setWorkspaceMode((mode) => (mode === 'live-lab' ? 'library' : 'live-lab'));
   }, []);
 
-  // Hands-free practice keyboard shortcuts (Space, R, H, D, C, L, M, [ and ])
+  // Hands-free practice keyboard shortcuts (Space, R, H, D, C, L, M, [, ], and G in Toque Livre)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -170,6 +180,9 @@ export function App() {
       if (e.code === 'Space') {
         e.preventDefault();
         playback.togglePlayPause();
+      } else if (isLabMode && !e.repeat && (e.key === 'g' || e.key === 'G')) {
+        e.preventDefault();
+        handleLabGenerate();
       } else if (e.key === 'r' || e.key === 'R') {
         e.preventDefault();
         playback.stop();
@@ -205,7 +218,6 @@ export function App() {
     setScaffolding((prev) => ({ ...prev, [key]: !prev[key] }));
   }, []);
 
-  // Clicking measures selects loop A -> B intuitively
   const handleMeasureClick = useCallback(
     (measureIndex: number, shiftKey: boolean) => {
       if (!activeDocument) return;
@@ -226,7 +238,6 @@ export function App() {
         });
         playback.seekMeasure(measureIndex);
       } else if (loopAnchorRef.current === measureIndex) {
-        // Clicking the same single measure again resets to full piece
         loopAnchorRef.current = null;
         playback.setLoop({
           enabled: true,
@@ -257,6 +268,38 @@ export function App() {
   const activeMeasure = activeDocument?.measures[playback.snapshot.currentMeasureIndex];
   const activeChord = playback.snapshot.activeChord ?? activeMeasure?.chords[0];
 
+  const practiceViews = activeDocument && (
+    <>
+      {scaffolding.showFretboard && (
+        <FretboardView
+          instrument={activeDocument.instrumentProfile}
+          activeChord={activeChord}
+          nextChord={playback.snapshot.nextChord}
+          isApproachingNextChord={playback.snapshot.isApproachingNextChord}
+          documentKey={activeDocument.key}
+          activeEvent={playback.snapshot.activeEvent}
+          nextEvent={playback.snapshot.nextEvent}
+          activeMeasure={activeMeasure}
+          scaffolding={scaffolding}
+        />
+      )}
+
+      <ScoreView
+        document={activeDocument}
+        scaffolding={scaffolding}
+        activeMeasureIndex={playback.snapshot.currentMeasureIndex}
+        activeBeat={playback.snapshot.currentBeat}
+        activeEventId={playback.snapshot.activeEventId}
+        isPlaying={playback.snapshot.status === 'playing'}
+        loopEnabled={playback.loop.enabled}
+        loopStart={playback.loop.startMeasure}
+        loopEnd={playback.loop.endMeasure}
+        onMeasureClick={handleMeasureClick}
+        onResetLoop={handleResetLoop}
+      />
+    </>
+  );
+
   return (
     <div className="studio-shell">
       <TopBar
@@ -265,75 +308,44 @@ export function App() {
         lastChangeLabel={lastChangeLabel}
         sidebarOpen={sidebarOpen}
         onToggleSidebar={() => setSidebarOpen((v) => !v)}
-        backingBuilderActive={isBuilderMode}
-        onToggleBackingBuilder={handleToggleBackingBuilder}
+        liveLabActive={isLabMode}
+        onToggleLiveLab={handleToggleLiveLab}
       />
 
       <div className={`studio-body${sidebarOpen ? '' : ' sidebar-collapsed'}`}>
         <Sidebar
           studies={studies}
           selectedId={selectedEntry?.id ?? null}
-          backingBuilderActive={isBuilderMode}
           onSelect={(id) => {
             loopAnchorRef.current = null;
             setWorkspaceMode('library');
             setSelectedId(id);
           }}
-          onOpenBackingBuilder={() => {
+          liveLabActive={isLabMode}
+          onOpenLiveLab={() => {
             loopAnchorRef.current = null;
-            setWorkspaceMode('backing-builder');
+            setWorkspaceMode('live-lab');
           }}
         />
 
         <main className="workspace-main">
-          {isBuilderMode ? (
+          {isLabMode ? (
             <>
-              <BackingBuilder
-                state={builderState}
-                onChange={handleBuilderChange}
-                generatedYaml={builderExportYaml}
-                validation={builderBuilt.validation}
-                invalidChords={builderBuilt.invalidChords}
-                onSavedToStudies={() => {
-                  void refresh();
-                }}
+              <LiveLab
+                state={lab}
+                onChange={setLab}
+                isPlaying={isPlaying}
+                onGenerate={handleLabGenerate}
+                onEnterNow={handleLabEnterNow}
+                onTempoChange={playback.setBpm}
+                guideBassMode={playback.guideBassMode}
+                onGuideBassChange={playback.setGuideBassMode}
+                fillsEnabled={playback.fillsEnabled}
+                onFillsChange={playback.setFillsEnabled}
+                yaml={labYaml}
+                onSave={import.meta.env.DEV ? handleLabSave : undefined}
               />
-
-              <DiagnosticsPanel
-                filename="gerador-backing.epart.yaml"
-                errors={builderBuilt.validation.errors}
-                warnings={builderBuilt.validation.warnings}
-              />
-
-              {activeDocument && (
-                <>
-                  {/* Interactive Bass Fretboard (SVG) */}
-                  {scaffolding.showFretboard && (
-                    <FretboardView
-                      instrument={activeDocument.instrumentProfile}
-                      activeChord={activeChord}
-                      activeEvent={playback.snapshot.activeEvent}
-                      activeMeasure={activeMeasure}
-                      scaffolding={scaffolding}
-                    />
-                  )}
-
-                  {/* Backing Chord Chart */}
-                  <ScoreView
-                    document={activeDocument}
-                    scaffolding={scaffolding}
-                    activeMeasureIndex={playback.snapshot.currentMeasureIndex}
-                    activeBeat={playback.snapshot.currentBeat}
-                    activeEventId={playback.snapshot.activeEventId}
-                    isPlaying={playback.snapshot.status === 'playing'}
-                    loopEnabled={playback.loop.enabled}
-                    loopStart={playback.loop.startMeasure}
-                    loopEnd={playback.loop.endMeasure}
-                    onMeasureClick={handleMeasureClick}
-                    onResetLoop={handleResetLoop}
-                  />
-                </>
-              )}
+              {practiceViews}
             </>
           ) : !selectedEntry ? (
             <div className="study-header-card">
@@ -347,7 +359,6 @@ export function App() {
             </div>
           ) : (
             <>
-              {/* Validation errors or warnings */}
               <DiagnosticsPanel
                 filename={selectedEntry.relativePath}
                 errors={selectedEntry.validation.errors}
@@ -356,7 +367,6 @@ export function App() {
 
               {activeDocument && (
                 <>
-                  {/* Study Header & Metadata */}
                   <section className="study-header-card">
                     <div>
                       <h1 className="study-header-title">{activeDocument.title}</h1>
@@ -373,16 +383,18 @@ export function App() {
                           {activeDocument.measures.length} compassos
                         </span>
                         <span className="meta-chip">
-                          Estilo: {STYLE_LABELS[activeDocument.backing.style] ?? activeDocument.backing.style}
+                          Estilo:{' '}
+                          {STYLE_LABELS[activeDocument.backing.style] ??
+                            activeDocument.backing.style}
                         </span>
                         <span className="meta-chip">
-                          Cama: {COMP_LABELS[activeDocument.backing.comp] ?? activeDocument.backing.comp}
+                          Cama:{' '}
+                          {COMP_LABELS[activeDocument.backing.comp] ?? activeDocument.backing.comp}
                         </span>
                       </div>
                     </div>
                   </section>
 
-                  {/* Contextual Tip Banner for the Current Measure */}
                   {scaffolding.showChordsAndTips && activeMeasure?.tip && (
                     <div className="active-tip-banner">
                       <span className="active-tip-tag">
@@ -393,7 +405,6 @@ export function App() {
                     </div>
                   )}
 
-                  {/* Interactive Bass Fretboard (SVG) */}
                   {scaffolding.showFretboard && (
                     <FretboardView
                       instrument={activeDocument.instrumentProfile}
@@ -408,7 +419,6 @@ export function App() {
                     />
                   )}
 
-                  {/* VexFlow Score + Tablature (or Backing Chord Chart) */}
                   <ScoreView
                     document={activeDocument}
                     scaffolding={scaffolding}

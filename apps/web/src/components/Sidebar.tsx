@@ -4,9 +4,9 @@ import type { StudyEntry } from '../types/studies';
 export interface SidebarProps {
   studies: StudyEntry[];
   selectedId: string | null;
-  backingBuilderActive: boolean;
   onSelect: (id: string) => void;
-  onOpenBackingBuilder: () => void;
+  liveLabActive: boolean;
+  onOpenLiveLab: () => void;
 }
 
 type ModeFilter = 'all' | 'study' | 'backing';
@@ -14,9 +14,9 @@ type ModeFilter = 'all' | 'study' | 'backing';
 export const Sidebar: React.FC<SidebarProps> = ({
   studies,
   selectedId,
-  backingBuilderActive,
   onSelect,
-  onOpenBackingBuilder,
+  liveLabActive,
+  onOpenLiveLab,
 }) => {
   const [filter, setFilter] = useState<ModeFilter>('all');
 
@@ -33,11 +33,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <div className="sidebar-header">
         <button
           type="button"
-          className={`btn sidebar-builder-btn${backingBuilderActive ? ' btn-primary' : ''}`}
-          onClick={onOpenBackingBuilder}
-          title="Criar e tocar progressões livres com braço interativo"
+          className={`btn sidebar-builder-btn${liveLabActive ? ' btn-primary' : ''}`}
+          onClick={onOpenLiveLab}
+          title="Gerar e tocar progressões na hora; salve só se quiser"
         >
-          + Gerador de Backing
+          Toque Livre
         </button>
 
         <div className="sidebar-title-row">
@@ -86,7 +86,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             const doc = entry.validation.document;
             const errCount = entry.validation.errors.length;
             const warnCount = entry.validation.warnings.length;
-            const isSelected = !backingBuilderActive && entry.id === selectedId;
+            const isSelected = !liveLabActive && entry.id === selectedId;
             const stringsCount = doc?.instrumentProfile.strings.length;
 
             return (

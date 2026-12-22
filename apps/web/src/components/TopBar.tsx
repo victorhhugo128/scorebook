@@ -8,8 +8,8 @@ export interface TopBarProps {
   lastChangeLabel: string | null;
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
-  backingBuilderActive: boolean;
-  onToggleBackingBuilder: () => void;
+  liveLabActive: boolean;
+  onToggleLiveLab: () => void;
 }
 
 const PANEL_TOGGLES: Array<{ key: keyof ScaffoldingSettings; label: string }> = [
@@ -32,8 +32,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   lastChangeLabel,
   sidebarOpen,
   onToggleSidebar,
-  backingBuilderActive,
-  onToggleBackingBuilder,
+  liveLabActive,
+  onToggleLiveLab,
 }) => {
   const { themeId, setThemeId, themes } = useTheme();
 
@@ -94,15 +94,15 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
       </nav>
 
-      {/* Hot-reload indicator, Backing Builder toggle & Theme selector */}
+      {/* Hot-reload indicator, Toque Livre toggle & Theme selector */}
       <div className="topbar-actions">
         <button
           type="button"
-          className={`btn btn-sm${backingBuilderActive ? ' btn-primary' : ''}`}
-          onClick={onToggleBackingBuilder}
-          title="Alternar para o Gerador Interativo de Progressões (Modo Backing)"
+          className={`btn btn-sm${liveLabActive ? ' btn-primary' : ''}`}
+          onClick={onToggleLiveLab}
+          title="Laboratório ao vivo: gere progressões, toque na hora e salve só se quiser"
         >
-          {backingBuilderActive ? '← Voltar aos Estudos' : '♫ Gerador Backing'}
+          {liveLabActive ? '← Voltar aos Estudos' : 'Toque Livre'}
         </button>
 
         <span className="live-indicator" title="Pasta studies/ observada em tempo real">
@@ -116,11 +116,24 @@ export const TopBar: React.FC<TopBarProps> = ({
           onChange={(e) => setThemeId(e.target.value as ThemeId)}
           aria-label="Selecionar tema de cores"
         >
-          {themes.map((t) => (
-            <option key={t.id} value={t.id}>
-              Tema: {t.name}
-            </option>
-          ))}
+          <optgroup label="Temas Escuros">
+            {themes
+              .filter((t) => t.mode === 'dark')
+              .map((t) => (
+                <option key={t.id} value={t.id}>
+                  Tema: {t.name}
+                </option>
+              ))}
+          </optgroup>
+          <optgroup label="Temas Claros">
+            {themes
+              .filter((t) => t.mode === 'light')
+              .map((t) => (
+                <option key={t.id} value={t.id}>
+                  Tema: {t.name}
+                </option>
+              ))}
+          </optgroup>
         </select>
       </div>
     </header>
