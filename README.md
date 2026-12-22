@@ -164,6 +164,9 @@ npm run preview -w @epart/web
 | `02-ii-v-i-bossa-5cordas.epart.yaml` | `study` | 5 cordas (`BEADG`) | Cadência `II–V–I` em Bossa Nova explorando a corda `B` |
 | `03-independencia-1324.epart.yaml` | `study` | 5 cordas (`BEADG`) | Drill técnico 1-3-2-4 com rampa automática de BPM |
 | `04-backing-campo-g-maior.epart.yaml` | `backing` | 5 cordas (`BEADG`) | Play-along do campo harmônico de Sol maior com violão e bateria |
+| `05-walking-blues-f-4cordas.epart.yaml` | `study` | 4 cordas (`EADG`) | Walking bass sobre blues de 12 compassos em Fá |
+| `06-funk-em-ghost-notes.epart.yaml` | `study` | 5 cordas (`BEADG`) | Groove de funk com *ghost notes*, *staccato* e *hammer-ons* |
+| `07-pop-tonica-quinta-oitava-4cordas.epart.yaml` | `study` | 4 cordas (`EADG`) | Forma tônica–5ª–oitava em `I–V–vi–IV` |
 
 ---
 

@@ -1,0 +1,38 @@
+title: "Pop I–V–vi–IV em Sol — Tônica, 5ª e Oitava (4 Cordas)"
+mode: study
+instrument: bass_4_eadg
+key: G
+time: 4/4
+tempo: { default: 84, min: 55, max: 130 }
+backing:
+  style: pop_rock
+  comp: acoustic_guitar
+  mix: { bass: 0.85, comp: 0.72, drums: 0.65 }
+
+measures:
+  - section: "A"
+    chord: G
+    tip: "Um só desenho para tudo: tônica (dedo 1), 5ª (dedo 3) e oitava (dedo 4)."
+    notes: "G1/4.@E3:1 G1/8@E3:1 D2/4@A5:3 G2@D5:4"
+  - chord: D
+    tip: "Leve o mesmo desenho para a corda A, casa 5."
+    notes: "D2/4.@A5:1 D2/8@A5:1 A2/4@D7:3 D3@G7:4"
+  - chord: Em
+    tip: "Suba duas casas: a forma não muda, mesmo no acorde menor."
+    notes: "E2/4.@A7:1 E2/8@A7:1 B2/4@D9:3 E3@G9:4"
+  - chord: C
+    tip: "Salte para a casa 3 aproveitando o fim da oitava para deslocar a mão."
+    notes: "C2/4.@A3:1 C2/8@A3:1 G2/4@D5:3 C3@G5:4"
+  - section: "B"
+    chord: G
+    tip: "Agora em colcheias, com todas as notas no mesmo volume."
+    notes: "G1/8@E3:1 G1@E3:1 D2@A5:3 G2@D5:4 G1@E3:1 G1@E3:1 G2@D5:4 D2@A5:3"
+  - chord: D
+    tip: "Trave a tônica com o bumbo nos tempos 1 e 3."
+    notes: "D2/8@A5:1 D2@A5:1 A2@D7:3 D3@G7:4 D2@A5:1 D2@A5:1 D3@G7:4 A2@D7:3"
+  - chord: Em
+    tip: "Relaxe o polegar: a mão acompanha, não estica."
+    notes: "E2/8@A7:1 E2@A7:1 B2@D9:3 E3@G9:4 E2@A7:1 E2@A7:1 E3@G9:4 B2@D9:3"
+  - chord: C
+    tip: "Termine na 5ª (G2), que também é a tônica do próximo compasso."
+    notes: "C2/8@A3:1 C2@A3:1 G2@D5:3 C3@G5:4 C2@A3:1 C2@A3:1 C3@G5:4 G2@D5:3"
