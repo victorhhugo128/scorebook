@@ -11,7 +11,7 @@ import {
   type RhythmTrainingMode,
   type TimeScaleMultiplier,
 } from '@epart/core';
-import { DrumSynth } from './DrumSynth';
+import { DrumSynth, replaceVoiceBus } from './DrumSynth';
 
 export type PlaybackStatus = 'stopped' | 'playing' | 'paused';
 
@@ -88,6 +88,10 @@ export class AudioEngine {
   private compGain: GainNode | null = null;
   private drumsGain: GainNode | null = null;
   private countInGain: GainNode | null = null;
+  // Synthesized voices go through these buses, replaced on stop to cut what is scheduled
+  private bassVoices: GainNode | null = null;
+  private compVoices: GainNode | null = null;
+  private countInVoices: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private drumSynth: DrumSynth | null = null;
 
@@ -298,6 +302,7 @@ export class AudioEngine {
       this.masterGain.connect(compressor);
       compressor.connect(this.ctx.destination);
 
+      this.renewVoiceBuses();
       this.noiseBuffer = this.createNoiseBuffer(this.ctx);
       this.drumSynth = new DrumSynth(this.ctx, this.drumsGain);
       this.applyMixerGains();
@@ -482,7 +487,16 @@ export class AudioEngine {
     }
   }
 
+  private renewVoiceBuses(): void {
+    if (!this.ctx || !this.bassGain || !this.compGain || !this.countInGain) return;
+    this.bassVoices = replaceVoiceBus(this.ctx, this.bassVoices, this.bassGain);
+    this.compVoices = replaceVoiceBus(this.ctx, this.compVoices, this.compGain);
+    this.countInVoices = replaceVoiceBus(this.ctx, this.countInVoices, this.countInGain);
+  }
+
   private stopActiveVoices(): void {
+    this.renewVoiceBuses();
+    this.drumSynth?.silence();
     try {
       this.bassSf?.stop();
       this.rhodesSf?.stop();
@@ -593,7 +607,7 @@ export class AudioEngine {
   }
 
   private scheduleCountInMeasure(startTime: number, secPerQuarter: number): void {
-    if (!this.doc || !this.countInGain || !this.drumSynth) return;
+    if (!this.doc || !this.countInVoices || !this.drumSynth) return;
     const stepQuarter = this.doc.time.beatUnitQuarter;
     for (let i = 0; i < this.doc.time.numerator; i++) {
       const hitTime = startTime + i * stepQuarter * secPerQuarter;
@@ -601,7 +615,7 @@ export class AudioEngine {
         i === 0 ? 'click_accent' : 'click',
         hitTime,
         i === 0 ? 0.95 : 0.7,
-        this.countInGain,
+        this.countInVoices,
       );
     }
   }
@@ -689,7 +703,7 @@ export class AudioEngine {
   }
 
   private triggerBassNote(midi: number, time: number, durationSec: number, velocity: number): void {
-    if (!this.ctx || !this.bassGain) return;
+    if (!this.ctx || !this.bassVoices) return;
 
     if (this.bassSf && this.bassSfReady) {
       try {
@@ -740,7 +754,7 @@ export class AudioEngine {
     subGain.connect(filter);
     bodyGain.connect(filter);
     filter.connect(amp);
-    amp.connect(this.bassGain);
+    amp.connect(this.bassVoices);
 
     oscSub.start(time);
     oscBody.start(time);
@@ -749,7 +763,7 @@ export class AudioEngine {
   }
 
   private triggerGhostNote(time: number, velocity: number): void {
-    if (!this.ctx || !this.bassGain || !this.noiseBuffer) return;
+    if (!this.ctx || !this.bassVoices || !this.noiseBuffer) return;
     const ctx = this.ctx;
 
     const src = ctx.createBufferSource();
@@ -767,7 +781,7 @@ export class AudioEngine {
 
     src.connect(filter);
     filter.connect(amp);
-    amp.connect(this.bassGain);
+    amp.connect(this.bassVoices);
 
     src.start(time);
     src.stop(time + 0.07);
@@ -780,7 +794,8 @@ export class AudioEngine {
     durationSec: number,
     velocity: number,
   ): void {
-    if (!this.ctx || !this.compGain || midis.length === 0) return;
+    const output = this.compVoices;
+    if (!this.ctx || !output || midis.length === 0) return;
 
     const isGuitar = instrument === 'acoustic_guitar';
     const sf = isGuitar ? this.guitarSf : this.rhodesSf;
@@ -840,7 +855,7 @@ export class AudioEngine {
       harmonic.connect(harmGain);
       harmGain.connect(filter);
       filter.connect(amp);
-      amp.connect(this.compGain!);
+      amp.connect(output);
 
       osc.start(noteTime);
       harmonic.start(noteTime);

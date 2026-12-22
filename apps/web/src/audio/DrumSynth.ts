@@ -1,5 +1,25 @@
 import type { DrumVoice } from '@epart/core';
 
+const BUS_FADE_SEC = 0.012;
+
+/**
+ * Fades out a bus whose voices may be scheduled well into the future and returns an open
+ * one in its place. The old bus is garbage collected once its last voice ends.
+ */
+export function replaceVoiceBus(
+  ctx: AudioContext,
+  previous: GainNode | null,
+  destination: AudioNode,
+): GainNode {
+  if (previous) {
+    previous.gain.setValueAtTime(1, ctx.currentTime);
+    previous.gain.linearRampToValueAtTime(0, ctx.currentTime + BUS_FADE_SEC);
+  }
+  const bus = ctx.createGain();
+  bus.connect(destination);
+  return bus;
+}
+
 /**
  * Cohesive acoustic drum kit synthesizer built on Web Audio API.
  * All voices share a unified drum bus (subtle saturation + short procedural room ambience)
@@ -10,6 +30,7 @@ export class DrumSynth {
   private ctx: AudioContext;
   private noiseBuffer: AudioBuffer;
   private drumBusInput: GainNode;
+  private shaper: WaveShaperNode;
   private dryGain: GainNode;
   private roomGain: GainNode;
   private activeOpenHatGain: GainNode | null = null;
@@ -23,9 +44,9 @@ export class DrumSynth {
     this.drumBusInput = ctx.createGain();
     this.drumBusInput.gain.value = 1.0;
 
-    const shaper = ctx.createWaveShaper();
-    shaper.curve = this.createSoftClipCurve();
-    shaper.oversample = '2x';
+    this.shaper = ctx.createWaveShaper();
+    this.shaper.curve = this.createSoftClipCurve();
+    this.shaper.oversample = '2x';
 
     const busEqLowCut = ctx.createBiquadFilter();
     busEqLowCut.type = 'highpass';
@@ -44,8 +65,8 @@ export class DrumSynth {
     roomFilter.type = 'lowpass';
     roomFilter.frequency.value = 4200;
 
-    this.drumBusInput.connect(shaper);
-    shaper.connect(busEqLowCut);
+    this.drumBusInput.connect(this.shaper);
+    this.shaper.connect(busEqLowCut);
 
     // Dry path
     busEqLowCut.connect(this.dryGain);
@@ -90,6 +111,13 @@ export class DrumSynth {
       curve[i] = Math.tanh(x * 1.35) / Math.tanh(1.35);
     }
     return curve;
+  }
+
+  /** Silences every hit already scheduled; later triggers go through a fresh bus. */
+  public silence(): void {
+    this.drumBusInput = replaceVoiceBus(this.ctx, this.drumBusInput, this.shaper);
+    this.activeOpenHatGain = null;
+    this.activeOpenHatEndTime = 0;
   }
 
   /**
