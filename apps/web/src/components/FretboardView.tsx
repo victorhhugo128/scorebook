@@ -3,31 +3,33 @@ import type {
   ChordSegment,
   FretboardHighlight,
   InstrumentProfile,
+  IntervalRole,
   ResolvedMeasure,
   ResolvedNoteEvent,
   StringName,
 } from '@epart/core';
-import { getIntervalColor, useTheme } from '../theme';
+import { getHarmonicFunctionColor, getIntervalColor, useTheme } from '../theme';
 import type { ScaffoldingSettings } from '../types/studies';
 
 export interface FretboardViewProps {
   instrument: InstrumentProfile;
   activeChord?: ChordSegment;
+  nextChord?: ChordSegment;
+  isApproachingNextChord?: boolean;
+  documentKey?: string;
   activeEvent?: ResolvedNoteEvent | null;
+  nextEvent?: ResolvedNoteEvent | null;
   activeMeasure?: ResolvedMeasure;
   scaffolding: ScaffoldingSettings;
 }
 
 type RegionPreset = 'all' | 'auto' | '0-5' | '4-9' | '7-12' | '12-17';
 type LabelMode = 'auto' | 'degree' | 'note';
+type TargetLayerFilter = 'all' | 'tetrad' | 'triad' | 'guide_tones' | 'roots_only';
 
 const MAX_DISPLAY_FRET = 20;
 const INLAY_FRETS = new Set([3, 5, 7, 9, 15, 17, 19]);
 
-/**
- * Generates gently tapered X positions for frets 0..MAX_DISPLAY_FRET so lower frets
- * have slightly more breathing room, mimicking a real bass neck while keeping fret 20 legible.
- */
 function buildFretEdges(startX: number, totalWidth: number, maxFret: number): number[] {
   const weights: number[] = [];
   let sum = 0;
@@ -51,31 +53,48 @@ function noteClassOnly(pitch?: string): string {
   return pitch.replace(/-?\d+$/, '');
 }
 
+function matchesLayerFilter(role: IntervalRole, filter: TargetLayerFilter): boolean {
+  switch (filter) {
+    case 'all':
+      return role !== 'outside';
+    case 'tetrad':
+      return role === 'root' || role === 'third' || role === 'fifth' || role === 'seventh';
+    case 'triad':
+      return role === 'root' || role === 'third' || role === 'fifth';
+    case 'guide_tones':
+      return role === 'third' || role === 'seventh';
+    case 'roots_only':
+      return role === 'root';
+  }
+}
+
 export const FretboardView: React.FC<FretboardViewProps> = ({
   instrument,
   activeChord,
+  nextChord,
+  isApproachingNextChord = false,
+  documentKey,
   activeEvent,
+  nextEvent,
   activeMeasure,
   scaffolding,
 }) => {
   const { theme } = useTheme();
   const [regionPreset, setRegionPreset] = useState<RegionPreset>('all');
   const [labelMode, setLabelMode] = useState<LabelMode>('auto');
+  const [layerFilter, setLayerFilter] = useState<TargetLayerFilter>('all');
 
-  // Top-down visual order: G on top -> B (or E) on bottom
   const stringsTopDown = useMemo(
     () => [...instrument.strings].reverse(),
     [instrument.strings],
   );
 
-  // Determine effective label mode
   const effectiveLabelMode: 'degree' | 'note' = useMemo(() => {
     if (labelMode !== 'auto') return labelMode;
     if (scaffolding.showDegrees) return 'degree';
     return 'note';
   }, [labelMode, scaffolding.showDegrees]);
 
-  // Compute active fret window if user chose a region filter
   const activeRegion: [number, number] | null = useMemo(() => {
     if (regionPreset === 'all') return null;
     if (regionPreset === '0-5') return [0, 5];
@@ -83,10 +102,12 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
     if (regionPreset === '7-12') return [7, 12];
     if (regionPreset === '12-17') return [12, 17];
 
-    // 'auto': focus around active event or current measure's written frets
     const frettedValues: number[] = [];
     if (activeEvent?.position && activeEvent.position.fret > 0) {
       frettedValues.push(activeEvent.position.fret);
+    }
+    if (nextEvent?.position && nextEvent.position.fret > 0) {
+      frettedValues.push(nextEvent.position.fret);
     }
     if (activeMeasure) {
       for (const ev of activeMeasure.events) {
@@ -99,9 +120,8 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
     const minF = Math.min(...frettedValues);
     const maxF = Math.max(...frettedValues);
     return [Math.max(0, minF - 1), Math.min(MAX_DISPLAY_FRET, Math.max(maxF + 1, minF + 4))];
-  }, [regionPreset, activeEvent, activeMeasure]);
+  }, [regionPreset, activeEvent, nextEvent, activeMeasure]);
 
-  // Geometry constants
   const numStrings = stringsTopDown.length;
   const viewWidth = 1140;
   const neckLeft = 58;
@@ -130,11 +150,22 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
     return neckTop + 17 + safeIdx * stringSpacing;
   };
 
-  // Filter fretboard map to visible frets (0..20)
   const backgroundHighlights = useMemo(() => {
     if (!activeChord) return [] as FretboardHighlight[];
-    return activeChord.fretboardMap.filter((h) => h.fret <= MAX_DISPLAY_FRET);
-  }, [activeChord]);
+    return activeChord.fretboardMap.filter(
+      (h) => h.fret <= MAX_DISPLAY_FRET && matchesLayerFilter(h.role, layerFilter),
+    );
+  }, [activeChord, layerFilter]);
+
+  // Ghost Root positions for upcoming chord anticipation
+  const ghostNextRoots = useMemo(() => {
+    if (!nextChord || !activeChord || nextChord.symbol === activeChord.symbol) {
+      return [] as FretboardHighlight[];
+    }
+    return nextChord.fretboardMap.filter(
+      (h) => h.role === 'root' && h.fret <= MAX_DISPLAY_FRET,
+    );
+  }, [nextChord, activeChord]);
 
   const isInRegion = (fret: number): boolean => {
     if (!activeRegion) return true;
@@ -142,7 +173,21 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
   };
 
   const activePos = activeEvent?.kind === 'note' ? activeEvent.position : undefined;
+  const nextPos =
+    nextEvent?.kind === 'note' && nextEvent.position && nextEvent.position.fret <= MAX_DISPLAY_FRET
+      ? nextEvent.position
+      : undefined;
+  const isSameNextPos = Boolean(
+    activePos &&
+      nextPos &&
+      activePos.string === nextPos.string &&
+      activePos.fret === nextPos.fret,
+  );
   const activeStringName = activePos?.string;
+  const funcInfo = activeChord?.harmonicFunction;
+  const funcColor = funcInfo ? getHarmonicFunctionColor(theme, funcInfo.category) : undefined;
+  const nextFuncInfo = nextChord?.harmonicFunction;
+  const showNextPreview = Boolean(nextChord && activeChord && nextChord.symbol !== activeChord.symbol);
 
   return (
     <section className="panel-card">
@@ -155,6 +200,15 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
               {activeChord.scale ? ` · ${activeChord.scale}` : ''}
             </span>
           )}
+          {showNextPreview && nextChord && (
+            <span
+              className={`badge next-chord-badge${isApproachingNextChord ? ' is-approaching' : ''}`}
+              title="Próximo acorde da progressão"
+            >
+              Próximo → {nextChord.symbol}
+              {scaffolding.showHarmonicFunction && nextFuncInfo ? ` (${nextFuncInfo.roman})` : ''}
+            </span>
+          )}
           {activeEvent?.kind === 'note' && activeEvent.pitch && activePos && (
             <span className="badge badge-backing">
               {activeEvent.pitch} @{activePos.string}
@@ -163,18 +217,38 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
               {activeEvent.finger !== undefined ? ` · dedo ${activeEvent.finger}` : ''}
             </span>
           )}
+          {nextEvent?.kind === 'note' && nextPos && (
+            <span
+              className="badge badge-next-note"
+              title="Próxima nota a ser tocada no braço"
+            >
+              Próx. nota → {nextEvent.pitch ? `${nextEvent.pitch} ` : ''}@{nextPos.string}
+              {nextPos.fret}
+              {nextEvent.degree ? ` (${nextEvent.degree})` : ''}
+              {nextEvent.finger !== undefined ? ` · dedo ${nextEvent.finger}` : ''}
+              {isSameNextPos ? ' · repetir' : ''}
+            </span>
+          )}
         </div>
 
         <div className="panel-controls">
-          <label
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 6,
-              fontSize: 11,
-              color: theme.ui.textSecondary,
-            }}
-          >
+          <label className="inline-control-label">
+            Notas:
+            <select
+              className="compact-select"
+              value={layerFilter}
+              onChange={(e) => setLayerFilter(e.target.value as TargetLayerFilter)}
+              aria-label="Filtrar notas-alvo no braço"
+            >
+              <option value="all">Escala completa</option>
+              <option value="tetrad">Tétrade (R-3-5-7)</option>
+              <option value="triad">Tríade (R-3-5)</option>
+              <option value="guide_tones">Notas-Guia (3ª e 7ª)</option>
+              <option value="roots_only">Só Tônicas (R)</option>
+            </select>
+          </label>
+
+          <label className="inline-control-label">
             Região:
             <select
               className="compact-select"
@@ -190,28 +264,53 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
             </select>
           </label>
 
-          <label
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 6,
-              fontSize: 11,
-              color: theme.ui.textSecondary,
-            }}
-          >
+          <label className="inline-control-label">
             Rótulo:
             <select
               className="compact-select"
               value={labelMode}
               onChange={(e) => setLabelMode(e.target.value as LabelMode)}
             >
-              <option value="auto">Auto ({effectiveLabelMode === 'degree' ? 'Graus' : 'Notas'})</option>
+              <option value="auto">
+                Auto ({effectiveLabelMode === 'degree' ? 'Graus' : 'Notas'})
+              </option>
               <option value="degree">Graus (R, 3, 5, 7)</option>
               <option value="note">Notas (C, E, G, B)</option>
             </select>
           </label>
         </div>
       </div>
+
+      {/* Harmonic Function Legend Banner for the Current Chord */}
+      {scaffolding.showHarmonicFunction && activeChord && funcInfo && funcColor && (
+        <div
+          className="harmonic-function-banner"
+          style={{ borderLeftColor: funcColor }}
+        >
+          <div className="harmonic-function-main">
+            <span
+              className="harmonic-roman-pill"
+              style={{
+                background: funcColor,
+                color:
+                  theme.mode === 'dark'
+                    ? theme.intervals.noteTextDark
+                    : theme.intervals.noteTextLight,
+              }}
+            >
+              {funcInfo.roman}
+            </span>
+            <span className="harmonic-chord-name">{activeChord.symbol}</span>
+            <span className="harmonic-role-tag" style={{ color: funcColor, borderColor: funcColor }}>
+              {funcInfo.label}
+            </span>
+            {documentKey && (
+              <span className="harmonic-key-pill">Tom: {documentKey}</span>
+            )}
+          </div>
+          <span className="harmonic-function-desc">{funcInfo.description}</span>
+        </div>
+      )}
 
       <div className="fretboard-body">
         <div className="fretboard-svg-wrap">
@@ -234,6 +333,17 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
                   <feMergeNode in="SourceGraphic" />
                 </feMerge>
               </filter>
+              <marker
+                id="epart-next-note-arrow"
+                viewBox="0 0 10 10"
+                refX="7"
+                refY="5"
+                markerWidth="6"
+                markerHeight="6"
+                orient="auto-start-reverse"
+              >
+                <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill={theme.ui.warning} />
+              </marker>
             </defs>
 
             {/* Open string / headstock zone */}
@@ -260,7 +370,7 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
               strokeWidth={1.2}
             />
 
-            {/* Position inlays (3, 5, 7, 9, 12 double, 15, 17, 19) */}
+            {/* Position inlays */}
             {Array.from({ length: MAX_DISPLAY_FRET }, (_, idx) => {
               const fret = idx + 1;
               const cx = getFretCenterX(fret);
@@ -269,8 +379,18 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
               if (fret === 12) {
                 return (
                   <g key={`inlay-${fret}`}>
-                    <circle cx={cx} cy={midY - neckHeight * 0.23} r={5.5} fill={theme.fretboard.inlay} />
-                    <circle cx={cx} cy={midY + neckHeight * 0.23} r={5.5} fill={theme.fretboard.inlay} />
+                    <circle
+                      cx={cx}
+                      cy={midY - neckHeight * 0.23}
+                      r={5.5}
+                      fill={theme.fretboard.inlay}
+                    />
+                    <circle
+                      cx={cx}
+                      cy={midY + neckHeight * 0.23}
+                      r={5.5}
+                      fill={theme.fretboard.inlay}
+                    />
                   </g>
                 );
               }
@@ -339,7 +459,7 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
               />
             ))}
 
-            {/* Fret numbers along the bottom */}
+            {/* Fret numbers */}
             <text
               x={getFretCenterX(0)}
               y={neckBottom + 19}
@@ -370,7 +490,7 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
               );
             })}
 
-            {/* Strings (G top -> B/E bottom with graduated bass gauge thickness) */}
+            {/* Strings */}
             {stringsTopDown.map((str, idx) => {
               const y = neckTop + 17 + idx * stringSpacing;
               const thickness = 1.4 + idx * 0.72;
@@ -381,7 +501,9 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
                     x={26}
                     y={y + 4.5}
                     textAnchor="middle"
-                    fill={isStrActive ? theme.fretboard.stringActive : theme.fretboard.stringLabel}
+                    fill={
+                      isStrActive ? theme.fretboard.stringActive : theme.fretboard.stringLabel
+                    }
                     fontFamily="JetBrains Mono, monospace"
                     fontSize="13"
                     fontWeight="700"
@@ -393,7 +515,9 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
                     y1={y}
                     x2={neckRight}
                     y2={y}
-                    stroke={isStrActive ? theme.fretboard.stringActive : theme.fretboard.stringColor}
+                    stroke={
+                      isStrActive ? theme.fretboard.stringActive : theme.fretboard.stringColor
+                    }
                     strokeWidth={isStrActive ? thickness + 0.8 : thickness}
                     opacity={isStrActive ? 1 : 0.85}
                   />
@@ -401,13 +525,49 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
               );
             })}
 
+            {/* LAYER 0.5: Upcoming Chord Ghost Roots (dashed anticipation rings) */}
+            {ghostNextRoots.map((item) => {
+              const cx = getFretCenterX(item.fret);
+              const cy = getStringY(item.string);
+              const inWindow = isInRegion(item.fret);
+              const ghostOpacity = isApproachingNextChord
+                ? inWindow
+                  ? 0.92
+                  : 0.35
+                : inWindow
+                  ? 0.32
+                  : 0.1;
+
+              return (
+                <g key={`ghost-${item.string}-${item.fret}`} opacity={ghostOpacity}>
+                  <title>{`Próxima Tônica: ${nextChord?.symbol} — ${item.pitch} @${item.string}${item.fret}`}</title>
+                  <circle
+                    cx={cx}
+                    cy={cy}
+                    r={isApproachingNextChord ? 15 : 13.5}
+                    fill="none"
+                    stroke={theme.intervals.root}
+                    strokeWidth={isApproachingNextChord ? 2.2 : 1.4}
+                    strokeDasharray="3.5 2.5"
+                  />
+                </g>
+              );
+            })}
+
             {/* LAYER 1 (Background): Chord & Scale Shape Map */}
             {backgroundHighlights.map((item) => {
-              // Skip drawing background dot directly underneath the currently active note
               if (
                 activePos &&
                 activePos.string === item.string &&
                 activePos.fret === item.fret
+              ) {
+                return null;
+              }
+              if (
+                nextPos &&
+                !isSameNextPos &&
+                nextPos.string === item.string &&
+                nextPos.fret === item.fret
               ) {
                 return null;
               }
@@ -428,10 +588,7 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
                     : theme.intervals.noteTextLight;
 
               return (
-                <g
-                  key={`bg-${item.string}-${item.fret}`}
-                  opacity={opacity}
-                >
+                <g key={`bg-${item.string}-${item.fret}`} opacity={opacity}>
                   <title>{`${item.pitch} @${item.string}${item.fret} (${item.degree})`}</title>
                   <circle
                     cx={cx}
@@ -458,7 +615,116 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
               );
             })}
 
-            {/* LAYER 2 (Foreground): Exact Currently Played Note + Left-Hand Finger */}
+            {/* LAYER 1.8: Next Note Trajectory & Target Indicator (Upcoming Note Anticipation) */}
+            {nextPos && !isSameNextPos && (
+              <g pointerEvents="none">
+                {(() => {
+                  const nx = getFretCenterX(nextPos.fret);
+                  const ny = getStringY(nextPos.string);
+                  const nextLabel =
+                    effectiveLabelMode === 'degree' && nextEvent?.degree
+                      ? nextEvent.degree
+                      : noteClassOnly(nextEvent?.pitch) || `${nextPos.string}${nextPos.fret}`;
+
+                  let guideLine: React.ReactNode = null;
+                  if (activePos && activePos.fret <= MAX_DISPLAY_FRET) {
+                    const ax = getFretCenterX(activePos.fret);
+                    const ay = getStringY(activePos.string);
+                    const dx = nx - ax;
+                    const dy = ny - ay;
+                    const dist = Math.hypot(dx, dy);
+                    if (dist > 38) {
+                      const ux = dx / dist;
+                      const uy = dy / dist;
+                      guideLine = (
+                        <line
+                          x1={ax + ux * 19}
+                          y1={ay + uy * 19}
+                          x2={nx - ux * 19}
+                          y2={ny - uy * 19}
+                          stroke={theme.ui.warning}
+                          strokeWidth={1.8}
+                          strokeDasharray="4 3"
+                          opacity={0.72}
+                          markerEnd="url(#epart-next-note-arrow)"
+                        />
+                      );
+                    }
+                  }
+
+                  return (
+                    <>
+                      {guideLine}
+                      <g>
+                        <title>
+                          {`Próxima nota: ${nextEvent?.pitch ?? ''} @${nextPos.string}${nextPos.fret}${
+                            nextEvent?.finger !== undefined ? ` (dedo ${nextEvent.finger})` : ''
+                          }`}
+                        </title>
+                        <circle
+                          cx={nx}
+                          cy={ny}
+                          r={16}
+                          fill="none"
+                          stroke={theme.ui.warning}
+                          strokeWidth={2}
+                          strokeDasharray="4 3"
+                          opacity={0.92}
+                        />
+                        <circle
+                          cx={nx}
+                          cy={ny}
+                          r={12}
+                          fill={theme.fretboard.woodBg}
+                          fillOpacity={0.92}
+                          stroke={theme.ui.warning}
+                          strokeWidth={2.2}
+                        />
+                        <text
+                          x={nx}
+                          y={ny + 3.8}
+                          textAnchor="middle"
+                          fill={theme.ui.warning}
+                          fontFamily="JetBrains Mono, monospace"
+                          fontSize="9.8"
+                          fontWeight="800"
+                        >
+                          {nextLabel}
+                        </text>
+
+                        {scaffolding.showFingering && nextEvent?.finger !== undefined && (
+                          <g transform={`translate(${nx + 11}, ${ny - 11})`}>
+                            <circle
+                              r={7.5}
+                              fill={theme.ui.warning}
+                              stroke={theme.fretboard.woodBg}
+                              strokeWidth={1.4}
+                            />
+                            <text
+                              x={0}
+                              y={3}
+                              textAnchor="middle"
+                              fill={
+                                theme.mode === 'dark'
+                                  ? theme.intervals.noteTextDark
+                                  : theme.intervals.noteTextLight
+                              }
+                              fontFamily="JetBrains Mono, monospace"
+                              fontSize="8.5"
+                              fontWeight="800"
+                            >
+                              {nextEvent.finger}
+                            </text>
+                          </g>
+                        )}
+                      </g>
+                    </>
+                  );
+                })()}
+              </g>
+            )}
+
+            {/* LAYER 2 (Foreground): Exact Currently Played Note (or Guide Bass note) + Finger */}
             {activePos && activePos.fret <= MAX_DISPLAY_FRET && (
               <g filter="url(#epart-active-glow)">
                 {(() => {
@@ -467,11 +733,23 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
                   const mainLabel =
                     effectiveLabelMode === 'degree' && activeEvent?.degree
                       ? activeEvent.degree
-                      : noteClassOnly(activeEvent?.pitch) || `${activePos.string}${activePos.fret}`;
+                      : noteClassOnly(activeEvent?.pitch) ||
+                        `${activePos.string}${activePos.fret}`;
 
                   return (
                     <>
-                      {/* Outer pulse ring */}
+                      {isSameNextPos && (
+                        <circle
+                          cx={cx}
+                          cy={cy}
+                          r={20.5}
+                          fill="none"
+                          stroke={theme.ui.warning}
+                          strokeWidth={2}
+                          strokeDasharray="4 3"
+                          opacity={0.95}
+                        />
+                      )}
                       <circle
                         cx={cx}
                         cy={cy}
@@ -481,7 +759,6 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
                         strokeWidth={2}
                         opacity={0.75}
                       />
-                      {/* Active dot */}
                       <circle
                         cx={cx}
                         cy={cy}
@@ -502,7 +779,6 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
                         {mainLabel}
                       </text>
 
-                      {/* Finger badge (1-4 or 0) */}
                       {scaffolding.showFingering && activeEvent?.finger !== undefined && (
                         <g transform={`translate(${cx + 12}, ${cy - 12})`}>
                           <circle
@@ -532,7 +808,7 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
           </svg>
         </div>
 
-        {/* Interval color legend */}
+        {/* Interval & Ghost Root Legend */}
         <div className="fretboard-legend">
           <div className="legend-items">
             <span className="legend-item">
@@ -565,6 +841,33 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
               />
               Nota Ativa
             </span>
+            {nextPos && (
+              <span
+                className="legend-item"
+                title="Alvo pontilhado em âmbar indica a próxima nota e dedo a tocar"
+              >
+                <span
+                  className="legend-swatch"
+                  style={{
+                    background: 'transparent',
+                    border: `2px dashed ${theme.ui.warning}`,
+                  }}
+                />
+                Próx. Nota
+              </span>
+            )}
+            {showNextPreview && (
+              <span className="legend-item" title="Anel pontilhado mostra a tônica do próximo acorde">
+                <span
+                  className="legend-swatch"
+                  style={{
+                    background: 'transparent',
+                    border: `2px dashed ${theme.intervals.root}`,
+                  }}
+                />
+                Próx. Tônica
+              </span>
+            )}
           </div>
 
           {activeChord && (

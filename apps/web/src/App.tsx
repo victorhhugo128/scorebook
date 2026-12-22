@@ -371,7 +371,11 @@ export function App() {
                     <FretboardView
                       instrument={activeDocument.instrumentProfile}
                       activeChord={activeChord}
+                      nextChord={playback.snapshot.nextChord}
+                      isApproachingNextChord={playback.snapshot.isApproachingNextChord}
+                      documentKey={activeDocument.key}
                       activeEvent={playback.snapshot.activeEvent}
+                      nextEvent={playback.snapshot.nextEvent}
                       activeMeasure={activeMeasure}
                       scaffolding={scaffolding}
                     />

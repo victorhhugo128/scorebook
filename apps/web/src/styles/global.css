@@ -360,6 +360,12 @@ select {
   color: var(--epart-ui-warning);
 }
 
+.badge-next-note {
+  background: var(--epart-ui-warning-bg);
+  border-color: var(--epart-ui-warning);
+  color: var(--epart-ui-warning);
+}
+
 /* Main Workspace Area */
 .workspace-main {
   display: flex;
@@ -1189,6 +1195,85 @@ select {
 .sidebar-builder-btn {
   width: 100%;
   justify-content: center;
+}
+
+/* Harmonic Function Banner */
+.inline-control-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--epart-ui-text-secondary);
+}
+
+.harmonic-function-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 9px 16px;
+  background: var(--epart-ui-bg-elevated);
+  border-bottom: 1px solid var(--epart-ui-border);
+  border-left: 4px solid var(--epart-ui-accent);
+}
+
+.harmonic-function-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.harmonic-roman-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 6px;
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.harmonic-chord-name {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--epart-ui-text-primary);
+}
+
+.harmonic-role-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.harmonic-key-pill {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  color: var(--epart-ui-text-muted);
+}
+
+.harmonic-function-desc {
+  font-size: 12px;
+  color: var(--epart-ui-text-secondary);
+  line-height: 1.4;
+}
+
+.next-chord-badge {
+  border-color: var(--epart-ui-border-strong);
+  color: var(--epart-ui-text-secondary);
+  transition: border-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.next-chord-badge.is-approaching {
+  border-color: var(--epart-ui-accent-secondary);
+  color: var(--epart-ui-accent-secondary);
+  box-shadow: var(--epart-ui-glow);
 }
 
 /* Real Book 4-bars-per-row backing grid & section headers */
