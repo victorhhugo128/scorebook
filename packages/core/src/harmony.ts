@@ -155,27 +155,58 @@ export function resolveScale(scaleName: string): ScaleResolution {
 }
 
 /**
- * Infers a default scale for a chord symbol when the user/AI does not specify one explicitly.
+ * Tells whether a minor-key progression is dorian (e.g. "Am7 D7"): it uses the major 6th of
+ * the key and never the minor one.
  */
-export function inferScaleForChord(symbol: string, key?: string): string | undefined {
+export function isDorianProgression(symbols: readonly string[], key?: string): boolean {
+  const center = parseKeyCenter(key);
+  if (!center?.isMinor) return false;
+  const used = new Set(
+    symbols.flatMap((symbol) =>
+      resolveChord(symbol).notes.map((note) => ((Note.chroma(note) ?? 0) - center.chroma + 12) % 12),
+    ),
+  );
+  return used.has(9) && !used.has(8);
+}
+
+const MAJOR_MODES = ['ionian', 'dorian', 'phrygian', 'lydian', 'mixolydian', 'aeolian', 'locrian'];
+
+/**
+ * Infers a default scale for a chord symbol when the user/AI does not specify one explicitly.
+ * `dorian` says the minor key is being used as a dorian mode (see `isDorianProgression`).
+ */
+export function inferScaleForChord(
+  symbol: string,
+  key?: string,
+  dorian = false,
+): string | undefined {
   const resolved = resolveChord(symbol);
   if (!resolved.valid) return undefined;
 
   const normalized = normalizeChordSymbol(symbol);
   const suffix = normalized.slice(resolved.root.length);
 
-  // If key is given and chord fits cleanly into the major scale of key, prefer diatonic mode
-  if (key) {
-    const majorKey = Scale.get(`${key.replace(/m$/, '')} major`);
-    if (!majorKey.empty) {
-      const rootChroma = Note.chroma(resolved.root);
-      const scaleChromas = majorKey.notes.map((n) => Note.chroma(n));
-      const modeIndex = scaleChromas.indexOf(rootChroma);
-      const chordFitsKey = resolved.notes.every((n) => scaleChromas.includes(Note.chroma(n)));
-      if (modeIndex >= 0 && chordFitsKey) {
-        const modes = ['ionian', 'dorian', 'phrygian', 'lydian', 'mixolydian', 'aeolian', 'locrian'];
-        return `${resolved.root} ${modes[modeIndex]}`;
-      }
+  // A chord that fits cleanly into the key takes the matching mode of the key's scale
+  const center = parseKeyCenter(key);
+  if (center) {
+    const fits = (scale: string) => {
+      const chromas = Scale.get(`${center.tonic} ${scale}`).notes.map((n) => Note.chroma(n));
+      return resolved.notes.every((n) => chromas.includes(Note.chroma(n)));
+    };
+    const keyMode = !center.isMinor ? 'ionian' : dorian ? 'dorian' : 'aeolian';
+    if (fits(keyMode)) {
+      const degree = Scale.get(`${center.tonic} ${keyMode}`)
+        .notes.map((n) => Note.chroma(n))
+        .indexOf(Note.chroma(resolved.root));
+      const mode = MAJOR_MODES[(MAJOR_MODES.indexOf(keyMode) + degree) % 7];
+      return `${resolved.root} ${mode}`;
+    }
+
+    // Minor keys borrow the leading tone for the dominant, and the major 6th or 7th on the tonic
+    if (center.isMinor) {
+      const semitones = ((Note.chroma(resolved.root) ?? 0) - center.chroma + 12) % 12;
+      if (semitones === 7 && fits('harmonic minor')) return `${resolved.root} phrygian dominant`;
+      if (semitones === 0 && fits('melodic minor')) return `${resolved.root} melodic minor`;
     }
   }
 

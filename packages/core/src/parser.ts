@@ -6,6 +6,7 @@ import {
   classifyNoteRole,
   generateCompVoicing,
   inferScaleForChord,
+  isDorianProgression,
   parseChordSpecs,
   resolveChord,
   resolveScale,
@@ -474,6 +475,11 @@ export function parseEpartYaml(yamlText: string): InternalParseOutcome {
     return { events, beats };
   };
 
+  const dorian = isDorianProgression(
+    raw.measures.flatMap((m) => parseChordSpecs(m.chord ?? '').map((spec) => spec.symbol)),
+    raw.key,
+  );
+
   for (let mIdx = 0; mIdx < raw.measures.length; mIdx++) {
     const mRaw = raw.measures[mIdx];
     const measureNumber = mIdx + 1;
@@ -525,7 +531,7 @@ export function parseEpartYaml(yamlText: string): InternalParseOutcome {
           }
 
           const explicitScaleName = explicitScales[cIdx] ?? (specs.length === 1 ? explicitScales[0] : undefined);
-          const scaleName = explicitScaleName ?? inferScaleForChord(spec.symbol, raw.key);
+          const scaleName = explicitScaleName ?? inferScaleForChord(spec.symbol, raw.key, dorian);
           const scaleRes = scaleName ? resolveScale(scaleName) : undefined;
           if (explicitScaleName && scaleRes && !scaleRes.valid) {
             errors.push({
@@ -579,7 +585,7 @@ export function parseEpartYaml(yamlText: string): InternalParseOutcome {
           }
 
           const explicitScaleName = explicitScales[cIdx] ?? (specs.length === 1 ? explicitScales[0] : undefined);
-          const scaleName = explicitScaleName ?? inferScaleForChord(spec.symbol, raw.key);
+          const scaleName = explicitScaleName ?? inferScaleForChord(spec.symbol, raw.key, dorian);
           const scaleRes = scaleName ? resolveScale(scaleName) : undefined;
           if (explicitScaleName && scaleRes && !scaleRes.valid) {
             errors.push({

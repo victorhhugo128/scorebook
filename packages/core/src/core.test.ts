@@ -15,6 +15,7 @@ import {
   generateCompVoicing,
   generateGuideBassEvents,
   getInstrument,
+  inferScaleForChord,
   inspectMidiBuffer,
   midiToPitch,
   MUSICAL_KEYS,
@@ -229,6 +230,53 @@ describe('chord notation used in Brazil', () => {
       ['C7M/E'],
       ['C7/9/13'],
     ]);
+  });
+});
+
+
+describe('scales inferred in minor keys', () => {
+  it('follows the natural minor, with the harmonic minor on the dominant', () => {
+    const scales = Object.fromEntries(
+      ['Am7', 'Bm7b5', 'Cmaj7', 'Dm7', 'Em7', 'E7', 'E7(b9)', 'Fmaj7', 'G7', 'Am(maj7)', 'Am6'].map(
+        (symbol) => [symbol, inferScaleForChord(symbol, 'Am')],
+      ),
+    );
+    expect(scales).toEqual({
+      Am7: 'A aeolian',
+      Bm7b5: 'B locrian',
+      Cmaj7: 'C ionian',
+      Dm7: 'D dorian',
+      Em7: 'E phrygian',
+      E7: 'E phrygian dominant',
+      'E7(b9)': 'E phrygian dominant',
+      Fmaj7: 'F lydian',
+      G7: 'G mixolydian',
+      'Am(maj7)': 'A melodic minor',
+      Am6: 'A melodic minor',
+    });
+    expect(inferScaleForChord('E7(13)', 'Am')).toBe('E mixolydian');
+  });
+
+  it('keeps major keys as they were', () => {
+    expect(['Cmaj7', 'Em7', 'Fmaj7', 'G7', 'Bm7b5'].map((s) => inferScaleForChord(s, 'C'))).toEqual([
+      'C ionian',
+      'E phrygian',
+      'F lydian',
+      'G mixolydian',
+      'B locrian',
+    ]);
+  });
+
+  it('stays dorian in a dorian vamp, but not when the IV7 is a passing dominant', () => {
+    const scales = (chart: string) =>
+      parseChordProgression(chart, 'Am').measures.map((m) => m.scale);
+    expect(scales('| Am7 | D7 | % |')).toEqual(['A dorian', 'D mixolydian', 'D mixolydian']);
+    expect(scales('| Am7 | D7 | G7 | Cmaj7 |')[0]).toBe('A aeolian');
+
+    const { document } = validateEpartYaml(
+      'title: T\nmode: backing\ninstrument: bass_5_beadg\nkey: Am\nmeasures:\n  - chord: Am7\n  - chord: D7\n',
+    );
+    expect(document!.measures[0].chords[0].scale).toBe('A dorian');
   });
 });
 

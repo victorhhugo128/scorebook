@@ -1,5 +1,10 @@
 import { getBackingStyleInfo } from '../backing-styles.js';
-import { inferScaleForChord, parseChordSpecs, resolveChord } from '../harmony.js';
+import {
+  inferScaleForChord,
+  isDorianProgression,
+  parseChordSpecs,
+  resolveChord,
+} from '../harmony.js';
 import type { BackingStyle, CompInstrument, InstrumentId } from '../types.js';
 
 export interface ParsedProgressionMeasure {
@@ -58,6 +63,12 @@ export function parseChordProgression(
     .map((s) => s.trim())
     .filter(Boolean);
 
+  const symbols = segments
+    .filter((segment) => !segment.startsWith('['))
+    .flatMap((segment) => parseChordSpecs(segment.replace(/\|/g, ' ')))
+    .map((spec) => spec.symbol);
+  const dorian = isDorianProgression(symbols, key);
+
   let pendingSection: string | undefined;
   let previousChord = '';
 
@@ -92,7 +103,7 @@ export function parseChordProgression(
         if (previousChord) {
           const specs = parseChordSpecs(previousChord);
           const scales = specs
-            .map((s) => inferScaleForChord(s.symbol, key))
+            .map((s) => inferScaleForChord(s.symbol, key, dorian))
             .filter((s): s is string => Boolean(s));
           pushMeasure(previousChord, scales.length > 0 ? scales.join(' | ') : undefined);
         }
@@ -121,7 +132,7 @@ export function parseChordProgression(
           spec.explicitBeats !== null ? `${spec.symbol}(${spec.explicitBeats})` : spec.symbol;
         barChords.push(formatted);
 
-        const inferred = inferScaleForChord(spec.symbol, key);
+        const inferred = inferScaleForChord(spec.symbol, key, dorian);
         if (inferred) {
           barScales.push(inferred);
         }
