@@ -3,6 +3,7 @@ import type { Midi as MidiType } from '@tonejs/midi';
 import { describe, expect, it } from 'vitest';
 import {
   analyzeChordFunction,
+  analyzeProgression,
   BACKING_STYLE_LIST,
   buildBackingYamlFromChords,
   buildFretboardMap,
@@ -493,6 +494,96 @@ describe('harmonic function analysis', () => {
       roman: 'V7',
       category: 'dominant',
     });
+  });
+
+  /** Reads "Roman: label" for each chord of a chart written with spaces. */
+  const read = (key: string, chart: string) =>
+    analyzeProgression(chart.split(' '), key).map((fn) => `${fn?.roman}: ${fn?.label}`);
+
+  it('tells rising, falling, auxiliary and passing diminished chords apart', () => {
+    expect(read('C', 'C7M C#° Dm7 G7')[1]).toBe('#I°: Diminuto Ascendente');
+    expect(read('C', 'F7M F#° G7 C7M')[1]).toBe('#IV°: Diminuto Ascendente');
+    expect(read('C', 'Am7 Ab° G7 C7M')[1]).toBe('bVI°: Diminuto Descendente');
+    expect(read('C', 'C7M/E Eb° Dm7 G7')[1]).toBe('bIII°: Diminuto Descendente');
+    expect(read('C', 'C7M C° C7M G7')[1]).toBe('I°: Diminuto Auxiliar');
+    // The bass of an inversion is reached by semitone, but its root is not
+    expect(read('C', 'F7M F#° C/G G7')[1]).toBe('#IV°: Diminuto de Passagem');
+    expect(read('C', 'Dm7 D#° C/E F7M')[1]).toBe('#II°: Diminuto de Passagem');
+    expect(read('Am', 'Dm7 G#° Am7 E7')[1]).toBe('VII°: Dominante (Diminuto)');
+
+    // The spelling does not matter, and the dominant it stands for is named
+    expect(analyzeChordFunction('Dbdim7', 'C', 'Dm7')).toMatchObject({
+      roman: '#I°',
+      category: 'secondary_dominant',
+      resolvesTo: 'Dm7',
+      description: expect.stringContaining('A7(b9)'),
+    });
+  });
+
+  it('finds the II–V of every degree', () => {
+    const second = 'II Cadencial Secundário';
+    expect(read('C', 'C7M Bm7b5 E7 Am7')[1]).toBe(`IIm7b5/vi: ${second}`);
+    expect(read('C', 'C7M F#m7(b5) B7 Em7')[1]).toBe(`IIm7b5/iii: ${second}`);
+    expect(read('C', 'C7M Em7b5 A7 Dm7')[1]).toBe(`IIm7b5/ii: ${second}`);
+    expect(read('C', 'C7M Gm7 C7 F7M')[1]).toBe(`IIm7/IV: ${second}`);
+    expect(read('G', 'G7M F#m7b5 B7 Em7')[1]).toBe(`IIm7b5/vi: ${second}`);
+
+    // The same Fm7 Bb7 is borrowed color when it goes home and a II–V when it goes to Eb
+    expect(read('C', 'C7M Fm7 Bb7 C7M').slice(1, 3)).toEqual([
+      'IVm7: Subdominante Menor',
+      'bVII7: Empréstimo Modal (Backdoor)',
+    ]);
+    expect(read('C', 'C7M Fm7 Bb7 Eb7M').slice(1, 3)).toEqual([
+      'IIm7/bIII: II Cadencial Auxiliar',
+      'V7/bIII: Dominante Auxiliar',
+    ]);
+
+    // Chords of the key keep their degree and mention the second role
+    const [, em7, , dm7] = analyzeProgression('C7M Em7 A7 Dm7 G7'.split(' '), 'C');
+    expect(em7).toMatchObject({ roman: 'IIIm7', category: 'tonic' });
+    expect(em7!.description).toContain('II cadencial de Dm7');
+    expect(dm7).toMatchObject({ roman: 'IIm7', category: 'subdominant', resolvesTo: 'G7' });
+    expect(analyzeProgression(['Am7', 'D7'], 'Am')[0]!.description).not.toContain('cadencial');
+  });
+
+  it('recognizes deceptive, delayed and chained dominants', () => {
+    expect(read('C', 'Dm7 G7 Am7 F7M')[1]).toBe('V7: Dominante (Deceptiva)');
+    expect(read('C', 'C7M E7 F7M G7')[1]).toBe('V7/vi: Dominante Secundária (Deceptiva)');
+    expect(read('C', 'C7M Db7 Em7 A7')[1]).toBe('subV7: Substituto Tritonal (Deceptivo)');
+    expect(analyzeChordFunction('G7', 'C', 'Am7')!.resolvesTo).toBeUndefined();
+
+    // None of these is a surprise
+    expect(read('C', 'Dm7 G7 Db7 C7M')[1]).toBe('V7: Dominante');
+    expect(read('C', 'Dm7 G7/4 G7 C7M').slice(1, 3)).toEqual(['V7sus: Dominante', 'V7: Dominante']);
+    expect(read('C', 'C7 G7 F7 C7')[1]).toBe('V7: Dominante');
+    expect(read('C', 'Dm7 G7')[1]).toBe('V7: Dominante');
+    expect(analyzeProgression('C7M D7 Dm7 G7'.split(' '), 'C')[1]).toMatchObject({
+      label: 'Dominante Secundária',
+      resolvesTo: 'G7',
+    });
+
+    expect(read('C', 'C7M E7 A7 D7 G7').slice(1)).toEqual([
+      'V7/vi: Dominante Estendida',
+      'V7/ii: Dominante Estendida',
+      'V7/V: Dominante Secundária',
+      'V7: Dominante',
+    ]);
+  });
+
+  it('reads dominants by where they go, not only by their shape', () => {
+    expect(read('C', 'C7M Eb7 Ab7M G7')[1]).toBe('V7/bVI: Dominante Auxiliar');
+    expect(read('C', 'C7M F7 Bb7M G7')[1]).toBe('V7/bVII: Dominante Auxiliar');
+    expect(read('C', 'C7M D7 C7M G7')[1]).toBe('II7: Subdominante Alterada');
+    expect(read('C', 'C7M B7 C7M G7')[1]).toBe('VII7: Dominante Especial (VII7)');
+    expect(read('C', 'C7M Ab7 C7M G7')[1]).toBe('bVI7: Subdominante Menor Alterada');
+    expect(read('C', 'C E Am G')[1]).toBe('V/vi: Dominante Secundária');
+    expect(read('C', 'C7 F7 C7 G7').slice(0, 2)).toEqual([
+      'I7: Tônica Blues',
+      'IV7: Subdominante Blues',
+    ]);
+    expect(read('Am', 'Am7 Bb7M E7')[1]).toBe('bIImaj7: Subdominante Menor (Napolitano)');
+    expect(read('C', 'F7M F#m7b5 Fm6 C7M')[1]).toBe('#IVm7b5: Subdominante Alterada');
+    expect(read('Am', 'Am(maj7) Dm7')[0]).toBe('Im(maj7): Tônica Menor');
   });
 
   it('transposes progression text while preserving section headers and barlines', () => {

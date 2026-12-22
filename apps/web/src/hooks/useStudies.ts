@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { analyzeChordFunction } from '@epart/core';
+import { analyzeProgression } from '@epart/core';
 import { initialStudiesPayload } from 'virtual:epart-studies';
 import type { StudiesPayload, StudyEntry } from '../types/studies';
 
@@ -10,14 +10,13 @@ function hydrateStudyHarmonicFunctions(studies: StudyEntry[]): StudyEntry[] {
     const allSegments = doc.measures.flatMap((m) => m.chords);
     if (!allSegments.some((seg) => !seg.harmonicFunction)) return entry;
 
-    for (let i = 0; i < allSegments.length; i++) {
-      const curr = allSegments[i];
-      if (!curr.harmonicFunction) {
-        const next =
-          allSegments.length > 1 ? allSegments[(i + 1) % allSegments.length] : undefined;
-        curr.harmonicFunction = analyzeChordFunction(curr.symbol, doc.key, next?.symbol);
-      }
-    }
+    const functions = analyzeProgression(
+      allSegments.map((seg) => seg.symbol),
+      doc.key,
+    );
+    allSegments.forEach((seg, idx) => {
+      seg.harmonicFunction ??= functions[idx];
+    });
     return entry;
   });
 }

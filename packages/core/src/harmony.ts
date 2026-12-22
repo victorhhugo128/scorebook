@@ -483,13 +483,13 @@ export function generateCompVoicing(
   }));
 }
 
-interface ParsedKeyCenter {
+export interface ParsedKeyCenter {
   tonic: string;
   chroma: number;
   isMinor: boolean;
 }
 
-function parseKeyCenter(key?: string): ParsedKeyCenter | null {
+export function parseKeyCenter(key?: string): ParsedKeyCenter | null {
   if (!key || !key.trim()) return null;
   const match = /^([A-Ga-g][#b]?)\s*(m|min|minor|maj|major)?$/i.exec(key.trim());
   if (!match) return null;
@@ -501,7 +501,7 @@ function parseKeyCenter(key?: string): ParsedKeyCenter | null {
   return { tonic, chroma, isMinor };
 }
 
-type ChordQualityKind =
+export type ChordQualityKind =
   | 'maj7'
   | 'maj'
   | 'dom7'
@@ -512,7 +512,10 @@ type ChordQualityKind =
   | 'aug'
   | 'sus';
 
-function classifyChordQuality(symbol: string, root: string): { kind: ChordQualityKind; suffix: string } {
+export function classifyChordQuality(
+  symbol: string,
+  root: string,
+): { kind: ChordQualityKind; suffix: string } {
   const normalized = normalizeChordSymbol(symbol);
   const suffix = normalized.slice(root.length);
 
@@ -548,82 +551,391 @@ const MINOR_DIATONIC_TARGETS: Record<number, string> = {
   10: 'bVII',
 };
 
+/** Borrowed or neighboring degrees that can receive their own dominant ("auxiliary dominant"). */
+const MAJOR_BORROWED_TARGETS: Record<number, string> = { 1: 'bII', 3: 'bIII', 8: 'bVI', 10: 'bVII' };
+const MINOR_BORROWED_TARGETS: Record<number, string> = { 1: 'bII' };
+
+/** Diminished chords are named after where they go: "#I°" rises to II, "bIII°" falls to II. */
+const RISING_ROMAN = ['I', '#I', 'II', '#II', 'III', 'IV', '#IV', 'V', '#V', 'VI', '#VI', 'VII'];
+const FALLING_ROMAN = ['I', 'bII', 'II', 'bIII', 'III', 'IV', 'bV', 'V', 'bVI', 'VI', 'bVII', 'VII'];
+
+/** A chord seen from the key center. */
+interface KeyChord {
+  symbol: string;
+  /** Semitones from the tonic to the root and to the bass. */
+  semitones: number;
+  bass: number;
+  kind: ChordQualityKind;
+}
+
+function placeInKey(symbol: string | undefined, center: ParsedKeyCenter): KeyChord | undefined {
+  const chord = symbol ? resolveChord(symbol) : undefined;
+  if (!symbol || !chord?.valid) return undefined;
+  const fromTonic = (note: string) => ((Note.chroma(note) ?? 0) - center.chroma + 12) % 12;
+  const semitones = fromTonic(chord.root);
+  const slash = /\/([A-G][#b]?)$/.exec(symbol.trim());
+  return {
+    symbol,
+    semitones,
+    bass: slash ? fromTonic(slash[1]) : semitones,
+    kind: classifyChordQuality(symbol, chord.root).kind,
+  };
+}
+
+const isDominantKind = (kind: ChordQualityKind) => kind === 'dom7' || kind === 'sus';
+const isMinorKind = (kind: ChordQualityKind) =>
+  kind === 'min' || kind === 'min7' || kind === 'm7b5';
+
+function noteInKey(semitones: number, center: ParsedKeyCenter): string {
+  const chroma = (center.chroma + semitones) % 12;
+  const scale = Scale.get(`${center.tonic} ${center.isMinor ? 'minor' : 'major'}`).notes;
+  return scale.find((note) => Note.chroma(note) === chroma) ?? FLAT_PITCH_CLASSES[chroma];
+}
+
+/** Name of the chord expected on a degree when the progression does not play it. */
+function expectedChord(semitones: number, center: ParsedKeyCenter): string {
+  const isMinor = (center.isMinor ? [0, 5] : [2, 4, 9]).includes(semitones);
+  return `${noteInKey(semitones, center)}${isMinor ? 'm' : ''}`;
+}
+
+/** Diminished chords: dominant when they rise to a root, passing or auxiliary otherwise. */
+function analyzeDiminished(
+  chord: KeyChord,
+  next: KeyChord | undefined,
+  center: ParsedKeyCenter,
+): HarmonicFunctionInfo | undefined {
+  const { semitones } = chord;
+  const isLeadingTone = semitones === 11;
+  const step = next && (next.semitones - semitones + 12) % 12;
+  const bassStep = next && (next.bass - semitones + 12) % 12;
+
+  if (next && (step === 0 || bassStep === 0)) {
+    return {
+      roman: `${RISING_ROMAN[semitones]}°`,
+      category: 'chromatic',
+      label: 'Diminuto Auxiliar',
+      description: `Mantém o baixo e retarda a chegada em ${next.symbol}, com o mínimo de movimento.`,
+      resolvesTo: next.symbol,
+    };
+  }
+  if (next && step === 1 && !isLeadingTone) {
+    const dominant = noteInKey((semitones + 8) % 12, center);
+    return {
+      roman: `${RISING_ROMAN[semitones]}°`,
+      category: 'secondary_dominant',
+      label: 'Diminuto Ascendente',
+      description: `Faz o papel de ${dominant}7(b9): sobe meio-tom e resolve em ${next.symbol}.`,
+      resolvesTo: next.symbol,
+    };
+  }
+  if (next && (bassStep === 1 || step === 11 || bassStep === 11) && step !== 1) {
+    const rises = bassStep === 1;
+    return {
+      roman: `${(rises ? RISING_ROMAN : FALLING_ROMAN)[semitones]}°`,
+      category: 'chromatic',
+      label: rises ? 'Diminuto de Passagem' : 'Diminuto Descendente',
+      description: `Liga os baixos por semitom até ${next.symbol}, sem função dominante.`,
+      resolvesTo: next.symbol,
+    };
+  }
+  if (isLeadingTone || (center.isMinor && semitones === 2)) return undefined;
+  return {
+    roman: `${RISING_ROMAN[semitones]}°`,
+    category: 'chromatic',
+    label: 'Diminuto',
+    description: 'Acorde instável e simétrico: costuma resolver por semitom no acorde seguinte.',
+  };
+}
+
+/** The II of a II–V aimed at a degree other than the tonic, and the chord it is aimed at. */
+function findRelatedTwo(
+  chord: KeyChord,
+  next: KeyChord | undefined,
+  afterNext: KeyChord | undefined,
+  center: ParsedKeyCenter,
+): { info: HarmonicFunctionInfo; isConfirmed: boolean; target: string } | undefined {
+  if (!next || !isMinorKind(chord.kind) || !isDominantKind(next.kind)) return undefined;
+  const step = (next.semitones - chord.semitones + 12) % 12;
+  if (step !== 5 && step !== 11) return undefined;
+
+  // The V7 is a 4th above the II and the subV7 a semitone below it; both aim at the same chord
+  const target = (next.semitones + (step === 5 ? 5 : 11)) % 12;
+  if (target === 0) return undefined;
+  const isConfirmed = afterNext?.semitones === target;
+  const diatonic = (center.isMinor ? MINOR_DIATONIC_TARGETS : MAJOR_DIATONIC_TARGETS)[target];
+  if (!isConfirmed && (!diatonic || step === 11)) return undefined;
+
+  const targetName = isConfirmed ? afterNext.symbol : expectedChord(target, center);
+  const suffix = chord.kind === 'm7b5' ? 'm7b5' : chord.kind === 'min7' ? 'm7' : 'm';
+  return {
+    isConfirmed,
+    target: targetName,
+    info: {
+      roman: `II${suffix}/${diatonic ?? CHROMATIC_ROMAN_UPPER[target]}`,
+      category: 'subdominant',
+      label: diatonic ? 'II Cadencial Secundário' : 'II Cadencial Auxiliar',
+      description: `Forma um II–V com ${next.symbol} para preparar ${targetName}.`,
+      resolvesTo: next.symbol,
+    },
+  };
+}
+
+/** Dominant chords other than the V7 of the key; undefined when the degree explains them better. */
+function analyzeAppliedDominant(
+  chord: KeyChord,
+  next: KeyChord | undefined,
+  afterNext: KeyChord | undefined,
+  center: ParsedKeyCenter,
+): HarmonicFunctionInfo | undefined {
+  const { semitones, kind } = chord;
+  const { isMinor } = center;
+  const step = next && (next.semitones - semitones + 12) % 12;
+  const diatonicTargets = isMinor ? MINOR_DIATONIC_TARGETS : MAJOR_DIATONIC_TARGETS;
+  const nameTarget = (target: number) => diatonicTargets[target] ?? CHROMATIC_ROMAN_UPPER[target];
+
+  // A triad only counts as a dominant when it is foreign to the key and really resolves
+  const isTriad = kind === 'maj' && (isMinor ? [0, 2] : [2, 4, 9, 11]).includes(semitones);
+  if (kind !== 'dom7' && !(isTriad && step === 5)) return undefined;
+
+  // Substitutes fall a semitone
+  if (semitones === 1 && kind === 'dom7' && step !== 5) {
+    const isDeceptive = next && next.semitones !== 0 && afterNext?.semitones !== 0;
+    return {
+      roman: 'subV7',
+      category: 'tritone_sub',
+      label: isDeceptive ? 'Substituto Tritonal (Deceptivo)' : 'Substituto Tritonal',
+      description: isDeceptive
+        ? `Tem o mesmo trítono do V7 e pedia ${center.tonic}, mas segue para ${next.symbol}: resolução deceptiva.`
+        : `Substitui o V7 compartilhando o mesmo trítono — resolve descendo meio-tom para ${center.tonic}.`,
+      resolvesTo: next?.semitones === 0 ? next.symbol : isDeceptive ? undefined : center.tonic,
+    };
+  }
+  if (next && step === 11 && semitones !== 0 && semitones !== 7) {
+    const isChain = next.kind === 'dom7' && !diatonicTargets[next.semitones];
+    if (diatonicTargets[next.semitones] || isChain) {
+      return {
+        roman: `subV7/${nameTarget(next.semitones)}`,
+        category: 'tritone_sub',
+        label: isChain ? 'Substituto Estendido' : 'Substituto Tritonal',
+        description: `Aproximação cromática descendente (trítono) resolvendo em ${next.symbol}.`,
+        resolvesTo: next.symbol,
+      };
+    }
+  }
+
+  const target = (semitones + 5) % 12;
+  const roman = `${kind === 'dom7' ? 'V7' : 'V'}/${nameTarget(target)}`;
+  const isBluesTonic = !isMinor && semitones === 0 && (!next || next.kind === 'dom7');
+
+  if (next && step === 5 && target !== 0 && !isBluesTonic) {
+    const isBorrowed = (isMinor ? MINOR_BORROWED_TARGETS : MAJOR_BORROWED_TARGETS)[target];
+    const isMajorNext = next.kind === 'maj' || next.kind === 'maj7' || next.kind === 'dom7';
+    if (next.kind === 'dom7' && target !== 7) {
+      return {
+        roman,
+        category: 'secondary_dominant',
+        label: 'Dominante Estendida',
+        description: `Dominante que resolve em outra dominante (${next.symbol}), em cadeia de quartas até voltar ao tom.`,
+        resolvesTo: next.symbol,
+      };
+    }
+    if (diatonicTargets[target] || (isBorrowed && isMajorNext)) {
+      return {
+        roman,
+        category: 'secondary_dominant',
+        label: diatonicTargets[target] ? 'Dominante Secundária' : 'Dominante Auxiliar',
+        description: diatonicTargets[target]
+          ? `Cria tensão dominante direta preparando ${next.symbol} (${nameTarget(target)}).`
+          : `Dominante de um acorde emprestado: prepara ${next.symbol} (${nameTarget(target)}).`,
+        resolvesTo: next.symbol,
+      };
+    }
+  }
+
+  // From here on the chord does not resolve a 4th up
+  if ((isMinor ? [0, 2] : [2, 4, 9, 11]).includes(semitones)) {
+    const expected = expectedChord(target, center);
+    const base = { roman, category: 'secondary_dominant', label: 'Dominante Secundária' } as const;
+    if (!next) {
+      return { ...base, description: `Dominante secundária que prepara o grau ${nameTarget(target)} do tom.` };
+    }
+    if (next.semitones !== 0 && afterNext?.semitones === target) {
+      return {
+        ...base,
+        description: `Prepara ${afterNext.symbol} (${nameTarget(target)}), com ${next.symbol} interpolado antes da resolução.`,
+        resolvesTo: afterNext.symbol,
+      };
+    }
+    if (!isMinor && next.semitones === 0 && semitones === 2) {
+      return {
+        roman: 'II7',
+        category: 'subdominant',
+        label: 'Subdominante Alterada',
+        description: `Não prepara o V: é a subdominante com a #4 do tom e volta direto para ${next.symbol}.`,
+        resolvesTo: next.symbol,
+      };
+    }
+    if (!isMinor && next.semitones === 0 && semitones === 11) {
+      return {
+        roman: 'VII7',
+        category: 'chromatic',
+        label: 'Dominante Especial (VII7)',
+        description: `Em vez de preparar ${expected}, sobe meio-tom direto para ${next.symbol}.`,
+        resolvesTo: next.symbol,
+      };
+    }
+    return {
+      ...base,
+      label: 'Dominante Secundária (Deceptiva)',
+      description: `Pedia ${expected}, mas segue para ${next.symbol}: resolução deceptiva, com efeito de surpresa.`,
+    };
+  }
+
+  if (semitones === 8) {
+    return {
+      roman: 'bVI7',
+      category: isMinor ? 'subdominant' : 'modal_interchange',
+      label: 'Subdominante Menor Alterada',
+      description: 'Tem estrutura de dominante, mas soa como subdominante menor: pode voltar direto à tônica.',
+    };
+  }
+  return undefined;
+}
+
+/** The V of the key when it goes somewhere else; undefined when it resolves or stays. */
+function analyzeDeceptiveFive(
+  chord: KeyChord,
+  next: KeyChord | undefined,
+  afterNext: KeyChord | undefined,
+  center: ParsedKeyCenter,
+): HarmonicFunctionInfo | undefined {
+  const isFive =
+    chord.semitones === 7 && (isDominantKind(chord.kind) || ['maj', 'aug'].includes(chord.kind));
+  if (!isFive || !next || next.semitones === 0 || next.semitones === 7) return undefined;
+
+  // Still on its way: V7 subV7 I, V7 #V° VIm, a II–V vamp, or the V7 IV7 I7 of the blues
+  const isDelayed = afterNext?.semitones === 0 && next.semitones === 1;
+  const isBlues = next.semitones === 5 && next.kind === 'dom7';
+  if (isDelayed || isBlues || next.kind === 'dim' || afterNext?.semitones === 7) return undefined;
+
+  return {
+    roman: chord.kind === 'dom7' ? 'V7' : chord.kind === 'sus' ? 'V7sus' : 'V',
+    category: 'dominant',
+    label: 'Dominante (Deceptiva)',
+    description: `Pedia ${expectedChord(0, center)}, mas segue para ${next.symbol}: resolução deceptiva, com efeito de surpresa.`,
+  };
+}
+
 /**
  * Analyzes a chord's harmonic role (Roman numeral, functional category, and concise Portuguese
- * educational description) relative to the song's key and optional upcoming chord.
+ * educational description) relative to the song's key and, optionally, to the next two chords.
  */
 export function analyzeChordFunction(
   symbol: string,
   key?: string,
   nextSymbol?: string,
+  afterNextSymbol?: string,
 ): HarmonicFunctionInfo | undefined {
   const center = parseKeyCenter(key);
   if (!center) return undefined;
+  const chord = placeInKey(symbol, center);
+  if (!chord) return undefined;
 
-  const chord = resolveChord(symbol);
-  if (!chord.valid) return undefined;
-
-  const rootChroma = Note.chroma(chord.root);
-  if (rootChroma === undefined) return undefined;
-
-  const semitones = (rootChroma - center.chroma + 12) % 12;
-  const { kind } = classifyChordQuality(symbol, chord.root);
-  const isSeventh = kind === 'maj7' || kind === 'dom7' || kind === 'min7' || kind === 'm7b5';
-
-  const nextChord = nextSymbol ? resolveChord(nextSymbol) : undefined;
-  const nextChroma = nextChord?.valid ? Note.chroma(nextChord.root) : undefined;
-  const nextSemi = nextChroma !== undefined ? (nextChroma - center.chroma + 12) % 12 : undefined;
-
-  // Check Tritone Substitution (dominant 7th resolving down by 1 semitone to next chord or to tonic)
-  if (kind === 'dom7' && semitones !== 7) {
-    const resolvesDownHalfToNext =
-      nextChroma !== undefined && (rootChroma - nextChroma + 12) % 12 === 1;
-    if (semitones === 1 && (resolvesDownHalfToNext || nextSemi === 0 || nextSemi === undefined)) {
-      return {
-        roman: 'subV7',
-        category: 'tritone_sub',
-        label: 'Substituto Tritonal',
-        description: `Substitui o V7 compartilhando o mesmo trítono — resolve descendo meio-tom para ${center.tonic}.`,
-        resolvesTo: nextChord?.valid ? nextChord.symbol : center.tonic,
-      };
-    }
-    if (resolvesDownHalfToNext && nextChord && nextSemi !== undefined) {
-      const targetTable = center.isMinor ? MINOR_DIATONIC_TARGETS : MAJOR_DIATONIC_TARGETS;
-      const targetRoman = targetTable[nextSemi];
-      if (targetRoman) {
-        return {
-          roman: `subV7/${targetRoman}`,
-          category: 'tritone_sub',
-          label: 'Substituto Tritonal',
-          description: `Aproximação cromática descendente (trítono) resolvendo em ${nextChord.symbol}.`,
-          resolvesTo: nextChord.symbol,
-        };
-      }
-    }
+  let next = placeInKey(nextSymbol, center);
+  let afterNext = placeInKey(afterNextSymbol, center);
+  // "G7/4 G7" is a single dominant: what matters is where it goes afterwards
+  if (
+    next?.semitones === chord.semitones &&
+    isDominantKind(chord.kind) &&
+    isDominantKind(next.kind)
+  ) {
+    next = afterNext;
+    afterNext = undefined;
   }
 
-  // Check Secondary Dominant (dominant 7th resolving down a 5th = +5 semitones to a diatonic target)
-  if (kind === 'dom7' && semitones !== 7) {
-    const targetSemi = (semitones + 5) % 12;
-    const targetTable = center.isMinor ? MINOR_DIATONIC_TARGETS : MAJOR_DIATONIC_TARGETS;
-    const targetRoman = targetTable[targetSemi];
-    const resolvesToNext = nextSemi !== undefined && nextSemi === targetSemi;
+  if (chord.kind === 'dim') {
+    const diminished = analyzeDiminished(chord, next, center);
+    if (diminished) return diminished;
+  }
+  const applied =
+    analyzeAppliedDominant(chord, next, afterNext, center) ??
+    analyzeDeceptiveFive(chord, next, afterNext, center);
+  if (applied) return applied;
 
-    // For I7 (semitones === 0), treat as Blues Tonic unless explicitly resolving to IVmaj7 / IV in non-blues
-    const isBluesI7 = !center.isMinor && semitones === 0 && (!nextChord || nextChord.symbol.includes('7') && !nextChord.symbol.includes('maj7'));
-    const isBluesIV7 = !center.isMinor && semitones === 5;
+  const relatedTwo = findRelatedTwo(chord, next, afterNext, center);
+  if (!relatedTwo) return analyzeDegree(chord, next, center);
+  // Chords of the key keep their own degree and gain the second function
+  const ownMinorDegrees = center.isMinor ? [0, 5, 7] : [2, 4, 9];
+  const isOwnDegree =
+    chord.kind === 'm7b5'
+      ? center.isMinor && chord.semitones === 2
+      : ownMinorDegrees.includes(chord.semitones);
+  if (!isOwnDegree) return relatedTwo.info;
+  const degree = analyzeDegree(chord, next, center);
+  return relatedTwo.isConfirmed
+    ? {
+        ...degree,
+        description: `${degree.description} Aqui também é o II cadencial de ${relatedTwo.target}.`,
+      }
+    : degree;
+}
 
-    if (targetRoman && targetSemi !== 0 && !isBluesI7 && !isBluesIV7 && (resolvesToNext || [2, 4, 9, 11].includes(semitones))) {
-      return {
-        roman: `V7/${targetRoman}`,
-        category: 'secondary_dominant',
-        label: 'Dominante Secundária',
-        description: resolvesToNext && nextChord
-          ? `Cria tensão dominante direta preparando ${nextChord.symbol} (${targetRoman}).`
-          : `Dominante secundária que prepara o grau ${targetRoman} do tom.`,
-        resolvesTo: resolvesToNext && nextChord ? nextChord.symbol : undefined,
-      };
-    }
+/** The next two chords of a looping progression, skipping repetitions of the same symbol. */
+export function followingChords(symbols: readonly string[], index: number): string[] {
+  const found: string[] = [];
+  let current = symbols[index];
+  for (let offset = 1; offset < symbols.length && found.length < 2; offset++) {
+    const candidate = symbols[(index + offset) % symbols.length];
+    if (candidate !== current) found.push((current = candidate));
+  }
+  // In a two-chord vamp the chord after the next one is the chord itself
+  if (found.length === 1) found.push(symbols[index]);
+  return found;
+}
+
+/** Analyzes every chord of a progression, each one seen in its context. */
+export function analyzeProgression(
+  symbols: readonly string[],
+  key?: string,
+): Array<HarmonicFunctionInfo | undefined> {
+  return symbols.map((symbol, index) => {
+    const [next, afterNext] = followingChords(symbols, index);
+    return analyzeChordFunction(symbol, key, next, afterNext);
+  });
+}
+
+/** Reads the chord from its degree alone. */
+function analyzeDegree(
+  { symbol, semitones, kind }: KeyChord,
+  next: KeyChord | undefined,
+  center: ParsedKeyCenter,
+): HarmonicFunctionInfo {
+  const nextSemi = next?.semitones;
+  const isSeventh = kind === 'min7';
+
+  if (semitones === 1 && (kind === 'maj' || kind === 'maj7')) {
+    return {
+      roman: kind === 'maj7' ? 'bIImaj7' : 'bII',
+      category: 'modal_interchange',
+      label: 'Subdominante Menor (Napolitano)',
+      description: 'Emprestado do modo frígio: contém a 6ª menor do tom e desce para a tônica ou vai ao V7.',
+    };
+  }
+  if (semitones === 6 && kind === 'm7b5') {
+    return {
+      roman: '#IVm7b5',
+      category: 'subdominant',
+      label: 'Subdominante Alterada',
+      description: 'IV com a fundamental elevada — passa entre o IV e o V, ou desce para o IVm.',
+    };
+  }
+  if (center.isMinor && semitones === 9 && kind === 'm7b5') {
+    return {
+      roman: 'VIm7b5',
+      category: 'tonic',
+      label: 'Tônica (Menor Melódica)',
+      description: `Tem as mesmas notas de ${center.tonic}m6: prolonga a tônica com a 6ª maior no baixo.`,
+    };
   }
 
   if (!center.isMinor) {
@@ -660,7 +972,7 @@ export function analyzeChordFunction(
             category: 'subdominant',
             label: 'Subdominante',
             description: 'Preparação suave — forma a ponte clássica II–V para a dominante.',
-            resolvesTo: nextSemi === 7 && nextChord ? nextChord.symbol : undefined,
+            resolvesTo: nextSemi === 7 && next ? next.symbol : undefined,
           };
         }
         if (kind === 'm7b5') {
@@ -723,13 +1035,13 @@ export function analyzeChordFunction(
         break;
 
       case 7:
-        if (kind === 'dom7' || kind === 'maj' || kind === 'sus') {
+        if (kind === 'dom7' || kind === 'maj' || kind === 'sus' || kind === 'aug') {
           return {
             roman: kind === 'dom7' ? 'V7' : kind === 'sus' ? 'V7sus' : 'V',
             category: 'dominant',
             label: 'Dominante',
             description: `Tensão principal do tom — puxa fortemente a resolução para ${center.tonic}.`,
-            resolvesTo: nextSemi === 0 && nextChord ? nextChord.symbol : center.tonic,
+            resolvesTo: nextSemi === 0 && next ? next.symbol : center.tonic,
           };
         }
         if (kind === 'min' || kind === 'min7') {
@@ -793,7 +1105,11 @@ export function analyzeChordFunction(
       case 0:
         if (kind === 'min' || kind === 'min7') {
           return {
-            roman: kind === 'min7' ? 'Im7' : 'Im',
+            roman: /maj7|M7/.test(normalizeChordSymbol(symbol))
+              ? 'Im(maj7)'
+              : kind === 'min7'
+                ? 'Im7'
+                : 'Im',
             category: 'tonic',
             label: 'Tônica Menor',
             description: `Centro tonal de ${center.tonic} menor — repouso e referência do tom.`,
@@ -816,7 +1132,7 @@ export function analyzeChordFunction(
             category: 'subdominant',
             label: 'Subdominante Menor',
             description: 'Meio-diminuto — prepara a dominante V7 no II–V–I menor.',
-            resolvesTo: nextSemi === 7 && nextChord ? nextChord.symbol : undefined,
+            resolvesTo: nextSemi === 7 && next ? next.symbol : undefined,
           };
         }
         if (kind === 'min' || kind === 'min7') {
@@ -860,9 +1176,9 @@ export function analyzeChordFunction(
         break;
 
       case 7:
-        if (kind === 'dom7' || kind === 'maj') {
+        if (kind === 'dom7' || kind === 'maj' || kind === 'sus' || kind === 'aug') {
           return {
-            roman: kind === 'dom7' ? 'V7' : 'V',
+            roman: kind === 'dom7' ? 'V7' : kind === 'sus' ? 'V7sus' : 'V',
             category: 'dominant',
             label: 'Dominante (Menor Harmônica)',
             description: `Tensão forte com sensível — cria atração direta para resolver em ${center.tonic}m.`,

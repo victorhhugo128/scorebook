@@ -1,7 +1,7 @@
 import { isMap, isSeq, LineCounter, parseDocument as parseYamlDocument } from 'yaml';
 import { z } from 'zod';
 import {
-  analyzeChordFunction,
+  analyzeProgression,
   buildFretboardMap,
   classifyNoteRole,
   generateCompVoicing,
@@ -686,17 +686,14 @@ export function parseEpartYaml(yamlText: string): InternalParseOutcome {
 
   // Second pass: enrich every ChordSegment with its functional harmonic analysis relative to document key
   if (raw.key) {
-    const allSegments: ChordSegment[] = [];
-    for (const m of resolvedMeasures) {
-      for (const seg of m.chords) {
-        allSegments.push(seg);
-      }
-    }
-    for (let i = 0; i < allSegments.length; i++) {
-      const curr = allSegments[i];
-      const next = allSegments.length > 1 ? allSegments[(i + 1) % allSegments.length] : undefined;
-      curr.harmonicFunction = analyzeChordFunction(curr.symbol, raw.key, next?.symbol);
-    }
+    const segments = resolvedMeasures.flatMap((m) => m.chords);
+    const functions = analyzeProgression(
+      segments.map((seg) => seg.symbol),
+      raw.key,
+    );
+    segments.forEach((seg, idx) => {
+      seg.harmonicFunction = functions[idx];
+    });
   }
 
   const document: EpartDocument = {

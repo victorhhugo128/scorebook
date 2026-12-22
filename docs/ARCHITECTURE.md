@@ -111,6 +111,7 @@ flowchart LR
   - `classifyNoteRole` — classifica cada nota executada em `root | third | fifth | seventh | scale | outside` e retorna o rótulo de intervalo (`R`, `b3`, `3`, `5`, `b7`, `7`, etc.).
   - `buildFretboardMap` — gera o conjunto de `FretboardHighlight` sobre todas as cordas e casas do instrumento ativo para o acorde/escala vigente.
   - `generateCompVoicing` — calcula *voicings* polifônicos de acompanhamento dentro da região `C3–G4` (`MIDI 48–67`) com *voice leading* mínimo em relação ao acorde anterior, evitando mascaramento de frequências graves do baixo.
+  - `analyzeProgression` dá a função de cada acorde olhando os dois seguintes: II cadencial secundário, dominantes secundárias, auxiliares, estendidas e deceptivas, substitutos tritonais e tipos de diminuto.
   - `normalizeChordSymbol` aceita também a cifra brasileira (`C7M`, `Cº`, `C7/4`, `G7(b9/b13)`).
 - **`parser.ts`**
   Valida a estrutura YAML com `zod`, extrai números de linha via AST do pacote `yaml` para diagnósticos precisos e resolve cada compasso em `ResolvedMeasure` (com tempos absolutos em *quarter beats*, acordes segmentados, eventos resolvidos e *voicings*).
