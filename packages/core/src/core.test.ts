@@ -915,6 +915,15 @@ describe('functional harmony engine', () => {
     expect(resolved / applied).toBeGreaterThan(0.7);
   });
 
+  it('uses passing diminished chords and the chromatic minor line', () => {
+    const all = (mode: HarmonyMode, complexity: HarmonyLevel) =>
+      Array.from({ length: 400 }, (_, s) => roll({ mode, complexity, bars: 8 }, s)).join(' ');
+    expect(all('major', 'intermediate')).toMatch(/Cmaj7 \| Ebdim \| Dm7/);
+    expect(all('major', 'jazz')).toMatch(/Cmaj7 C#dim \| Dm7 D#dim \| Em7/);
+    expect(all('minor', 'intermediate')).toMatch(/Cm Cm\(maj7\) \| Cm7 Cm6/);
+    expect(all('major', 'diatonic')).not.toContain('dim');
+  });
+
   it('spells borrowed chords by degree', () => {
     const all = Array.from({ length: 300 }, (_, s) =>
       roll({ bars: 12, complexity: 'intermediate' }, s),

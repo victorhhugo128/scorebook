@@ -47,8 +47,8 @@ const ROLE_FLOW: Record<HarmonicRole, Record<HarmonicRole, number>> = {
 };
 
 const INTERVAL_SEMITONES: Record<string, number> = {
-  '1P': 0, '1A': 1, '2m': 1, '2M': 2, '3m': 3, '3M': 4, '4P': 5,
-  '4A': 6, '5P': 7, '6m': 8, '6M': 9, '7m': 10, '7M': 11,
+  '1P': 0, '1A': 1, '2m': 1, '2M': 2, '2A': 3, '3m': 3, '3M': 4, '4P': 5,
+  '4A': 6, '5P': 7, '5A': 8, '6m': 8, '6M': 9, '7m': 10, '7M': 11,
 };
 
 function weightedPick<T>(items: ReadonlyArray<readonly [T, number]>, rng: () => number): T {
