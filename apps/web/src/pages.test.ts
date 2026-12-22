@@ -9,6 +9,7 @@ describe('routes', () => {
     const routes: Route[] = [
       { page: 'library' },
       { page: 'live-lab' },
+      { page: 'progress' },
       { page: 'practice', studyId: null },
       { page: 'practice', studyId: '01-campo-harmonico' },
       { page: 'practice', studyId: 'pasta/estudo em ré #1' },
