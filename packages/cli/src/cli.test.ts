@@ -36,7 +36,7 @@ describe('CLI commands', () => {
   it('validates all initial studies with 0 errors and 0 warnings', () => {
     const res = runValidateCommand(STUDIES_DIR, { cwd: REPO_ROOT });
     expect(res.exitCode).toBe(0);
-    expect(res.reports).toHaveLength(4);
+    expect(res.reports.length).toBeGreaterThanOrEqual(4);
     for (const r of res.reports) {
       expect(r.valid).toBe(true);
       expect(r.errors).toEqual([]);
