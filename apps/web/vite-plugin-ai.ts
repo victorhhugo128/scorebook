@@ -15,6 +15,7 @@ import {
   sanitizeHistory,
   type MeasureRange,
 } from './ai/study-editor';
+import type { ProviderEnv } from './ai/provider';
 import { readJsonBody } from './vite-plugin-studies';
 
 /** The shared DSL guide followed by the ones written for the instrument's family. */
@@ -97,7 +98,8 @@ function readRange(value: unknown): MeasureRange | undefined {
 }
 
 /** Dev-only routes that write and edit studies with AI; the credential never reaches the browser. */
-export function aiPlugin(options: { knowledgeDir: string }): Plugin {
+export function aiPlugin(options: { knowledgeDir: string; env: ProviderEnv }): Plugin {
+  const { env } = options;
   const generate: JsonHandler = async (body, provider, signal) => {
     const request = readRequestText(body.request);
     const instrument = INSTRUMENT_LIST.find(({ id }) => id === body.instrument)?.id;
@@ -106,7 +108,7 @@ export function aiPlugin(options: { knowledgeDir: string }): Plugin {
     const { yaml, title, attempts } = await generateStudy(
       request,
       instrument,
-      provider.openConversation(system, signal),
+      provider.openConversation(system, { env, signal }),
     );
     return { yaml, title, attempts };
   };
@@ -129,7 +131,11 @@ export function aiPlugin(options: { knowledgeDir: string }): Plugin {
       yaml,
       request,
       range,
-      provider.openConversation(system, signal, sanitizeHistory(body.history)),
+      provider.openConversation(system, {
+        env,
+        signal,
+        history: sanitizeHistory(body.history),
+      }),
     );
   };
 

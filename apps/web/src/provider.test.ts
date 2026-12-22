@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { describeProviderError, openConversation } from '../ai/provider';
+import { describeProviderError, openConversation, type ProviderEnv } from '../ai/provider';
 
 const line = (content: string, finish: string | null = null) =>
   `data: ${JSON.stringify({ choices: [{ delta: { content }, finish_reason: finish }] })}\n\n`;
@@ -18,7 +18,8 @@ function streamed(text: string): Response {
 }
 
 const fetchMock = vi.fn<typeof fetch>();
-const open = () => openConversation('sistema', new AbortController().signal);
+let env: ProviderEnv;
+const open = () => openConversation('sistema', { env, signal: new AbortController().signal });
 const describeFailure = () =>
   open()('oi').then(
     () => 'sem erro',
@@ -29,14 +30,14 @@ describe('AI provider', () => {
   beforeEach(() => {
     fetchMock.mockReset();
     vi.stubGlobal('fetch', fetchMock);
-    vi.stubEnv('AI_API_KEY', 'chave');
-    vi.stubEnv('AI_BASE_URL', 'https://ia.example/v1/');
-    vi.stubEnv('AI_MODEL', 'modelo');
-    vi.stubEnv('AI_EFFORT', '');
+    env = {
+      AI_API_KEY: 'chave',
+      AI_BASE_URL: 'https://ia.example/v1/',
+      AI_MODEL: 'modelo',
+    };
   });
   afterEach(() => {
     vi.unstubAllGlobals();
-    vi.unstubAllEnvs();
   });
 
   it('joins the streamed reply and keeps the conversation going', async () => {
@@ -68,10 +69,10 @@ describe('AI provider', () => {
       return JSON.parse(String(fetchMock.mock.lastCall?.[1]?.body)).reasoning_effort;
     };
     expect(await effortSent()).toBeUndefined();
-    vi.stubEnv('AI_EFFORT', 'high');
+    env.AI_EFFORT = 'high';
     expect(await effortSent()).toBe('high');
-    vi.stubEnv('AI_EFFORT', '');
-    vi.stubEnv('AI_BASE_URL', '');
+    env.AI_EFFORT = '';
+    env.AI_BASE_URL = '';
     expect(await effortSent()).toBe('low');
   });
 
@@ -96,8 +97,8 @@ describe('AI provider', () => {
   });
 
   it('asks for the key before calling anything', async () => {
-    vi.stubEnv('AI_API_KEY', '');
-    expect(await describeFailure()).toContain('Defina a variável AI_API_KEY');
+    env.AI_API_KEY = '';
+    expect(await describeFailure()).toContain('Preencha AI_API_KEY');
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

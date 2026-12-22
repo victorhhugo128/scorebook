@@ -1,17 +1,23 @@
 import path from 'node:path';
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import { aiPlugin } from './vite-plugin-ai.ts';
 import { studiesPlugin } from './vite-plugin-studies.ts';
 
-export default defineConfig({
+const rootDir = path.resolve(__dirname, '../..');
+
+export default defineConfig(({ mode }) => ({
+  // Vite restarts the server when the `.env` in here changes
+  envDir: rootDir,
   plugins: [
     react(),
     studiesPlugin({
-      studiesDir: path.resolve(__dirname, '../../studies'),
+      studiesDir: path.join(rootDir, 'studies'),
     }),
     aiPlugin({
-      knowledgeDir: path.resolve(__dirname, '../../knowledge'),
+      knowledgeDir: path.join(rootDir, 'knowledge'),
+      // Stays in the server: only VITE_* variables reach the browser
+      env: loadEnv(mode, rootDir, 'AI_'),
     }),
   ],
   resolve: {
@@ -23,4 +29,4 @@ export default defineConfig({
     port: 5173,
     open: false,
   },
-});
+}));

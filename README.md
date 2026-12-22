@@ -134,12 +134,13 @@ Abra o endereço exibido pelo Vite (por padrão **`http://localhost:5173`**).
 - Clique em **`Toque Livre`** para improvisar sobre progressões geradas na hora e salvar as que quiser guardar.
 - Pressione **`Espaço`** para iniciar/pausar a reprodução.
 
-Para usar a IA, defina a variável de ambiente `AI_API_KEY` com a sua chave antes de iniciar o servidor. No PowerShell:
+Para usar a IA, copie `.env.example` para `.env` na raiz do projeto e preencha a chave:
 
-```powershell
-$env:AI_API_KEY = "sua-chave"
-npm run dev
+```ini
+AI_API_KEY=sua-chave
 ```
+
+O `.env` é ignorado pelo git e só é lido pelo servidor local, que reinicia sozinho quando o arquivo muda. Uma variável de mesmo nome já definida no terminal ou no sistema tem prioridade sobre ele.
 
 O padrão é a DeepSeek. Qualquer serviço compatível com o protocolo *chat completions* funciona; basta apontar para ele:
 

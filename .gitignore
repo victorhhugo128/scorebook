@@ -5,7 +5,7 @@ coverage/
 *.tsbuildinfo
 .DS_Store
 Thumbs.db
-.env
-.env.local
+.env*
+!.env.example
 AGENTS.md
 AGENTS.MD
