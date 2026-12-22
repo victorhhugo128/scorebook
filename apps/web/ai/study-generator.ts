@@ -51,28 +51,72 @@ function describeIssue(issue: ValidationIssue): string {
   return `- ${where.length > 0 ? `[${where.join(', ')}] ` : ''}${issue.message}${hint}`;
 }
 
-/** Asks for a study and feeds validator errors back until it is valid or attempts run out. */
+interface Review<T> {
+  /** Blocking problems; empty when the reply can be used. */
+  problems: string[];
+  /** Playable, but uncomfortable: worth another try, never a reason to fail. */
+  warnings: string[];
+  result?: T;
+}
+
+export function reviewValidation<T>(validation: ValidationResult, result: T): Review<T> {
+  return {
+    problems: validation.errors.map(describeIssue),
+    warnings: validation.warnings.map(describeIssue),
+    result: validation.valid ? result : undefined,
+  };
+}
+
+/**
+ * Sends a message and feeds what the validator finds back into the conversation. Errors must be
+ * fixed; ergonomic warnings are sent back too, but the most comfortable valid reply wins in the end.
+ */
+export async function converseUntilValid<T>(
+  firstMessage: string,
+  send: SendMessage,
+  review: (reply: string) => Review<T>,
+): Promise<{ result: T; attempts: number }> {
+  let message = firstMessage;
+  let best: { result: T; warnings: number } | undefined;
+
+  for (let attempts = 1; attempts <= MAX_ATTEMPTS; attempts++) {
+    const { problems, warnings, result } = review(await send(message));
+    if (result !== undefined && problems.length === 0) {
+      const improved = !best || warnings.length < best.warnings;
+      if (improved) best = { result, warnings: warnings.length };
+      if (best && (best.warnings === 0 || !improved || attempts === MAX_ATTEMPTS)) {
+        return { result: best.result, attempts };
+      }
+      message = `O resultado é válido, mas o validador achou passagens desconfortáveis de tocar. Ajuste só essas passagens, sem mudar a ideia musical, e devolva o YAML completo de novo:\n${warnings.join('\n')}`;
+    } else {
+      message = `O validador encontrou problemas. Corrija todos e devolva o YAML completo:\n${problems.join('\n')}`;
+    }
+  }
+
+  if (best) return { result: best.result, attempts: MAX_ATTEMPTS };
+  throw new StudyGenerationError(
+    `O estudo ainda tinha erros depois de ${MAX_ATTEMPTS} tentativas. Tente um pedido mais simples.`,
+  );
+}
+
+/** Asks for a new study for the given instrument. */
 export async function generateStudy(
   request: string,
   instrument: InstrumentId,
   send: SendMessage,
 ): Promise<GeneratedStudy> {
-  let message = buildStudyRequest(request, instrument);
-
-  for (let attempts = 1; attempts <= MAX_ATTEMPTS; attempts++) {
-    const yaml = extractYaml(await send(message));
-    const validation = validateEpartYaml(yaml);
-    const problems = validation.errors.map(describeIssue);
-    if (validation.document && validation.document.instrument !== instrument) {
-      problems.push(`- O instrumento precisa ser ${instrument}.`);
-    }
-    if (validation.valid && validation.document && problems.length === 0) {
-      return { yaml, title: validation.document.title, attempts, validation };
-    }
-    message = `O validador encontrou problemas. Corrija todos e devolva o YAML completo:\n${problems.join('\n')}`;
-  }
-
-  throw new StudyGenerationError(
-    `O estudo ainda tinha erros depois de ${MAX_ATTEMPTS} tentativas. Tente um pedido mais simples.`,
+  const { result, attempts } = await converseUntilValid(
+    buildStudyRequest(request, instrument),
+    send,
+    (reply) => {
+      const yaml = extractYaml(reply);
+      const validation = validateEpartYaml(yaml);
+      const review = reviewValidation(validation, { yaml, validation });
+      if (validation.document && validation.document.instrument !== instrument) {
+        review.problems.push(`- O instrumento precisa ser ${instrument}.`);
+      }
+      return review;
+    },
   );
+  return { ...result, title: result.validation.document?.title ?? '', attempts };
 }

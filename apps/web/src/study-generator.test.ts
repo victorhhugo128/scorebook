@@ -22,6 +22,7 @@ measures:
 \`\`\``;
 
 const VALID = study('G1/4@E3:1 D2@A5:3 G2@D5:4 D2@A5:3');
+const STRETCHED = study('G1/8@E3:1 G2@E15:4 D2/4@A5:3 G2/2@D5:4');
 const SHORT = study('G1/4@E3:1 D2@A5:3');
 
 function scripted(...replies: string[]) {
@@ -47,6 +48,21 @@ describe('study generator', () => {
     const result = await generateStudy('groove', 'bass_4_eadg', send);
     expect(result.attempts).toBe(2);
     expect(sent[1]).toContain('compasso 1');
+  });
+
+  it('asks for a more comfortable version when there are ergonomic warnings', async () => {
+    const { sent, send } = scripted(STRETCHED, VALID);
+    const result = await generateStudy('groove', 'bass_4_eadg', send);
+    expect(sent[1]).toContain('compasso 1');
+    expect(result.attempts).toBe(2);
+    expect(result.validation.warnings).toEqual([]);
+  });
+
+  it('keeps the valid study when a correction brings new errors or no improvement', async () => {
+    for (const replies of [[STRETCHED, SHORT], [STRETCHED, STRETCHED]]) {
+      const result = await generateStudy('groove', 'bass_4_eadg', scripted(...replies).send);
+      expect(result.yaml).toContain('G2@E15');
+    }
   });
 
   it('rejects a study written for another instrument', async () => {
