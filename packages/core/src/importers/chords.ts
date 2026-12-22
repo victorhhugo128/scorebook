@@ -4,6 +4,7 @@ import type { BackingStyle, CompInstrument, InstrumentId } from '../types.js';
 export interface ParsedProgressionMeasure {
   chord: string;
   scale?: string;
+  section?: string;
 }
 
 export interface ChordProgressionParseResult {
@@ -27,8 +28,8 @@ export interface FromChordsOptions {
  *   - Bar-delimited charts: "| Dm7 | G7 | Cmaj7 | A7 |" or "| Dm7 G7 | Cmaj7 |"
  *   - Explicit beat splits: "| Dm7(2) G7(2) | Cmaj7 |"
  *   - Repeat bars: "| Cmaj7 | % |"
- *   - Multi-line chord sheets (ignoring [Section] headers and empty lines)
- *   - Plain space-separated chord lists: "Dm7 G7 Cmaj7 A7" (1 chord per bar)
+ *   - Section markers: "[A] | Cmaj7 | Am7 | [B] | Dm7 | G7 |"
+ *   - Multi-line chord sheets and plain space-separated chord lists
  */
 export function parseChordProgression(
   input: string,
@@ -37,81 +38,99 @@ export function parseChordProgression(
   const measures: ParsedProgressionMeasure[] = [];
   const invalidChords: string[] = [];
 
-  // Strip section headers like [Verse], [Chorus], or "Intro:"
-  const cleanedLines = input
+  const normalizedInput = input
     .split(/\r?\n/)
-    .map((line) => line.replace(/\[[^\]]+\]/g, '').replace(/^[A-Za-zÀ-ÿ0-9\s]+:\s*/, '').trim())
-    .filter(Boolean);
+    .map((line) => line.replace(/^[A-Za-zÀ-ÿ0-9\s]+:\s*/, '').trim())
+    .filter(Boolean)
+    .join(' ');
 
-  const combined = cleanedLines.join(' ');
-  if (!combined) {
+  if (!normalizedInput) {
     return { measures: [], invalidChords: [] };
   }
 
-  let rawBars: string[];
-  if (combined.includes('|')) {
-    rawBars = combined
-      .split(/\|\|?/)
-      .map((b) => b.trim())
-      .filter(Boolean);
-  } else {
-    // No barlines: treat each whitespace-separated token as one measure
-    rawBars = combined.split(/\s+/).filter(Boolean);
-  }
+  // Split around [Section] markers while keeping them as tokens
+  const segments = normalizedInput
+    .split(/(\[[^\]]+\])/)
+    .map((s) => s.trim())
+    .filter(Boolean);
 
+  let pendingSection: string | undefined;
   let previousChord = '';
 
-  for (const bar of rawBars) {
-    // Handle repeat symbol (% or /)
-    if (bar === '%' || bar === '/') {
-      if (previousChord) {
-        const specs = parseChordSpecs(previousChord);
-        const scales = specs
-          .map((s) => inferScaleForChord(s.symbol, key))
-          .filter((s): s is string => Boolean(s));
-        measures.push({
-          chord: previousChord,
-          scale: scales.length > 0 ? scales.join(' | ') : undefined,
-        });
-      }
+  const pushMeasure = (chord: string, scale?: string) => {
+    measures.push({
+      chord,
+      scale,
+      ...(pendingSection ? { section: pendingSection } : {}),
+    });
+    pendingSection = undefined;
+  };
+
+  for (const segment of segments) {
+    const secMatch = /^\[([^\]]+)\]$/.exec(segment);
+    if (secMatch) {
+      pendingSection = secMatch[1].trim();
       continue;
     }
 
-    const specs = parseChordSpecs(bar);
-    if (specs.length === 0) continue;
+    let rawBars: string[];
+    if (segment.includes('|')) {
+      rawBars = segment
+        .split(/\|\|?/)
+        .map((b) => b.trim())
+        .filter(Boolean);
+    } else {
+      rawBars = segment.split(/\s+/).filter(Boolean);
+    }
 
-    const barChords: string[] = [];
-    const barScales: string[] = [];
-
-    for (const spec of specs) {
-      if (spec.symbol === '%' || spec.symbol === '/') {
-        if (barChords.length > 0) {
-          barChords.push(barChords[barChords.length - 1]);
+    for (const bar of rawBars) {
+      if (bar === '%' || bar === '/') {
+        if (previousChord) {
+          const specs = parseChordSpecs(previousChord);
+          const scales = specs
+            .map((s) => inferScaleForChord(s.symbol, key))
+            .filter((s): s is string => Boolean(s));
+          pushMeasure(previousChord, scales.length > 0 ? scales.join(' | ') : undefined);
         }
         continue;
       }
 
-      const resolved = resolveChord(spec.symbol);
-      if (!resolved.valid) {
-        invalidChords.push(spec.symbol);
-      }
-      const formatted =
-        spec.explicitBeats !== null ? `${spec.symbol}(${spec.explicitBeats})` : spec.symbol;
-      barChords.push(formatted);
+      const specs = parseChordSpecs(bar);
+      if (specs.length === 0) continue;
 
-      const inferred = inferScaleForChord(spec.symbol, key);
-      if (inferred) {
-        barScales.push(inferred);
-      }
-    }
+      const barChords: string[] = [];
+      const barScales: string[] = [];
 
-    if (barChords.length > 0) {
-      const chordStr = barChords.join(' ');
-      previousChord = chordStr;
-      measures.push({
-        chord: chordStr,
-        scale: barScales.length === barChords.length ? barScales.join(' | ') : undefined,
-      });
+      for (const spec of specs) {
+        if (spec.symbol === '%' || spec.symbol === '/') {
+          if (barChords.length > 0) {
+            barChords.push(barChords[barChords.length - 1]);
+          }
+          continue;
+        }
+
+        const resolved = resolveChord(spec.symbol);
+        if (!resolved.valid) {
+          invalidChords.push(spec.symbol);
+        }
+        const formatted =
+          spec.explicitBeats !== null ? `${spec.symbol}(${spec.explicitBeats})` : spec.symbol;
+        barChords.push(formatted);
+
+        const inferred = inferScaleForChord(spec.symbol, key);
+        if (inferred) {
+          barScales.push(inferred);
+        }
+      }
+
+      if (barChords.length > 0) {
+        const chordStr = barChords.join(' ');
+        previousChord = chordStr;
+        pushMeasure(
+          chordStr,
+          barScales.length === barChords.length ? barScales.join(' | ') : undefined,
+        );
+      }
     }
   }
 
@@ -172,12 +191,16 @@ export function buildBackingYamlFromChords(
   for (const m of parsed.measures) {
     const chordNeedsQuote = /[\s():#]/.test(m.chord);
     const chordVal = chordNeedsQuote ? yamlQuote(m.chord) : m.chord;
+    const fields: string[] = [];
+    if (m.section) {
+      fields.push(`section: ${yamlQuote(m.section)}`);
+    }
+    fields.push(`chord: ${chordVal}`);
     if (m.scale) {
       const scaleVal = m.scale.includes('|') ? yamlQuote(m.scale) : m.scale;
-      lines.push(`  - { chord: ${chordVal}, scale: ${scaleVal} }`);
-    } else {
-      lines.push(`  - { chord: ${chordVal} }`);
+      fields.push(`scale: ${scaleVal}`);
     }
+    lines.push(`  - { ${fields.join(', ')} }`);
   }
 
   return {

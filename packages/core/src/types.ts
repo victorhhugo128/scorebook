@@ -191,6 +191,8 @@ export interface ResolvedMeasure {
   index: number;
   /** 1-based measure number. */
   number: number;
+  /** Optional Real Book section marker (e.g. "A", "B", "Turnaround"). */
+  section?: string;
   chordRaw?: string;
   scaleRaw?: string;
   tip?: string;

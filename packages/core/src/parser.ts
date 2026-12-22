@@ -70,6 +70,7 @@ const BackingSchema = z
   .optional();
 
 const MeasureSchema = z.object({
+  section: z.string().min(1).optional(),
   chord: z.string().optional(),
   scale: z.string().optional(),
   tip: z.string().optional(),
@@ -596,6 +597,7 @@ export function parseEpartYaml(yamlText: string): InternalParseOutcome {
     resolvedMeasures.push({
       index: mIdx,
       number: measureNumber,
+      section: mRaw.section,
       chordRaw: mRaw.chord,
       scaleRaw: mRaw.scale,
       tip: mRaw.tip,

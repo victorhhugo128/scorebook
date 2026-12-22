@@ -289,10 +289,11 @@ measures:
 });
 
 describe('importers: chords', () => {
-  it('parses bar-delimited progressions with repeats and produces valid backing YAML', () => {
+  it('parses bar-delimited progressions with repeats and section markers into valid backing YAML', () => {
     const parsed = parseChordProgression('[A]\n| Dm7 | G7 | Cmaj7 | % |', 'C');
     expect(parsed.invalidChords).toEqual([]);
     expect(parsed.measures).toHaveLength(4);
+    expect(parsed.measures[0].section).toBe('A');
     expect(parsed.measures[3].chord).toBe('Cmaj7');
 
     const built = buildBackingYamlFromChords('| Dm7(2) G7(2) | Cmaj7 | A7 |', {
