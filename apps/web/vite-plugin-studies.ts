@@ -21,6 +21,16 @@ export interface StudiesPayload {
 const VIRTUAL_MODULE_ID = 'virtual:epart-studies';
 const RESOLVED_VIRTUAL_ID = '\0' + VIRTUAL_MODULE_ID;
 
+/** Appends `-2`, `-3`… when the file already exists, so saving never overwrites a study. */
+export function uniqueStudyFilename(studiesDir: string, filename: string): string {
+  const base = filename.replace(/\.epart\.yaml$/i, '');
+  let candidate = filename;
+  for (let n = 2; fs.existsSync(path.join(studiesDir, candidate)); n++) {
+    candidate = `${base}-${n}.epart.yaml`;
+  }
+  return candidate;
+}
+
 export function sanitizeStudyFilename(rawName: string): string {
   const withoutExt = rawName.replace(/\.epart\.yaml$/i, '').trim();
   const slug = withoutExt
@@ -247,7 +257,10 @@ export function studiesPlugin(options: { studiesDir: string }): Plugin {
                 return;
               }
 
-              const safeFilename = sanitizeStudyFilename(requestedName);
+              const safeFilename = uniqueStudyFilename(
+                studiesDir,
+                sanitizeStudyFilename(requestedName),
+              );
               const targetPath = path.resolve(studiesDir, safeFilename);
               if (!targetPath.startsWith(studiesDir + path.sep)) {
                 res.statusCode = 400;
@@ -259,7 +272,10 @@ export function studiesPlugin(options: { studiesDir: string }): Plugin {
               if (!fs.existsSync(studiesDir)) {
                 fs.mkdirSync(studiesDir, { recursive: true });
               }
-              fs.writeFileSync(targetPath, yaml.endsWith('\n') ? yaml : `${yaml}\n`, 'utf-8');
+              fs.writeFileSync(targetPath, yaml.endsWith('\n') ? yaml : `${yaml}\n`, {
+                encoding: 'utf-8',
+                flag: 'wx',
+              });
 
               const relativePath = path.relative(studiesDir, targetPath).replace(/\\/g, '/');
               const id = relativePath.replace(/\.epart\.yaml$/i, '');
