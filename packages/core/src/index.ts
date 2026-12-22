@@ -2,6 +2,7 @@ export * from './types.js';
 export * from './instruments.js';
 export * from './token-parser.js';
 export * from './harmony.js';
+export * from './chord-scales.js';
 export * from './parser.js';
 export * from './validator.js';
 export * from './measure-edit.js';

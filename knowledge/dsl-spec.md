@@ -35,7 +35,11 @@ measures:
 **Cifras (`chord`):** valem a grafia internacional (`Cmaj7`, `Bm7b5`) e a brasileira (`C7M`, `Bm7(b5)`, `Cº`, `C7/4`, `G7(b9/b13)`).
 - Número entre parênteses no fim é **duração em tempos** (`Dm7(2)`), exceto `(9)`, `(11)` e `(13)`, que são tensões. Para os dois: `C7(9)(2)`.
 - `C7(4)` significa C7 por 4 tempos; para a quarta suspensa, escreva `C7/4` ou `C7sus4`.
-- Em tom menor, sem `scale`, o motor usa o modo da menor natural (`Am7` → `A aeolian`) e a menor harmônica no V7 (`E7` → `E phrygian dominant`). Informe `scale` se quiser outra cor.
+- Sem `scale`, o motor escolhe a escala pelo tom e pelo contexto; informe `scale` só se quiser outra cor:
+  - Tom menor: modos da menor natural (`Am7` → `A aeolian`).
+  - Dominante que prepara acorde menor → `phrygian dominant`; maior → `mixolydian`.
+  - Substituto tritonal, `bVI7` e `bVII7` → `lydian dominant`; acorde maior emprestado (`Abmaj7` em Dó) → `lydian`.
+  - Tensões escritas têm prioridade: `G7(#11)` → `lydian dominant`, `G7alt` → `altered`.
 
 ## 2. Gramática dos Tokens (`notes`)
 

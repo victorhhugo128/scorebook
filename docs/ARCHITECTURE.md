@@ -107,12 +107,14 @@ flowchart LR
   Mantém estado de *carry-over* de duração dentro do compasso, suporta tercinas (`t`), pontuações (`.`), pausas (`r`), *ghost notes* (`x`) e ligaduras (`_`). Acordes unem notas com `+`: a primeira é o próprio evento e as demais ficam em `chordNotes`.
 - **`harmony.ts`**
   Integra a biblioteca `tonal` para:
-  - `parseChordSpecs` / `resolveChord` / `resolveScale` / `inferScaleForChord` (incluindo múltiplos acordes com duração explícita por compasso como `"Dm7(2) G7(2)"`).
+  - `parseChordSpecs` / `resolveChord` / `resolveScale` (incluindo múltiplos acordes com duração explícita por compasso como `"Dm7(2) G7(2)"`).
   - `classifyNoteRole` — classifica cada nota executada em `root | third | fifth | seventh | scale | outside` e retorna o rótulo de intervalo (`R`, `b3`, `3`, `5`, `b7`, `7`, etc.).
   - `buildFretboardMap` — gera o conjunto de `FretboardHighlight` sobre todas as cordas e casas do instrumento ativo para o acorde/escala vigente.
   - `generateCompVoicing` — calcula *voicings* polifônicos de acompanhamento dentro da região `C3–G4` (`MIDI 48–67`) com *voice leading* mínimo em relação ao acorde anterior, evitando mascaramento de frequências graves do baixo.
   - `analyzeProgression` dá a função de cada acorde olhando os dois seguintes: II cadencial secundário, dominantes secundárias, auxiliares, estendidas e deceptivas, substitutos tritonais e tipos de diminuto.
   - `normalizeChordSymbol` aceita também a cifra brasileira (`C7M`, `Cº`, `C7/4`, `G7(b9/b13)`).
+- **`chord-scales.ts`**
+  - `inferProgressionScales` escolhe a escala de cada acorde pelo tom, pelas tensões escritas e, nas dominantes, pelo acorde em que resolvem.
 - **`parser.ts`**
   Valida a estrutura YAML com `zod`, extrai números de linha via AST do pacote `yaml` para diagnósticos precisos e resolve cada compasso em `ResolvedMeasure` (com tempos absolutos em *quarter beats*, acordes segmentados, eventos resolvidos e *voicings*).
 - **`validator.ts`**

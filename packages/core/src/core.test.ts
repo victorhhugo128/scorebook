@@ -16,6 +16,7 @@ import {
   generateCompVoicing,
   generateGuideBassEvents,
   getInstrument,
+  inferProgressionScales,
   inferScaleForChord,
   inspectMidiBuffer,
   midiToPitch,
@@ -234,7 +235,6 @@ describe('chord notation used in Brazil', () => {
   });
 });
 
-
 describe('scales inferred in minor keys', () => {
   it('follows the natural minor, with the harmonic minor on the dominant', () => {
     const scales = Object.fromEntries(
@@ -256,6 +256,76 @@ describe('scales inferred in minor keys', () => {
       Am6: 'A melodic minor',
     });
     expect(inferScaleForChord('E7(13)', 'Am')).toBe('E mixolydian');
+  });
+
+  it('gives each dominant the scale of its function', () => {
+    const scaleOf = (key: string, chart: string, index = 1) =>
+      inferProgressionScales(chart.split(' '), key)[index];
+    // Preparing a minor chord or a major one
+    expect(scaleOf('C', 'C7M A7 Dm7 G7')).toBe('A phrygian dominant');
+    expect(scaleOf('C', 'C7M E7 F7M G7')).toBe('E phrygian dominant');
+    expect(scaleOf('C', 'C7M C7 F7M G7')).toBe('C mixolydian');
+    expect(scaleOf('C', 'C7M C7 Fm7 G7')).toBe('C phrygian dominant');
+    expect(scaleOf('C', 'C7M D7 G7 C7M')).toBe('D mixolydian');
+    expect(scaleOf('C', 'C7M E7 A7 D7 G7')).toBe('E mixolydian');
+    expect(scaleOf('Am', 'Am7 B7 E7')).toBe('B phrygian dominant');
+    expect(scaleOf('C', 'C E Am G')).toBe('E phrygian dominant');
+    // Substitutes and borrowed dominants
+    expect(scaleOf('C', 'Dm7 Db7 C7M')).toBe('Db lydian dominant');
+    expect(scaleOf('C', 'C7M Eb7 Dm7 G7')).toBe('Eb lydian dominant');
+    expect(scaleOf('C', 'C7M Bb7 C7M G7')).toBe('Bb lydian dominant');
+    expect(scaleOf('C', 'C7M Bb7 Eb7M G7')).toBe('Bb mixolydian');
+    // Blues keeps its sound
+    expect(inferProgressionScales(['C7', 'F7', 'G7'], 'C')).toEqual([
+      'C mixolydian',
+      'F mixolydian',
+      'G mixolydian',
+    ]);
+  });
+
+  it('lets written tensions decide the scale', () => {
+    const g7 = (tensions: string) => inferScaleForChord(`G7${tensions}`, 'C', { next: 'C7M' });
+    expect(g7('')).toBe('G mixolydian');
+    expect(g7('(13)')).toBe('G mixolydian');
+    expect(g7('(b9)')).toBe('G phrygian dominant');
+    expect(g7('(b9/b13)')).toBe('G phrygian dominant');
+    expect(g7('(b9/13)')).toBe('G mixolydian b9');
+    expect(g7('(#11)')).toBe('G lydian dominant');
+    expect(g7('(#5)')).toBe('G whole tone');
+    expect(g7('(#5/#9)')).toBe('G altered');
+    expect(g7('alt')).toBe('G altered');
+    expect(g7('(b9)/B')).toBe('G phrygian dominant');
+  });
+
+  it('uses lydian on borrowed major chords and melodic minor on minor sixths', () => {
+    expect(['Dbmaj7', 'Ebmaj7', 'Ab', 'Bb7M'].map((s) => inferScaleForChord(s, 'C'))).toEqual([
+      'Db lydian',
+      'Eb lydian',
+      'Ab lydian',
+      'Bb lydian',
+    ]);
+    expect(inferScaleForChord('Fm6', 'C')).toBe('F melodic minor');
+    expect(inferScaleForChord('Fm7', 'C')).toBe('F dorian');
+    expect(inferScaleForChord('Cm7', 'C')).toBe('C aeolian');
+  });
+
+  it('names only scales the engine can draw', () => {
+    const qualities = ['', '7', '7M', 'm', 'm7', 'm6', 'm(maj7)', 'm7b5', '°', '7M(#5)', '+', '7/4', '7(b9)'];
+    for (const key of ['C', 'Cm', undefined]) {
+      for (const root of ['C', 'Db', 'E', 'F#', 'G', 'Bb']) {
+        for (const quality of qualities) {
+          for (const next of ['F', 'Fm7', 'B7M', undefined]) {
+            const scale = inferScaleForChord(`${root}${quality}`, key, { next });
+            expect(resolveScale(scale!).valid, `${root}${quality}: ${scale}`).toBe(true);
+            const chromas = resolveScale(scale!).notes.map((n) => pitchToMidi(`${n}4`)! % 12);
+            const thirds = resolveChord(`${root}${quality}`).notes;
+            for (const note of thirds) {
+              expect(chromas, `${root}${quality} in ${scale}`).toContain(pitchToMidi(`${note}4`)! % 12);
+            }
+          }
+        }
+      }
+    }
   });
 
   it('keeps major keys as they were', () => {
@@ -280,7 +350,6 @@ describe('scales inferred in minor keys', () => {
     expect(document!.measures[0].chords[0].scale).toBe('A dorian');
   });
 });
-
 
 describe('parser & validator', () => {
   it('parses valid 5-string study, derives position-first pitches, and computes degrees', () => {

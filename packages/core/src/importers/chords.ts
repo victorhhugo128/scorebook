@@ -1,10 +1,6 @@
 import { getBackingStyleInfo } from '../backing-styles.js';
-import {
-  inferScaleForChord,
-  isDorianProgression,
-  parseChordSpecs,
-  resolveChord,
-} from '../harmony.js';
+import { inferProgressionScales } from '../chord-scales.js';
+import { parseChordSpecs, resolveChord } from '../harmony.js';
 import type { BackingStyle, CompInstrument, InstrumentId } from '../types.js';
 
 export interface ParsedProgressionMeasure {
@@ -63,19 +59,12 @@ export function parseChordProgression(
     .map((s) => s.trim())
     .filter(Boolean);
 
-  const symbols = segments
-    .filter((segment) => !segment.startsWith('['))
-    .flatMap((segment) => parseChordSpecs(segment.replace(/\|/g, ' ')))
-    .map((spec) => spec.symbol);
-  const dorian = isDorianProgression(symbols, key);
-
   let pendingSection: string | undefined;
   let previousChord = '';
 
-  const pushMeasure = (chord: string, scale?: string) => {
+  const pushMeasure = (chord: string) => {
     measures.push({
       chord,
-      scale,
       ...(pendingSection ? { section: pendingSection } : {}),
     });
     pendingSection = undefined;
@@ -101,11 +90,7 @@ export function parseChordProgression(
     for (const bar of rawBars) {
       if (bar === '%' || bar === '/') {
         if (previousChord) {
-          const specs = parseChordSpecs(previousChord);
-          const scales = specs
-            .map((s) => inferScaleForChord(s.symbol, key, dorian))
-            .filter((s): s is string => Boolean(s));
-          pushMeasure(previousChord, scales.length > 0 ? scales.join(' | ') : undefined);
+          pushMeasure(previousChord);
         }
         continue;
       }
@@ -114,7 +99,6 @@ export function parseChordProgression(
       if (specs.length === 0) continue;
 
       const barChords: string[] = [];
-      const barScales: string[] = [];
 
       for (const spec of specs) {
         if (spec.symbol === '%' || spec.symbol === '/') {
@@ -131,23 +115,22 @@ export function parseChordProgression(
         const formatted =
           spec.explicitBeats !== null ? `${spec.symbol}(${spec.explicitBeats})` : spec.symbol;
         barChords.push(formatted);
-
-        const inferred = inferScaleForChord(spec.symbol, key, dorian);
-        if (inferred) {
-          barScales.push(inferred);
-        }
       }
 
       if (barChords.length > 0) {
         const chordStr = barChords.join(' ');
         previousChord = chordStr;
-        pushMeasure(
-          chordStr,
-          barScales.length === barChords.length ? barScales.join(' | ') : undefined,
-        );
+        pushMeasure(chordStr);
       }
     }
   }
+
+  const symbols = measures.map((m) => parseChordSpecs(m.chord).map((spec) => spec.symbol));
+  const scales = inferProgressionScales(symbols.flat(), key);
+  measures.forEach((measure, idx) => {
+    const own = scales.splice(0, symbols[idx].length);
+    if (own.every(Boolean)) measure.scale = own.join(' | ');
+  });
 
   return { measures, invalidChords };
 }

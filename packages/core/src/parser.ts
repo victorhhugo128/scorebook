@@ -1,12 +1,11 @@
 import { isMap, isSeq, LineCounter, parseDocument as parseYamlDocument } from 'yaml';
 import { z } from 'zod';
+import { inferProgressionScales } from './chord-scales.js';
 import {
   analyzeProgression,
   buildFretboardMap,
   classifyNoteRole,
   generateCompVoicing,
-  inferScaleForChord,
-  isDorianProgression,
   parseChordSpecs,
   resolveChord,
   resolveScale,
@@ -475,10 +474,12 @@ export function parseEpartYaml(yamlText: string): InternalParseOutcome {
     return { events, beats };
   };
 
-  const dorian = isDorianProgression(
+  // Scales are inferred up front because each chord depends on the ones around it
+  const inferredScales = inferProgressionScales(
     raw.measures.flatMap((m) => parseChordSpecs(m.chord ?? '').map((spec) => spec.symbol)),
     raw.key,
   );
+  let chordCount = 0;
 
   for (let mIdx = 0; mIdx < raw.measures.length; mIdx++) {
     const mRaw = raw.measures[mIdx];
@@ -489,6 +490,8 @@ export function parseEpartYaml(yamlText: string): InternalParseOutcome {
     const chords: ChordSegment[] = [];
     if (mRaw.chord && mRaw.chord.trim()) {
       const specs = parseChordSpecs(mRaw.chord);
+      const firstChord = chordCount;
+      chordCount += specs.length;
       const explicitScales = mRaw.scale
         ? mRaw.scale.split('|').map((s) => s.trim()).filter(Boolean)
         : [];
@@ -531,7 +534,7 @@ export function parseEpartYaml(yamlText: string): InternalParseOutcome {
           }
 
           const explicitScaleName = explicitScales[cIdx] ?? (specs.length === 1 ? explicitScales[0] : undefined);
-          const scaleName = explicitScaleName ?? inferScaleForChord(spec.symbol, raw.key, dorian);
+          const scaleName = explicitScaleName ?? inferredScales[firstChord + cIdx];
           const scaleRes = scaleName ? resolveScale(scaleName) : undefined;
           if (explicitScaleName && scaleRes && !scaleRes.valid) {
             errors.push({
@@ -585,7 +588,7 @@ export function parseEpartYaml(yamlText: string): InternalParseOutcome {
           }
 
           const explicitScaleName = explicitScales[cIdx] ?? (specs.length === 1 ? explicitScales[0] : undefined);
-          const scaleName = explicitScaleName ?? inferScaleForChord(spec.symbol, raw.key, dorian);
+          const scaleName = explicitScaleName ?? inferredScales[firstChord + cIdx];
           const scaleRes = scaleName ? resolveScale(scaleName) : undefined;
           if (explicitScaleName && scaleRes && !scaleRes.valid) {
             errors.push({
