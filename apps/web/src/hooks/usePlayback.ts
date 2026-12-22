@@ -82,6 +82,8 @@ export function usePlayback(
   const [countIn, setCountInState] = useState<boolean>(loadStoredCountIn);
   const [rhythmMode, setRhythmModeState] = useState<RhythmTrainingMode>('normal');
   const [fillsEnabled, setFillsEnabledState] = useState<boolean>(true);
+  // What the player chose, as opposed to what the open study asks for
+  const preferredRef = useRef({ countIn, fills: fillsEnabled });
   const [guideBassMode, setGuideBassModeState] = useState<GuideBassMode>('off');
   const [loop, setLoopState] = useState<LoopConfig>({
     enabled: true,
@@ -138,15 +140,6 @@ export function usePlayback(
     };
   }, []);
 
-  // Persist countIn preference
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(COUNT_IN_STORAGE_KEY, String(countIn));
-    } catch {
-      // ignore storage errors
-    }
-  }, [countIn]);
-
   // Re-initialize document defaults when study changes or hot-reloads
   const lastStudyKeyRef = useRef<string>('');
   const lastMaxMeasureIdxRef = useRef<number>(0);
@@ -198,19 +191,13 @@ export function usePlayback(
         setMixerState(nextMixer);
         engine.setMixer(nextMixer);
 
-        if (doc.backing.count_in !== undefined) {
-          setCountInState(doc.backing.count_in);
-          engine.setCountIn(doc.backing.count_in);
-        } else {
-          engine.setCountIn(countIn);
-        }
+        const nextCountIn = doc.backing.count_in ?? preferredRef.current.countIn;
+        setCountInState(nextCountIn);
+        engine.setCountIn(nextCountIn);
 
-        if (doc.backing.fills !== undefined) {
-          setFillsEnabledState(doc.backing.fills);
-          engine.setFillsEnabled(doc.backing.fills);
-        } else {
-          engine.setFillsEnabled(fillsEnabled);
-        }
+        const nextFills = doc.backing.fills ?? preferredRef.current.fills;
+        setFillsEnabledState(nextFills);
+        engine.setFillsEnabled(nextFills);
       } else {
         setLoopState((prev) => {
           const wasFullPiece = prev.startMeasure === 0 && prev.endMeasure === prevMaxIdx;
@@ -282,6 +269,12 @@ export function usePlayback(
   }, []);
 
   const setCountIn = useCallback((enabled: boolean) => {
+    preferredRef.current.countIn = enabled;
+    try {
+      window.localStorage.setItem(COUNT_IN_STORAGE_KEY, String(enabled));
+    } catch {
+      // ignore storage errors
+    }
     setCountInState(enabled);
     engineRef.current?.setCountIn(enabled);
   }, []);
@@ -292,6 +285,7 @@ export function usePlayback(
   }, []);
 
   const setFillsEnabled = useCallback((enabled: boolean) => {
+    preferredRef.current.fills = enabled;
     setFillsEnabledState(enabled);
     engineRef.current?.setFillsEnabled(enabled);
   }, []);
