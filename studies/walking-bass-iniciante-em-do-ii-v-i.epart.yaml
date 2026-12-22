@@ -1,0 +1,50 @@
+title: "Walking Bass Iniciante em Dó (II-V-I)"
+mode: study
+instrument: bass_5_beadg
+key: C
+time: 4/4
+tempo:
+  default: 92
+  min: 60
+  max: 130
+backing:
+  style: jazz_swing
+  comp: rhodes
+  mix: { bass: 0.95, comp: 0.6, drums: 0.5 }
+  count_in: true
+
+measures:
+  - section: "A"
+    chord: Dm7
+    scale: D dorian
+    tip: "Comece no tempo 1 com a fundamental; mantenha as semínimas iguais e bem apoiadas."
+    notes: "D2/4@A5:1 F2/4@A8:4 A2/4@D7:3 C3/4@G5:1"
+  - chord: G7
+    scale: G mixolydian
+    tip: "O C#3 no 4º tempo é aproximação cromática por cima para a fundamental de Cmaj7."
+    notes: "G2/4@D5:2 B2/4@G4:1 D3/4@G7:4 C#3/4@G6:3"
+  - chord: Cmaj7
+    scale: C ionian
+    tip: "Arpejo ascendente C–E–G–B; o B2 conduz por semitom a C3 no próximo compasso."
+    notes: "C2/4@E8:4 E2/4@A7:3 G2/4@D5:1 B2/4@G4:1"
+  - chord: Cmaj7
+    scale: C ionian
+    tip: "Descida em arpejo; o E2 cai um tom inteiro e prepara a fundamental de Dm7."
+    notes: "C3/4@G5:2 B2/4@G4:1 G2/4@D5:2 E2/4@A7:4"
+  - section: "B"
+    chord: Dm7
+    scale: D dorian
+    tip: "Repita o padrão do compasso 1 com dinâmica mais suave para criar contraste."
+    notes: "D2/4@A5:1 F2/4@A8:4 A2/4@D7:3 C3/4@G5:1"
+  - chord: G7
+    scale: G mixolydian
+    tip: "Apoie o polegar da mão direita na corda B para abafar ressonâncias indesejadas."
+    notes: "G2/4@D5:2 B2/4@G4:1 D3/4@G7:4 C#3/4@G6:3"
+  - chord: Cmaj7
+    scale: C ionian
+    tip: "Arpejo ascendente; mantenha os dedos próximos às cordas e evite 'flying fingers'."
+    notes: "C2/4@E8:4 E2/4@A7:3 G2/4@D5:1 B2/4@G4:1"
+  - chord: Cmaj7
+    scale: C ionian
+    tip: "Cadência final: desça o arpejo e conclua firme na fundamental C2 — deixe respirar."
+    notes: "C3/4@G5:2 B2/4@G4:1 G2/4@D5:2 C2/4@E8:4"
