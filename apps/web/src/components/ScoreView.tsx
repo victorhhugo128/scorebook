@@ -17,13 +17,15 @@ import {
   Tuplet,
   Voice,
 } from 'vexflow';
-import type {
-  DurationDenom,
-  EpartDocument,
-  ResolvedMeasure,
-  ResolvedNoteEvent,
+import {
+  analyzeChordFunction,
+  type DurationDenom,
+  type EpartDocument,
+  type HarmonicFunctionInfo,
+  type ResolvedMeasure,
+  type ResolvedNoteEvent,
 } from '@epart/core';
-import { getIntervalColor, useTheme, type ThemeTokens } from '../theme';
+import { getHarmonicFunctionColor, getIntervalColor, useTheme, type ThemeTokens } from '../theme';
 import type { ScaffoldingSettings } from '../types/studies';
 
 export interface ScoreViewProps {
@@ -185,7 +187,7 @@ const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
     const vexKeySig = normalizeKeyForVexFlow(document.key);
 
     const svgHeight = useMemo(() => {
-      const topPadding = scaffolding.showChordsAndTips ? 34 : 18;
+      const topPadding = 6;
       const scoreHeight = showScore ? 108 : 0;
       const tabHeight = showTab ? (numStrings === 5 ? 92 : 80) : 0;
       const overlayExtra =
@@ -197,7 +199,6 @@ const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
       showScore,
       showTab,
       numStrings,
-      scaffolding.showChordsAndTips,
       scaffolding.showNoteNames,
       scaffolding.showDegrees,
       scaffolding.showFingering,
@@ -219,10 +220,11 @@ const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
       context.setFont('Inter', 11, '600');
       context.setStrokeStyle(theme.score.noteStroke);
       context.setFillStyle(theme.score.noteFill);
+      context.setBackgroundFillStyle(theme.score.bg);
 
-      const topY = scaffolding.showChordsAndTips ? 32 : 16;
+      const topY = 4;
       const scoreY = topY;
-      const tabY = showScore ? scoreY + 106 : topY + 6;
+      const tabY = showScore ? scoreY + 106 : topY + 14;
 
       let stave: Stave | null = null;
       let tabStave: TabStave | null = null;
@@ -261,6 +263,12 @@ const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
           tabStave.addTimeSignature(document.time.raw);
         }
         tabStave.setContext(context).draw();
+      }
+
+      if (stave && tabStave) {
+        const alignedStartX = Math.max(stave.getNoteStartX(), tabStave.getNoteStartX());
+        stave.setNoteStartX(alignedStartX);
+        tabStave.setNoteStartX(alignedStartX);
       }
 
       if (stave && tabStave && isFirstInRow) {
@@ -517,32 +525,57 @@ const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
       let scoreVoice: Voice | null = null;
       let tabVoice: Voice | null = null;
 
-      if (showScore && staveNotes.length > 0) {
+      if (showScore && stave && staveNotes.length > 0) {
+        staveNotes.forEach((sn) => sn.setStave(stave));
         scoreVoice = new Voice({
           num_beats: document.time.numerator,
           beat_value: document.time.denominator,
         }).setStrict(false);
         scoreVoice.addTickables(staveNotes);
+        scoreVoice.setStave(stave);
         voicesToFormat.push(scoreVoice);
       }
 
-      if (showTab && tabNotes.length > 0) {
+      if (showTab && tabStave && tabNotes.length > 0) {
+        tabNotes.forEach((tn) => tn.setStave(tabStave));
         tabVoice = new Voice({
           num_beats: document.time.numerator,
           beat_value: document.time.denominator,
         }).setStrict(false);
         tabVoice.addTickables(tabNotes);
+        tabVoice.setStave(tabStave);
         voicesToFormat.push(tabVoice);
       }
 
-      const referenceStave = stave ?? tabStave;
-      const noteStartX = referenceStave ? referenceStave.getNoteStartX() : 16;
-      const noteEndX = referenceStave ? referenceStave.getNoteEndX() : measureWidth - 10;
-      const formatWidth = Math.max(80, noteEndX - noteStartX - 18);
+      const noteStartX =
+        stave && tabStave
+          ? Math.max(stave.getNoteStartX(), tabStave.getNoteStartX())
+          : (stave ?? tabStave)?.getNoteStartX() ?? 16;
+      const noteEndX =
+        stave && tabStave
+          ? Math.min(stave.getNoteEndX(), tabStave.getNoteEndX())
+          : (stave ?? tabStave)?.getNoteEndX() ?? measureWidth - 10;
+      const formatWidth = Math.max(60, noteEndX - noteStartX - 18);
 
       if (voicesToFormat.length > 0) {
         const formatter = new Formatter();
         formatter.joinVoices(voicesToFormat).format(voicesToFormat, formatWidth);
+
+        // Guarantee pixel-exact horizontal pairing between each StaveNote and its TabNote
+        // (even when accidentals, dots, or multi-digit fret widths introduce small shifts)
+        if (stave && tabStave && scoreVoice && tabVoice) {
+          events.forEach((_, idx) => {
+            const sn = eventIndexToStaveNote.get(idx);
+            const tn = eventIndexToTabNote.get(idx);
+            if (!sn || !tn) return;
+            const scoreCenter = sn.getAbsoluteX() + sn.getGlyphWidth() / 2;
+            const tabCenter = tn.getAbsoluteX() + tn.getWidth() / 2;
+            const delta = scoreCenter - tabCenter;
+            if (Math.abs(delta) > 0.25) {
+              tn.setXShift(tn.getXShift() + delta);
+            }
+          });
+        }
       }
 
       if (stave && scoreVoice) {
@@ -602,21 +635,45 @@ const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
       const eventPositions: Record<string, number> = {};
 
       if (svgEl) {
-        // Ensure tab numbers have clean background halo matching score bg for legibility
-        const tabTexts = svgEl.querySelectorAll('.vf-tabnote text');
-        tabTexts.forEach((el) => {
-          el.setAttribute('fill', theme.score.tabText);
-          el.setAttribute('font-family', 'JetBrains Mono, monospace');
-          el.setAttribute('font-weight', '700');
-          el.setAttribute('font-size', '11');
+        // Style tab fret masks & numbers so VexFlow's clearRect matches the active theme background
+        const tabNoteGroups = svgEl.querySelectorAll('.vf-tabnote');
+        tabNoteGroups.forEach((group) => {
+          const texts = group.querySelectorAll('text');
+          const hasVisibleFret = Array.from(texts).some(
+            (t) => (t.textContent ?? '').trim().length > 0,
+          );
+          const rects = group.querySelectorAll('rect');
+          rects.forEach((rect) => {
+            if (!hasVisibleFret) {
+              rect.setAttribute('fill', 'none');
+              return;
+            }
+            const curY = Number.parseFloat(rect.getAttribute('y') ?? '0');
+            const curH = Number.parseFloat(rect.getAttribute('height') ?? '6');
+            const targetH = Math.max(curH, 12);
+            rect.setAttribute('y', String(curY - (targetH - curH) / 2));
+            rect.setAttribute('height', String(targetH));
+            rect.setAttribute('rx', '3');
+            rect.setAttribute('fill', theme.score.bg);
+          });
+          texts.forEach((el) => {
+            el.setAttribute('fill', theme.score.tabText);
+            el.setAttribute('font-family', 'JetBrains Mono, monospace');
+            el.setAttribute('font-weight', '700');
+            el.setAttribute('font-size', '11.5');
+          });
         });
 
-        // Tag each note group with data-event-id and capture X positions
+        // Tag each note group with data-event-id and capture center X positions
         events.forEach((ev, idx) => {
           const sn = eventIndexToStaveNote.get(idx);
           const tn = eventIndexToTabNote.get(idx);
-          const absX = sn ? sn.getAbsoluteX() : tn ? tn.getAbsoluteX() : noteStartX;
-          eventPositions[ev.id] = absX;
+          const centerX = sn
+            ? sn.getAbsoluteX() + sn.getGlyphWidth() / 2
+            : tn
+              ? tn.getAbsoluteX() + tn.getWidth() / 2
+              : noteStartX;
+          eventPositions[ev.id] = centerX;
 
           const scoreNode = svgEl.querySelector(`#vf-vf-score-${ev.id}, #vf-score-${ev.id}`);
           if (scoreNode) scoreNode.setAttribute('data-event-id', ev.id);
@@ -625,17 +682,6 @@ const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
         });
 
         const svgNs = 'http://www.w3.org/2000/svg';
-
-        // Measure number
-        const numText = window.document.createElementNS(svgNs, 'text');
-        numText.setAttribute('x', '6');
-        numText.setAttribute('y', '13');
-        numText.setAttribute('fill', theme.score.measureNumber);
-        numText.setAttribute('font-family', 'JetBrains Mono, monospace');
-        numText.setAttribute('font-size', '10');
-        numText.setAttribute('font-weight', '600');
-        numText.textContent = String(measure.number);
-        svgEl.appendChild(numText);
 
         // 8vb indicator under bass clef on first measure of row
         if (showScore && isFirstInRow) {
@@ -649,27 +695,6 @@ const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
           octText.setAttribute('font-weight', '700');
           octText.textContent = '8vb';
           svgEl.appendChild(octText);
-        }
-
-        // Chord symbols positioned by beat offset
-        if (scaffolding.showChordsAndTips && measure.chords.length > 0) {
-          const totalBeats = document.time.quarterBeats || 4;
-          for (const seg of measure.chords) {
-            const frac = seg.startBeat / totalBeats;
-            const chordX = Math.max(
-              noteStartX,
-              noteStartX + frac * Math.max(40, noteEndX - noteStartX),
-            );
-            const chordEl = window.document.createElementNS(svgNs, 'text');
-            chordEl.setAttribute('x', String(chordX));
-            chordEl.setAttribute('y', '22');
-            chordEl.setAttribute('fill', theme.score.chordText);
-            chordEl.setAttribute('font-family', 'Inter, sans-serif');
-            chordEl.setAttribute('font-size', '14');
-            chordEl.setAttribute('font-weight', '700');
-            chordEl.textContent = seg.symbol;
-            svgEl.appendChild(chordEl);
-          }
         }
       }
 
@@ -695,7 +720,6 @@ const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
       scaffolding.showNoteNames,
       scaffolding.showDegrees,
       scaffolding.showFingering,
-      scaffolding.showChordsAndTips,
       theme,
     ]);
 
@@ -725,12 +749,33 @@ const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
     const cursorX = useMemo(() => {
       if (!meta || !isCurrentMeasure) return null;
       if (activeEventId && meta.eventPositions[activeEventId] !== undefined) {
-        return meta.eventPositions[activeEventId] + 5;
+        return meta.eventPositions[activeEventId];
       }
       const totalBeats = document.time.quarterBeats || 4;
       const clampedBeat = Math.max(0, Math.min(totalBeats, activeBeat));
       return meta.noteStartX + (clampedBeat / totalBeats) * Math.max(20, meta.noteEndX - meta.noteStartX);
     }, [meta, isCurrentMeasure, activeEventId, activeBeat, document.time.quarterBeats]);
+
+    const resolvedHarmonicFunctions = useMemo<Array<HarmonicFunctionInfo | undefined>>(() => {
+      if (measure.chords.length === 0) return [];
+      const nextMeasure =
+        document.measures.length > 1
+          ? document.measures[(measure.index + 1) % document.measures.length]
+          : undefined;
+      return measure.chords.map((seg, idx) => {
+        if (seg.harmonicFunction) return seg.harmonicFunction;
+        if (!document.key) return undefined;
+        const nextSymbol =
+          measure.chords[idx + 1]?.symbol ?? nextMeasure?.chords[0]?.symbol;
+        return analyzeChordFunction(seg.symbol, document.key, nextSymbol);
+      });
+    }, [document.key, document.measures, measure.chords, measure.index]);
+
+    const showHeaderChords =
+      measure.chords.length > 0 &&
+      (scaffolding.showChordsAndTips ||
+        (scaffolding.showHarmonicFunction &&
+          resolvedHarmonicFunctions.some((fn) => Boolean(fn))));
 
     return (
       <div
@@ -745,23 +790,78 @@ const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
             : `Compasso ${measure.number} — Clique para definir loop`
         }
       >
-        <div ref={containerRef} />
-        {cursorX !== null && (isPlaying || activeEventId !== null) && (
-          <div
-            style={{
-              position: 'absolute',
-              top: 24,
-              bottom: 10,
-              left: cursorX,
-              width: 2.5,
-              borderRadius: 2,
-              background: theme.score.cursor,
-              boxShadow: `0 0 10px ${theme.score.cursor}`,
-              pointerEvents: 'none',
-              transform: 'translateX(-1px)',
-            }}
-          />
-        )}
+        <div className="score-measure-header">
+          <span className="score-measure-num" title={`Compasso ${measure.number}`}>
+            C.{measure.number}
+          </span>
+
+          {measure.section && (
+            <span className="score-measure-section">{measure.section}</span>
+          )}
+
+          {showHeaderChords && (
+            <div
+              className="score-chord-strip"
+              style={{
+                gridTemplateColumns: measure.chords
+                  .map((seg) => `${Math.max(0.5, seg.durationBeats)}fr`)
+                  .join(' '),
+              }}
+            >
+              {measure.chords.map((seg, idx) => {
+                const segActive =
+                  isCurrentMeasure &&
+                  activeBeat >= seg.startBeat - 1e-4 &&
+                  activeBeat < seg.startBeat + seg.durationBeats - 1e-4;
+                const fn = resolvedHarmonicFunctions[idx];
+                const fnColor = fn ? getHarmonicFunctionColor(theme, fn.category) : undefined;
+                return (
+                  <div key={idx} className="score-chord-item">
+                    {scaffolding.showChordsAndTips && (
+                      <span
+                        className={`score-chord-symbol${segActive ? ' active-chord' : ''}`}
+                      >
+                        {seg.symbol}
+                      </span>
+                    )}
+                    {scaffolding.showHarmonicFunction && fn && fnColor && (
+                      <span
+                        className="score-roman-badge"
+                        style={{
+                          color: fnColor,
+                          borderColor: fnColor,
+                        }}
+                        title={`${fn.roman} · ${fn.label}: ${fn.description}`}
+                      >
+                        {fn.roman}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <div className="score-measure-svg-host">
+          <div ref={containerRef} />
+          {cursorX !== null && (isPlaying || activeEventId !== null) && (
+            <div
+              style={{
+                position: 'absolute',
+                top: 6,
+                bottom: 8,
+                left: cursorX,
+                width: 2.5,
+                borderRadius: 2,
+                background: theme.score.cursor,
+                boxShadow: `0 0 10px ${theme.score.cursor}`,
+                pointerEvents: 'none',
+                transform: 'translateX(-1px)',
+              }}
+            />
+          )}
+        </div>
       </div>
     );
   },
@@ -784,6 +884,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
 }) => {
   const { theme } = useTheme();
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const currentMeasureRef = useRef<HTMLDivElement | null>(null);
   const [viewportWidth, setViewportWidth] = useState(960);
 
   useEffect(() => {
@@ -797,6 +898,16 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
+
+  // Smooth auto-scroll on longer chord charts (12/16/24/32 bars) while playing
+  useEffect(() => {
+    if (!isPlaying || document.measures.length <= 8) return;
+    currentMeasureRef.current?.scrollIntoView({
+      behavior: 'smooth',
+      block: 'nearest',
+      inline: 'nearest',
+    });
+  }, [activeMeasureIndex, isPlaying, document.measures.length]);
 
   const hasWrittenNotes = useMemo(
     () => document.measures.some((m) => m.events.length > 0),
@@ -861,7 +972,11 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
 
       <div className="score-viewport" ref={containerRef}>
         {!hasWrittenNotes || (!scaffolding.showScore && !scaffolding.showTab) ? (
-          <div className="backing-chart-grid">
+          <div
+            className={`backing-chart-grid${
+              document.measures.length >= 8 ? ' is-realbook-4col' : ''
+            }`}
+          >
             {document.measures.map((measure) => {
               const isCurrent = measure.index === activeMeasureIndex;
               const inLoop =
@@ -874,81 +989,115 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
                 : -1;
 
               return (
-                <div
-                  key={measure.index}
-                  className={`backing-measure-cell${inLoop ? ' in-loop' : ''}${
-                    isCurrent ? ' is-current' : ''
-                  }`}
-                  onClick={(e) => onMeasureClick(measure.index, e.shiftKey)}
-                >
-                  <div className="backing-measure-num">
-                    <span>Compasso {measure.number}</span>
-                    {inLoop && (
-                      <span
-                        style={{
-                          color: theme.score.loopBorder,
-                          fontWeight: 700,
-                        }}
-                      >
-                        LOOP
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="backing-chord-row">
-                    {measure.chords.length > 0 ? (
-                      measure.chords.map((seg, idx) => {
-                        const segActive =
-                          isCurrent &&
-                          activeBeat >= seg.startBeat - 1e-4 &&
-                          activeBeat < seg.startBeat + seg.durationBeats - 1e-4;
-                        return (
-                          <div key={idx}>
-                            <div
-                              className={`backing-chord-symbol${
-                                segActive ? ' active-chord' : ''
-                              }`}
-                            >
-                              {seg.symbol}
-                            </div>
-                            {scaffolding.showChordsAndTips && seg.scale && (
-                              <div className="backing-scale-label">{seg.scale}</div>
-                            )}
-                          </div>
-                        );
-                      })
-                    ) : (
-                      <div className="backing-chord-symbol">—</div>
-                    )}
-                  </div>
-
-                  <div
-                    className="backing-beats-bar"
-                    style={{ gridTemplateColumns: `repeat(${beatCount}, 1fr)` }}
-                  >
-                    {Array.from({ length: beatCount }, (_, bIdx) => (
-                      <div
-                        key={bIdx}
-                        className={`backing-beat-pip${
-                          isCurrent && isPlaying && activeBeatSlot === bIdx ? ' active' : ''
-                        }`}
-                      />
-                    ))}
-                  </div>
-
-                  {scaffolding.showChordsAndTips && measure.tip && (
-                    <div
-                      style={{
-                        fontSize: 11,
-                        lineHeight: 1.4,
-                        color: theme.score.tipText,
-                        marginTop: 2,
-                      }}
-                    >
-                      {measure.tip}
+                <React.Fragment key={measure.index}>
+                  {measure.section && (
+                    <div className="backing-section-divider">
+                      <span className="backing-section-tag">{measure.section}</span>
+                      <span className="backing-section-line" />
                     </div>
                   )}
-                </div>
+                  <div
+                    ref={isCurrent ? currentMeasureRef : undefined}
+                    className={`backing-measure-cell${inLoop ? ' in-loop' : ''}${
+                      isCurrent ? ' is-current' : ''
+                    }`}
+                    onClick={(e) => onMeasureClick(measure.index, e.shiftKey)}
+                  >
+                    <div className="backing-measure-num">
+                      <span>Compasso {measure.number}</span>
+                      {inLoop && (
+                        <span
+                          style={{
+                            color: theme.score.loopBorder,
+                            fontWeight: 700,
+                          }}
+                        >
+                          LOOP
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="backing-chord-row">
+                      {measure.chords.length > 0 ? (
+                        measure.chords.map((seg, idx) => {
+                          const segActive =
+                            isCurrent &&
+                            activeBeat >= seg.startBeat - 1e-4 &&
+                            activeBeat < seg.startBeat + seg.durationBeats - 1e-4;
+                          const fn = seg.harmonicFunction;
+                          const fnColor = fn
+                            ? getHarmonicFunctionColor(theme, fn.category)
+                            : undefined;
+                          return (
+                            <div key={idx} className="backing-chord-item">
+                              <div className="backing-chord-headline">
+                                <div
+                                  className={`backing-chord-symbol${
+                                    segActive ? ' active-chord' : ''
+                                  }`}
+                                >
+                                  {seg.symbol}
+                                </div>
+                                {scaffolding.showHarmonicFunction && fn && fnColor && (
+                                  <span
+                                    className="backing-roman-badge"
+                                    style={{
+                                      color: fnColor,
+                                      borderColor: fnColor,
+                                    }}
+                                    title={`${fn.roman} · ${fn.label}: ${fn.description}`}
+                                  >
+                                    {fn.roman}
+                                  </span>
+                                )}
+                              </div>
+                              {scaffolding.showHarmonicFunction && fn && fnColor && (
+                                <div
+                                  className="backing-function-label"
+                                  style={{ color: fnColor }}
+                                >
+                                  {fn.label}
+                                </div>
+                              )}
+                              {scaffolding.showChordsAndTips && seg.scale && (
+                                <div className="backing-scale-label">{seg.scale}</div>
+                              )}
+                            </div>
+                          );
+                        })
+                      ) : (
+                        <div className="backing-chord-symbol">—</div>
+                      )}
+                    </div>
+
+                    <div
+                      className="backing-beats-bar"
+                      style={{ gridTemplateColumns: `repeat(${beatCount}, 1fr)` }}
+                    >
+                      {Array.from({ length: beatCount }, (_, bIdx) => (
+                        <div
+                          key={bIdx}
+                          className={`backing-beat-pip${
+                            isCurrent && isPlaying && activeBeatSlot === bIdx ? ' active' : ''
+                          }`}
+                        />
+                      ))}
+                    </div>
+
+                    {scaffolding.showChordsAndTips && measure.tip && (
+                      <div
+                        style={{
+                          fontSize: 11,
+                          lineHeight: 1.4,
+                          color: theme.score.tipText,
+                          marginTop: 2,
+                        }}
+                      >
+                        {measure.tip}
+                      </div>
+                    )}
+                  </div>
+                </React.Fragment>
               );
             })}
           </div>

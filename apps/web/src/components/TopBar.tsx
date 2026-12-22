@@ -23,6 +23,7 @@ const OVERLAY_TOGGLES: Array<{ key: keyof ScaffoldingSettings; label: string }> 
   { key: 'showDegrees', label: 'Graus' },
   { key: 'showFingering', label: 'Dedilhado' },
   { key: 'showChordsAndTips', label: 'Cifras/Dicas' },
+  { key: 'showHarmonicFunction', label: 'Funções' },
 ];
 
 export const TopBar: React.FC<TopBarProps> = ({

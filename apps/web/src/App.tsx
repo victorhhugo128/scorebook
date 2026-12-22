@@ -25,6 +25,7 @@ const DEFAULT_SCAFFOLDING: ScaffoldingSettings = {
   showDegrees: true,
   showFingering: true,
   showChordsAndTips: true,
+  showHarmonicFunction: true,
 };
 
 function loadScaffolding(): ScaffoldingSettings {

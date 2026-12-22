@@ -1,6 +1,37 @@
 import { useCallback, useEffect, useState } from 'react';
+import { analyzeChordFunction } from '@epart/core';
 import { initialStudiesPayload } from 'virtual:epart-studies';
 import type { StudiesPayload, StudyEntry } from '../types/studies';
+
+function hydrateStudyHarmonicFunctions(studies: StudyEntry[]): StudyEntry[] {
+  return studies.map((entry) => {
+    const doc = entry.validation.document;
+    if (!doc || !doc.key) return entry;
+    const allSegments = doc.measures.flatMap((m) => m.chords);
+    if (!allSegments.some((seg) => !seg.harmonicFunction)) return entry;
+
+    for (let i = 0; i < allSegments.length; i++) {
+      const curr = allSegments[i];
+      if (!curr.harmonicFunction) {
+        const next =
+          allSegments.length > 1 ? allSegments[(i + 1) % allSegments.length] : undefined;
+        curr.harmonicFunction = analyzeChordFunction(curr.symbol, doc.key, next?.symbol);
+      }
+    }
+    return entry;
+  });
+}
+
+export interface DeleteStudyResponse {
+  ok: boolean;
+  error?: string;
+}
+
+export interface SaveStudyResponse {
+  ok: boolean;
+  filename?: string;
+  error?: string;
+}
 
 export interface UseStudiesReturn {
   studies: StudyEntry[];
@@ -11,7 +42,9 @@ export interface UseStudiesReturn {
 }
 
 export function useStudies(): UseStudiesReturn {
-  const [studies, setStudies] = useState<StudyEntry[]>(initialStudiesPayload.studies);
+  const [studies, setStudies] = useState<StudyEntry[]>(() =>
+    hydrateStudyHarmonicFunctions(initialStudiesPayload.studies),
+  );
   const [updatedAt, setUpdatedAt] = useState<number>(initialStudiesPayload.updatedAt);
   const [lastChangeLabel, setLastChangeLabel] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -23,7 +56,7 @@ export function useStudies(): UseStudiesReturn {
       const res = await fetch('/api/studies', { cache: 'no-store' });
       if (!res.ok) return;
       const data = (await res.json()) as StudiesPayload;
-      setStudies(data.studies);
+      setStudies(hydrateStudyHarmonicFunctions(data.studies));
       setUpdatedAt(data.updatedAt);
       if (reason) {
         setLastChangeLabel(reason);

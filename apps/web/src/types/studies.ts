@@ -22,4 +22,5 @@ export interface ScaffoldingSettings {
   showDegrees: boolean;
   showFingering: boolean;
   showChordsAndTips: boolean;
+  showHarmonicFunction: boolean;
 }
