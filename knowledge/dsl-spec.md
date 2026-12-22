@@ -72,5 +72,5 @@ measures:
 4. **Modo `backing`:** `notes` é opcional; basta informar `chord` (e opcionalmente `scale`).
 5. **Sempre valide via CLI:**
    ```bash
-   npm run epart -- validate studies/meu-estudo.epart.yaml
+   npm run epart -- validate data/studies/meu-estudo.epart.yaml
    ```

@@ -1,11 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { validateEpartYaml } from '@epart/core';
 import { reuseUnchanged } from './library';
+import { changeSettings, EMPTY_PRACTICE, recordPractice } from './practice-data';
 import {
-  addPracticeTime,
-  addReachedBpm,
   formatLastPracticed,
   formatPracticeTime,
+  progressByStudy,
   progressSummary,
   sortByRecent,
   sustainedBpm,
@@ -15,8 +15,7 @@ import {
   applyStored,
   changesFrom,
   defaultSettings,
-  loadStudySettings,
-  saveStudySettings,
+  type StoredSettings,
 } from './study-settings';
 import type { StudyEntry } from './types/studies';
 
@@ -30,43 +29,40 @@ function entry(id: string, measures = 8, extra = ''): StudyEntry {
 const documentOf = (...args: Parameters<typeof entry>) => entry(...args).validation.document!;
 
 describe('study settings', () => {
+  let data = EMPTY_PRACTICE;
+  const save = (id: string, changes: StoredSettings) => (data = changeSettings(data, id, changes, 1));
+  const load = (id: string) => data.settings[id]?.value ?? {};
   beforeEach(() => {
-    const data = new Map<string, string>();
-    vi.stubGlobal('window', {
-      localStorage: {
-        getItem: (key: string) => data.get(key) ?? null,
-        setItem: (key: string, value: string) => data.set(key, value),
-      },
-    });
+    data = EMPTY_PRACTICE;
   });
 
   const defaults = defaultSettings(documentOf('a'));
 
   it('brings back what the player changed, for that study only', () => {
-    saveStudySettings('a', changesFrom(defaults, { bpm: 95 }));
-    saveStudySettings(
+    save('a', changesFrom(defaults, { bpm: 95 }));
+    save(
       'a',
       changesFrom(defaults, { loop: { enabled: true, startMeasure: 2, endMeasure: 3 } }),
     );
-    saveStudySettings(
+    save(
       'a',
       changesFrom(defaults, { mixer: { ...defaults.mixer, drums: 0.2, muteComp: true } }),
     );
-    expect(applyStored(defaults, loadStudySettings('a'))).toEqual({
+    expect(applyStored(defaults, load('a'))).toEqual({
       bpm: 95,
       loop: { enabled: true, startMeasure: 2, endMeasure: 3 },
       ramp: defaults.ramp,
       mixer: { ...defaults.mixer, drums: 0.2, muteComp: true },
     });
-    expect(applyStored(defaults, loadStudySettings('b'))).toEqual(defaults);
+    expect(applyStored(defaults, load('b'))).toEqual(defaults);
   });
 
   it('forgets a setting that goes back to what the file asks for', () => {
-    saveStudySettings('a', changesFrom(defaults, { bpm: 95 }));
-    saveStudySettings('a', changesFrom(defaults, { bpm: 80 }));
+    save('a', changesFrom(defaults, { bpm: 95 }));
+    save('a', changesFrom(defaults, { bpm: 80 }));
     const faster = defaultSettings(documentOf('a', 8, ''));
     faster.bpm = 100;
-    expect(applyStored(faster, loadStudySettings('a')).bpm).toBe(100);
+    expect(applyStored(faster, load('a')).bpm).toBe(100);
   });
 
   it('fits the loop to a study that changed length', () => {
@@ -79,23 +75,41 @@ describe('study settings', () => {
     expect(applyStored(shorter, part).loop).toEqual({ enabled: true, startMeasure: 4, endMeasure: 5 });
     expect(applyStored(tiny, part).loop).toEqual({ enabled: true, startMeasure: 0, endMeasure: 1 });
   });
-
-  it('works without a storage', () => {
-    vi.stubGlobal('window', {});
-    saveStudySettings('a', { bpm: 95 });
-    expect(loadStudySettings('a')).toEqual({});
-  });
 });
 
 describe('progress', () => {
   const noon = new Date(2026, 4, 10, 12).getTime();
 
-  it('adds up time and keeps the fastest tempo', () => {
-    let log = addPracticeTime({}, 'a', 30, 1);
-    log = addReachedBpm(log, 'a', 90, 2);
-    log = addPracticeTime(log, 'a', 40, 3);
-    log = addReachedBpm(log, 'a', 70, 4);
-    expect(log).toEqual({ a: { seconds: 70, lastAt: 3, maxBpm: 90 } });
+  const minute = 60_000;
+
+  it('keeps short pauses in one session and starts another after a long one', () => {
+    let data = recordPractice(EMPTY_PRACTICE, 'a', { seconds: 30 }, noon);
+    data = recordPractice(data, 'b', { seconds: 5 }, noon + minute);
+    data = recordPractice(data, 'a', { bpm: 90 }, noon + 2 * minute);
+    data = recordPractice(data, 'a', { seconds: 40 }, noon + 5 * minute);
+    data = recordPractice(data, 'a', { bpm: 70 }, noon + 6 * minute);
+    data = recordPractice(data, 'a', { seconds: 20, bpm: 80 }, noon + 60 * minute);
+    expect(Object.values(data.sessions).filter((s) => s.studyId === 'a')).toEqual([
+      { studyId: 'a', startedAt: noon - 30_000, endedAt: noon + 5 * minute, seconds: 70, maxBpm: 90 },
+      {
+        studyId: 'a',
+        startedAt: noon + 60 * minute - 20_000,
+        endedAt: noon + 60 * minute,
+        seconds: 20,
+        maxBpm: 80,
+      },
+    ]);
+    expect(progressByStudy(data.sessions)).toEqual({
+      a: { seconds: 90, lastAt: noon + 60 * minute, maxBpm: 90 },
+      b: { seconds: 5, lastAt: noon + minute },
+    });
+  });
+
+  it('starts another session when the day changes', () => {
+    const midnight = new Date(2026, 4, 11).getTime();
+    let data = recordPractice(EMPTY_PRACTICE, 'a', { seconds: 5 }, midnight - minute);
+    data = recordPractice(data, 'a', { seconds: 5 }, midnight + minute);
+    expect(Object.keys(data.sessions)).toHaveLength(2);
   });
 
   it('only credits a tempo that lasts', () => {

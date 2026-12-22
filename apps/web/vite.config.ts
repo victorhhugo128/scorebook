@@ -2,9 +2,12 @@ import path from 'node:path';
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import { aiPlugin } from './vite-plugin-ai.ts';
+import { practicePlugin } from './vite-plugin-practice.ts';
 import { studiesPlugin } from './vite-plugin-studies.ts';
 
 const rootDir = path.resolve(__dirname, '../..');
+// Personal, so out of git
+const dataDir = path.join(rootDir, 'data');
 
 export default defineConfig(({ mode }) => ({
   // Vite restarts the server when the `.env` in here changes
@@ -12,7 +15,10 @@ export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
     studiesPlugin({
-      studiesDir: path.join(rootDir, 'studies'),
+      studiesDir: path.join(dataDir, 'studies'),
+    }),
+    practicePlugin({
+      file: path.join(dataDir, 'progress.json'),
     }),
     aiPlugin({
       knowledgeDir: path.join(rootDir, 'knowledge'),

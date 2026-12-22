@@ -10,7 +10,7 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
 
 1. **Formato `.epart.yaml` (DSL otimizada para IA) + Validador Determinístico (`@epart/core`)** — sintaxe compacta em altura real (*concert pitch*) com herança rítmica, modos *pitch-first* e *posição-first*, cálculo automático de teoria/intervalos/voicings e validação musical e ergonômica.
 2. **Fluxo Agente-First no Terminal (`@epart/cli` + `knowledge/`)** — comandos para validar estudos, importar cifras, inspecionar arquivos MIDI e consultar estatísticas, apoiados por uma base de conhecimento modular por instrumento.
-3. **Estúdio Web Interativo (`@epart/web`)** — leitor com *hot-reload* automático sobre a pasta `studies/`, partitura + tablatura via VexFlow, braço interativo SVG de 4 a 6 cordas, teclado de piano, motor de áudio Web Audio com SoundFonts + fallback sintetizado, mixer de 3 canais, ferramentas de treino e **Toque Livre** (laboratório de progressões e criação de backing tracks).
+3. **Estúdio Web Interativo (`@epart/web`)** — leitor com *hot-reload* automático sobre a pasta `data/studies/`, partitura + tablatura via VexFlow, braço interativo SVG de 4 a 6 cordas, teclado de piano, motor de áudio Web Audio com SoundFonts + fallback sintetizado, mixer de 3 canais, ferramentas de treino e **Toque Livre** (laboratório de progressões e criação de backing tracks).
 
 ---
 
@@ -49,9 +49,9 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
   - **Biblioteca** (`#/biblioteca`): todos os estudos, com busca, favoritos e filtros por tipo, instrumento, tom e nível. **Continuar** abre o último estudo praticado, e a lista pode ser ordenada pelos mais recentes.
   - **Praticar** (`#/praticar/<estudo>`): a partitura e os controles de reprodução. O app abre aqui, no último estudo. Troque de estudo pelas setas ou pela lista `☰`.
   - **Toque Livre** (`#/toque-livre`): o laboratório de progressões.
-- **Hot-Reload em tempo real sobre `studies/`:** salvar, criar ou remover qualquer `.epart.yaml` em `studies/` atualiza o navegador instantaneamente, exibindo inclusive erros/avisos de validação na tela (`DiagnosticsPanel`).
+- **Hot-Reload em tempo real sobre `data/studies/`:** salvar, criar ou remover qualquer `.epart.yaml` em `data/studies/` atualiza o navegador instantaneamente, exibindo inclusive erros/avisos de validação na tela (`DiagnosticsPanel`).
 - **Deletar com volta:** depois de deletar um estudo, o aviso oferece **Desfazer** por 10 segundos, e o arquivo volta idêntico.
-- **Memória de cada estudo** (salva no navegador): BPM, loop, rampa e mixer voltam como você deixou. O app também registra o tempo praticado, a última vez e o maior BPM mantido por 4 compassos seguidos.
+- **Memória de cada estudo:** BPM, loop, rampa e mixer voltam como você deixou. O app também registra cada sessão de prática, com data, duração e o maior BPM mantido por 4 compassos seguidos. Tudo fica em `data/progress.json`, igual em qualquer navegador deste computador; sem o servidor local, fica no navegador até ele voltar.
 - **Scaffolding Progressivo (camadas ligáveis/desligáveis com persistência):**
   - Painéis: `Partitura` (Clave de Fá `8vb`), `Tablatura` e `Braço` interativo (teclado, no piano).
   - Menu `Exibir`: cifras e dicas por compasso, funções harmônicas, nomes das notas, graus / intervalos (`R`, `b3`, `3`, `5`, `b7`, `7`) e dedilhado (`1–4`).
@@ -73,14 +73,14 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
   - **Mixer 3 canais:** volume + *Mute* independentes para **Instrumento**, **Harmonia** (Rhodes/Violão) e **Ritmo** (bateria/metrônomo).
   - **Ferramentas de treino:** atalho `Espaço` (Play/Pause; `Shift + Espaço` pula a contagem), controle de BPM (40%–150%) e **Loop de compassos** sempre à mão; no painel `Treino`, **Contagem inicial (*count-in*)** de 1 compasso, metade/dobro do tempo, modo de ritmo e **Rampa de BPM** (`+N BPM` automático a cada volta do loop até o alvo).
 - **Toque Livre (`LiveLab` — laboratório ao vivo):**
-  - Não depende de estudo ou track selecionada: a progressão existe só em memória até você clicar em **Salvar**, que grava em `studies/` o que está tocando (acordes, tom, estilo, BPM atual, count-in e viradas), sem sobrescrever arquivos existentes.
+  - Não depende de estudo ou track selecionada: a progressão existe só em memória até você clicar em **Salvar**, que grava em `data/studies/` o que está tocando (acordes, tom, estilo, BPM atual, count-in e viradas), sem sobrescrever arquivos existentes.
   - Presets por categoria (campos, linhas e marchas modulantes, blues, jazz e bossa, grooves), editor livre de cifras, 4 ou 5 cordas, cama harmônica, fórmula de compasso, baixo-guia e cópia do YAML.
   - Gera progressões na hora (botão ou tecla `G`); durante a reprodução, a nova entra no fim da volta, ou imediatamente com **Entrar agora**.
   - Motor de harmonia funcional: sorteia progressões consagradas com peso maior para as mais comuns, separadas em diatônico, intermediário e jazz, ajustadas pelo estilo e pela conexão com o acorde anterior. O vocabulário e os pesos ficam em `packages/core/src/importers/harmony-vocabulary.ts`.
   - Ao fechar o loop pode repetir, trazer uma nova progressão, subir um semitom ou andar em ciclo de 4ªs, a cada 1, 2 ou 4 voltas.
 
 - **Gerar estudo com IA (servidor dev):**
-  - Descreva o estudo na Biblioteca, em **Gerar estudo com IA**; a IA escreve o `.epart.yaml` com base nos guias do instrumento escolhido, o validador devolve erros e avisos de ergonomia para correção (até 3 tentativas) e o resultado é salvo em `studies/` e aberto.
+  - Descreva o estudo na Biblioteca, em **Gerar estudo com IA**; a IA escreve o `.epart.yaml` com base nos guias do instrumento escolhido, o validador devolve erros e avisos de ergonomia para correção (até 3 tentativas) e o resultado é salvo em `data/studies/` e aberto.
   - A chamada parte do servidor local, então a credencial nunca chega ao navegador. O uso é cobrado na sua conta do serviço de IA.
 
 - **Conversar com a IA sobre um estudo (servidor dev):**
@@ -137,8 +137,8 @@ npm run dev
 
 Abra o endereço exibido pelo Vite (por padrão **`http://localhost:5173`**).
 
-- Os estudos da pasta `studies/` aparecem automaticamente na **Biblioteca**.
-- Qualquer edição em `studies/*.epart.yaml` recarrega a partitura e o braço automaticamente sem precisar atualizar a página.
+- Os estudos da pasta `data/studies/` aparecem automaticamente na **Biblioteca**.
+- Qualquer edição em `data/studies/*.epart.yaml` recarrega a partitura e o braço automaticamente sem precisar atualizar a página.
 - Clique em **`Toque Livre`** para improvisar sobre progressões geradas na hora e salvar as que quiser guardar.
 - Pressione **`Espaço`** para iniciar/pausar a reprodução.
 
@@ -166,17 +166,17 @@ O campo **Esforço da IA**, no gerador e na conversa, define quanto o modelo pen
 > Certifique-se de ter rodado `npm run build` ao menos uma vez para gerar `packages/cli/dist/index.js`.
 
 ```bash
-# Validar todos os estudos da pasta studies/
-npm run epart -- validate studies/
+# Validar todos os estudos da pasta data/studies/
+npm run epart -- validate data/studies/
 
 # Validar um arquivo específico com saída em JSON (ideal para agentes de IA)
-npm run epart -- validate studies/01-campo-harmonico-c-maior.epart.yaml --json
+npm run epart -- validate data/studies/meu-ii-v-i.epart.yaml --json
 
 # Exibir resumo detalhado (extensão de notas, casas, cordas, acordes, duração)
-npm run epart -- info studies/02-ii-v-i-bossa-5cordas.epart.yaml
+npm run epart -- info data/studies/meu-ii-v-i.epart.yaml
 
-# Gerar um backing a partir de uma cifra e salvar diretamente em studies/
-npm run epart -- from-chords "| Dm7 | G7 | Cmaj7 | A7 |" --key C --instrument bass_5_beadg --style bossa --comp rhodes --tempo 92 --out studies/meu-ii-v-i.epart.yaml
+# Gerar um backing a partir de uma cifra e salvar diretamente em data/studies/
+npm run epart -- from-chords "| Dm7 | G7 | Cmaj7 | A7 |" --key C --instrument bass_5_beadg --style bossa --comp rhodes --tempo 92 --out data/studies/meu-ii-v-i.epart.yaml
 
 # Inspecionar um arquivo MIDI para extrair faixas, acordes estimados e linha de baixo
 npm run epart -- midi-inspect caminho/para/musica.mid
@@ -200,24 +200,21 @@ npm run build
 npm run preview -w @epart/web
 ```
 
-> Nota: o botão **"Salvar em `studies/`"** e o *hot-reload* utilizam o middleware de desenvolvimento do Vite (`npm run dev`). Na build estática (`preview`), o aplicativo funciona integralmente com os estudos empacotados e o botão **"Copiar `.epart.yaml`"**.
+> Nota: o botão **Salvar** e o *hot-reload* utilizam o middleware de desenvolvimento do Vite (`npm run dev`). Na build estática (`preview`), o aplicativo funciona integralmente com os estudos empacotados e o botão **"Copiar `.epart.yaml`"**.
 
 ---
 
-## Estudos Iniciais Incluídos (`studies/`)
+## Seus Dados (`data/`)
 
-| Arquivo | Modo | Instrumento | Descrição |
-| --- | --- | --- | --- |
-| `01-campo-harmonico-c-maior.epart.yaml` | `study` | 5 cordas (`BEADG`) | Arpejos tétrades do campo harmônico de Dó maior |
-| `02-ii-v-i-bossa-5cordas.epart.yaml` | `study` | 5 cordas (`BEADG`) | Cadência `II–V–I` em Bossa Nova explorando a corda `B` |
-| `03-independencia-1324.epart.yaml` | `study` | 5 cordas (`BEADG`) | Drill técnico 1-3-2-4 com rampa automática de BPM |
-| `04-backing-campo-g-maior.epart.yaml` | `backing` | 5 cordas (`BEADG`) | Play-along do campo harmônico de Sol maior com violão e bateria |
-| `05-walking-blues-f-4cordas.epart.yaml` | `study` | 4 cordas (`EADG`) | Walking bass sobre blues de 12 compassos em Fá |
-| `06-funk-em-ghost-notes.epart.yaml` | `study` | 5 cordas (`BEADG`) | Groove de funk com *ghost notes*, *staccato* e *hammer-ons* |
-| `07-pop-tonica-quinta-oitava-4cordas.epart.yaml` | `study` | 4 cordas (`EADG`) | Forma tônica–5ª–oitava em `I–V–vi–IV` |
-| `08-guitarra-ii-v-i-em-fa.epart.yaml` | `study` | Guitarra | `II–V–I` com tétrades compactas |
-| `09-violao-dedilhado-c-am-f-g.epart.yaml` | `study` | Violão | Dedilhado sobre acordes abertos |
-| `10-piano-melodia-e-acordes-em-c.epart.yaml` | `study` | Piano | Melodia e acordes a duas mãos |
+Os estudos, as *backing tracks* e o progresso são pessoais: ficam só no seu computador, na pasta `data/`, que o git ignora.
+
+| Caminho | Conteúdo |
+| --- | --- |
+| `data/studies/` | Estudos e *backing tracks* (`.epart.yaml`) |
+| `data/progress.json` | Sessões de prática com data, favoritos e ajustes de cada estudo |
+
+- **Backup:** copie a pasta `data/` para um lugar seguro, como um drive na nuvem. O git não guarda mais versões desses arquivos.
+- **Instalação nova:** a pasta é criada por `npm run dev` e começa vazia. Crie estudos com a IA, com o **Toque Livre** ou com `epart from-chords`.
 
 ---
 
@@ -237,7 +234,7 @@ e-partitura/
 │   ├── bass/                     # Guias de contrabaixo
 │   ├── guitar/                   # Guias de guitarra e violão
 │   └── piano/                    # Guias de piano
-├── studies/                      # Estudos .epart.yaml observados com hot-reload
+├── data/                         # Pessoal, fora do git: data/studies/ (com hot-reload) e progress.json
 ├── packages/
 │   ├── core/                     # @epart/core — DSL, teoria, validador, backing, importadores
 │   └── cli/                      # @epart/cli  — binário `epart` (validate, from-chords, midi-inspect, info)

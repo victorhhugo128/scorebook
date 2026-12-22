@@ -8,7 +8,7 @@ export interface StudyGeneratorProps {
   effort: AiEffort | null;
   onEffortChange: (effort: AiEffort | null) => void;
   onSave: (title: string, yaml: string) => Promise<SaveStudyResponse>;
-  /** Called with the filename once the study is in studies/. */
+  /** Called with the filename once the study is in data/studies/. */
   onCreated: (filename: string) => void;
 }
 

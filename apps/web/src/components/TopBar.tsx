@@ -156,7 +156,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
 const TOAST_MS = 4000;
 
-/** Tells for a few seconds that a file in studies/ changed. */
+/** Tells for a few seconds that a file in data/studies/ changed. */
 export const ChangeToast: React.FC<{ label: string | null; updatedAt: number }> = ({
   label,
   updatedAt,

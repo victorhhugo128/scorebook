@@ -13,9 +13,9 @@ import { ChangeToast, TopBar, UndoToast } from './components/TopBar';
 import { TransportBar } from './components/TransportBar';
 import { useAiEffort } from './hooks/useAiEffort';
 import { usePlayback } from './hooks/usePlayback';
+import { usePractice } from './hooks/usePractice';
 import { useProgress } from './hooks/useProgress';
 import { useRoute } from './hooks/useRoute';
-import { useStored } from './hooks/useStored';
 import { useStudies, type DeletedStudy } from './hooks/useStudies';
 import {
   advanceOnLoop,
@@ -26,6 +26,8 @@ import {
   submitProgression,
   uniqueTitle,
 } from './live-lab';
+import { favoriteIds, toggleFavorite } from './practice-data';
+import { practiceStore } from './practice-store';
 import type { ScaffoldingSettings, StudyEntry } from './types/studies';
 
 const SCAFFOLDING_STORAGE_KEY = 'epart-scaffolding-v1';
@@ -86,7 +88,8 @@ export function App() {
   const [aiEffort, setAiEffort] = useAiEffort();
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
-  const [favorites, changeFavorites] = useStored<readonly string[]>('epart-favorites-v1', []);
+  const practice = usePractice();
+  const favorites = useMemo(() => favoriteIds(practice), [practice]);
   /** Study to go back to if its deletion is undone. */
   const reopenIdRef = useRef<string | null>(null);
   const loopAnchorRef = useRef<number | null>(null);
@@ -258,10 +261,8 @@ export function App() {
     }
   };
 
-  const toggleFavorite = (studyId: string) =>
-    changeFavorites((prev) =>
-      prev.includes(studyId) ? prev.filter((id) => id !== studyId) : [...prev, studyId],
-    );
+  const handleToggleFavorite = (studyId: string) =>
+    practiceStore().change((data) => toggleFavorite(data, studyId, Date.now()));
 
   // Hands-free practice keyboard shortcuts (Space, Shift+Space, R, H, D, C, L, M, [, ], and G in Toque Livre)
   useEffect(() => {
@@ -463,7 +464,7 @@ export function App() {
             selectedId={selectedId}
             progress={progress}
             favorites={favorites}
-            onToggleFavorite={toggleFavorite}
+            onToggleFavorite={handleToggleFavorite}
             onDelete={hasLocalServer ? handleDeleteStudy : undefined}
             deletingId={deletingId}
             generator={
@@ -515,7 +516,7 @@ export function App() {
                     next={studies[selectedIndex + 1] ?? null}
                     progress={progress[selectedEntry.id]}
                     favorite={favorites.includes(selectedEntry.id)}
-                    onToggleFavorite={() => toggleFavorite(selectedEntry.id)}
+                    onToggleFavorite={() => handleToggleFavorite(selectedEntry.id)}
                     onOpenList={() => setDrawerOpen(true)}
                     chatOpen={chatOpen}
                     onToggleChat={hasLocalServer ? () => setChatOpen((v) => !v) : undefined}
@@ -532,7 +533,7 @@ export function App() {
               ) : (
                 <p className="empty-note">
                   Nenhum estudo ainda. Adicione arquivos <code>.epart.yaml</code> na pasta{' '}
-                  <code>studies/</code> para começar a praticar.
+                  <code>data/studies/</code> para começar a praticar.
                 </p>
               )}
             </main>

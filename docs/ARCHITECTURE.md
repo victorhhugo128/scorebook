@@ -11,7 +11,7 @@ Este documento descreve a arquitetura técnica do **e-partitura**, detalhando a 
 2. **Altura Real (*Concert Pitch*) como Fonte Única de Verdade:**
    Internamente e na DSL `.epart.yaml`, toda nota é armazenada em sua altura sonora real (`B0 = MIDI 23`, `E1 = MIDI 28`, `A1 = MIDI 33`, `D2 = MIDI 38`, `G2 = MIDI 43`). A transposição de `+1 oitava` (`8vb`) para a clave de fá existe apenas na camada de exibição (`displayPitch` / `ScoreView`), garantindo coerência 1:1 entre MIDI, áudio, braço físico e validador.
 3. **Ciclo Fechado Agente-First:**
-   Agentes de IA consultam guias curtos em `knowledge/`, escrevem `.epart.yaml` em `studies/` e executam `epart validate` (com saída textual ou JSON estruturado) até zerar erros bloqueantes. O estúdio web observa a pasta `studies/` e reflete as alterações imediatamente via HMR.
+   Agentes de IA consultam guias curtos em `knowledge/`, escrevem `.epart.yaml` em `data/studies/` e executam `epart validate` (com saída textual ou JSON estruturado) até zerar erros bloqueantes. O estúdio web observa a pasta `data/studies/` e reflete as alterações imediatamente via HMR.
 4. **Zero Cores *Hardcoded* (Design Tokens Tipados):**
    Toda a estética — interface CSS, SVG do braço e elementos SVG desenhados pelo VexFlow — consome um único objeto tipado `ThemeTokens` sincronizado com variáveis CSS (`--epart-*`).
 5. **Áudio Resiliente e Sincronizado:**
@@ -27,7 +27,7 @@ O projeto utiliza **npm workspaces** com TypeScript compartilhado (`tsconfig.bas
 flowchart TD
     subgraph Knowledge["Base de Conhecimento & Estudos"]
         KB["knowledge/**/*.md"]
-        Studies["studies/*.epart.yaml"]
+        Studies["data/studies/*.epart.yaml"]
     end
 
     subgraph Core["packages/core (@epart/core)"]
@@ -152,12 +152,12 @@ Localização: `apps/web/`
 
 ### 5.1. Hot-Reload e API Local (`vite-plugin-studies.ts`)
 
-O plugin customizado de Vite cria a ponte entre o sistema de arquivos local (`studies/`) e o navegador:
+O plugin customizado de Vite cria a ponte entre o sistema de arquivos local (`data/studies/`) e o navegador:
 
 ```mermaid
 sequenceDiagram
     participant Agent as Agente IA / Usuário / LiveLab
-    participant Disk as Pasta studies/
+    participant Disk as Pasta data/studies/
     participant Vite as vite-plugin-studies.ts
     participant Core as @epart/core (validateEpartYaml)
     participant Web as React Studio (useStudies)
@@ -177,9 +177,10 @@ sequenceDiagram
 
 Endpoints expostos durante `npm run dev`:
 - **`GET /api/studies`**: lê, valida e retorna todos os `.epart.yaml` ordenados naturalmente.
-- **`POST /api/studies`**: recebe `{ title?, filename?, yaml }`, executa `validateEpartYaml(yaml)` (retorna `400` se inválido), sanitiza o nome do arquivo (`sanitizeStudyFilename`) com verificação estrita de contenção de caminho (`targetPath.startsWith(studiesDir + path.sep)`), grava em `studies/` e dispara `epart:studies-updated`.
+- **`POST /api/studies`**: recebe `{ title?, filename?, yaml }`, executa `validateEpartYaml(yaml)` (retorna `400` se inválido), sanitiza o nome do arquivo (`sanitizeStudyFilename`) com verificação estrita de contenção de caminho (`targetPath.startsWith(studiesDir + path.sep)`), grava em `data/studies/` e dispara `epart:studies-updated`.
 - **`PUT /api/studies`**: recebe `{ relativePath, yaml, expectedYaml }` e regrava o estudo só se o arquivo ainda tiver o conteúdo esperado (senão, `409`). Com `expectedYaml: null`, recria um estudo deletado, desde que o arquivo não exista.
 - **`DELETE /api/studies`**: apaga o arquivo e devolve o conteúdo em `yaml`, usado pelo **Desfazer**.
+- **`GET /api/progress`** e **`POST /api/progress`** (`vite-plugin-practice.ts`): leem `data/progress.json` e juntam a ele as novidades enviadas pelo navegador.
 - **`POST /api/generate`** e **`POST /api/edit`**: criam e alteram estudos com IA (seção 7).
 - **Módulo virtual `virtual:epart-studies`**: pré-carrega os estudos validados também para a build estática de produção (`npm run build`).
 
@@ -240,11 +241,14 @@ As páginas ficam no *hash* do endereço (`src/routes.ts` e `src/hooks/useRoute.
 
 Tamanhos de texto e raios de canto vêm das escalas no topo de `src/styles/global.css`.
 
-O que é do usuário fica no `localStorage`, por estudo (chave: o `id`, ou seja, o caminho do arquivo; renomear o arquivo começa do zero):
+O que é do usuário fica por estudo (chave: o `id`, ou seja, o caminho do arquivo; renomear o arquivo começa do zero):
 
+- `src/practice-data.ts`: formato e regras das sessões de prática, dos favoritos e dos ajustes, em funções puras usadas também pelo servidor. Cada sessão tem um identificador, e cada escolha, uma data; assim, `mergePractice` junta cópias em qualquer ordem sem perder nem contar em dobro.
+- `src/practice-store.ts`: grava primeiro no `localStorage` e depois envia só as novidades para `data/progress.json`. Com o servidor desligado, elas seguem na próxima sincronização (ao abrir o app ou voltar à janela). Na primeira vez, importa o que as versões anteriores guardavam no navegador.
+- `vite-plugin-practice.ts`: troca o arquivo de uma vez só, para uma queda não o deixar pela metade; um arquivo ilegível é guardado com outro nome, nunca sobrescrito.
 - `src/study-settings.ts`: BPM, loop, rampa e mixer. Guarda só o que difere do arquivo, para que mudanças no `.epart.yaml` continuem valendo.
-- `src/progress.ts` e `src/hooks/useProgress.ts`: tempo praticado, última vez e maior BPM.
-- `src/hooks/useStored.ts`: estado persistido (progresso, favoritos, ordem da biblioteca, ajustes do braço), sincronizado entre abas.
+- `src/progress.ts` e `src/hooks/useProgress.ts`: registro da prática e totais por estudo (tempo, última vez e maior BPM), somados das sessões.
+- `src/hooks/useStored.ts`: preferências que ficam só no navegador (ordem da biblioteca, ajustes do braço), sincronizadas entre abas.
 
 Ao recarregar a lista, `useStudies` mantém os objetos dos arquivos que não mudaram (`reuseUnchanged`): um objeto novo contaria como edição do estudo aberto e pararia a música. A rolagem automática fica em `src/score-follow.ts` (cálculo) e `src/hooks/useFollowPlayhead.ts`.
 
@@ -253,11 +257,11 @@ Componentes em `src/components/`:
 | Componente | Responsabilidade |
 | --- | --- |
 | `App.tsx` | Orquestrador do estúdio; escolhe a página pela rota, guarda o último estudo, persistência de *scaffolding*, atalhos globais, seleção de loop `A → B` por clique nos compassos e geração em memória do `LiveLab`. |
-| `TopBar.tsx` | Navegação entre as páginas, painéis visíveis (`Partitura`, `Tablatura`, `Braço`), menu `Exibir` com as camadas didáticas, menu de temas e aviso temporário (`ChangeToast`) quando um arquivo de `studies/` muda. |
+| `TopBar.tsx` | Navegação entre as páginas, painéis visíveis (`Partitura`, `Tablatura`, `Braço`), menu `Exibir` com as camadas didáticas, menu de temas e aviso temporário (`ChangeToast`) quando um arquivo de `data/studies/` muda. |
 | `LibraryPage.tsx` | Página Biblioteca: cards com busca e filtros (lógica pura em `src/library.ts`), exclusão e gerador com IA. Fica montada ao trocar de página, para não cancelar uma geração em andamento. |
 | `StudyHeader.tsx` / `StudyDrawer.tsx` | Título e ações do estudo na página Praticar; lista rápida para trocar de estudo sem sair dela. |
 | `Popover.tsx` / `Icon.tsx` | Botão com painel flutuante e conjunto único de ícones SVG, usados em toda a interface. |
-| `LiveLab.tsx` | Toque Livre: laboratório ao vivo, em memória, com presets, cifra livre, salvamento sob demanda em `studies/`, fila da próxima progressão e evolução automática por volta (lógica pura em `src/live-lab.ts`). |
+| `LiveLab.tsx` | Toque Livre: laboratório ao vivo, em memória, com presets, cifra livre, salvamento sob demanda em `data/studies/`, fila da próxima progressão e evolução automática por volta (lógica pura em `src/live-lab.ts`). |
 | `KeyboardView.tsx` | Teclado de 88 teclas com o acorde/escala atual e as notas de cada mão; substitui o braço no piano. |
 | `StudyChat.tsx` | Painel lateral "Editar com IA": conversa sobre o estudo aberto, com alteração de compassos selecionados e desfazer. |
 | `FretboardView.tsx` | SVG responsivo de 4 a 6 cordas (`0–20` casas) com camada de fundo (mapa harmônico colorido por grau + filtro de região) e camada de frente (nota ativa + dedilhado). |

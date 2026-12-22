@@ -105,7 +105,7 @@ export function deleteStudyFile(
     return {
       ok: false,
       status: 404,
-      error: 'Estudo não encontrado na pasta studies/.',
+      error: 'Estudo não encontrado na pasta data/studies/.',
     };
   }
 
@@ -125,7 +125,7 @@ export function deleteStudyFile(
     return {
       ok: false,
       status: 400,
-      error: 'Caminho de estudo fora da pasta studies/.',
+      error: 'Caminho de estudo fora da pasta data/studies/.',
     };
   }
 
@@ -161,7 +161,7 @@ export function updateStudyFile(
   const targetPath = resolveStudyFilePath(studiesDir, idOrRelativePath);
   if (!targetPath) return { ok: false, status: 400, error: 'Caminho de estudo inválido.' };
   if (!fs.existsSync(targetPath) || !fs.lstatSync(targetPath).isFile()) {
-    return { ok: false, status: 404, error: 'Estudo não encontrado na pasta studies/.' };
+    return { ok: false, status: 404, error: 'Estudo não encontrado na pasta data/studies/.' };
   }
 
   const current = fs.readFileSync(targetPath, 'utf-8');

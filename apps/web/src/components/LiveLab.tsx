@@ -204,7 +204,7 @@ export const LiveLab: React.FC<LiveLabProps> = ({
     setSaving(true);
     const result = await onSave(saveName?.trim() || current.title);
     setSaving(false);
-    // Success is announced by the notice every change in studies/ gets
+    // Success is announced by the notice every change in data/studies/ gets
     setSaveError(result.ok ? null : (result.error ?? 'Não foi possível salvar.'));
     if (result.ok) setSaveName(null);
   };
@@ -273,7 +273,7 @@ export const LiveLab: React.FC<LiveLabProps> = ({
             {onSave && (
               <Popover
                 label="Salvar progressão"
-                title="Salvar em studies/ o que está tocando agora"
+                title="Salvar em data/studies/ o que está tocando agora"
                 trigger={
                   <>
                     <Icon name="save" />
