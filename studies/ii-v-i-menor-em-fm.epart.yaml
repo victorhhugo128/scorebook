@@ -11,6 +11,6 @@ backing:
 
 measures:
   - { chord: Gm7b5, scale: G locrian }
-  - { chord: C7, scale: C mixolydian }
-  - { chord: Fm7, scale: F dorian }
-  - { chord: Fm7, scale: F dorian }
+  - { chord: C7, scale: C phrygian dominant }
+  - { chord: Fm7, scale: F aeolian }
+  - { chord: Fm7, scale: F aeolian }

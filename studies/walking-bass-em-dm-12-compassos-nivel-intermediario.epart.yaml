@@ -56,7 +56,7 @@ measures:
     tip: "Meio-diminuto: Bb1 é a 5ª bemol — cor característica do ii° do campo menor."
     notes: "E1/4@E0:0 G1@E3:1 Bb1@A1:1 D2@A5:1"
   - chord: A7
-    scale: A mixolydian
+    scale: A phrygian dominant
     tip: "Dominante do ii–V–i: C#2 (3ª maior) pede resolução urgente em D."
     notes: "A1/4@A0:0 C#2@A4:1 E2@A7:3 G2@D5:1"
   - chord: Dm7
