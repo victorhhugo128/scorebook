@@ -30,6 +30,7 @@ export interface FromChordsOptions {
  * Supports:
  *   - Bar-delimited charts: "| Dm7 | G7 | Cmaj7 | A7 |" or "| Dm7 G7 | Cmaj7 |"
  *   - Explicit beat splits: "| Dm7(2) G7(2) | Cmaj7 |"
+ *   - Tensions: "| C7(9) | F7(13)(2) Bb7M(2) |"
  *   - Repeat bars: "| Cmaj7 | % |"
  *   - Section markers: "[A] | Cmaj7 | Am7 | [B] | Dm7 | G7 |"
  *   - Multi-line chord sheets and plain space-separated chord lists

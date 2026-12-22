@@ -19,6 +19,7 @@ import {
   midiToPitch,
   MUSICAL_KEYS,
   parseChordProgression,
+  parseChordSpecs,
   parseNoteTokens,
   pitchToMidi,
   PROGRESSION_PRESETS,
@@ -167,6 +168,70 @@ describe('harmony & voicings', () => {
     expect(Math.abs(avg(cmaj7) - avg(g7))).toBeLessThan(6);
   });
 });
+
+describe('chord notation used in Brazil', () => {
+  it.each([
+    ['C7M', 'Cmaj7'],
+    ['C7M(9)', 'Cmaj9'],
+    ['C7M/9', 'Cmaj9'],
+    ['C7M(#5)', 'Cmaj7#5'],
+    ['F#7M/A#', 'F#maj7/A#'],
+    ['Cm(7M)', 'CmM7'],
+    ['Cm7M', 'CmM7'],
+    ['Cm7(b5)', 'Cm7b5'],
+    ['Cm7(5-)', 'Cm7b5'],
+    ['C°', 'Cdim7'],
+    ['Cº', 'Cdim7'],
+    ['Bbº7', 'Bbdim7'],
+    ['C4', 'Csus4'],
+    ['C7/4', 'C7sus4'],
+    ['C4/7', 'C7sus4'],
+    ['C7(4/9)', 'C9sus4'],
+    ['C4/7(9)', 'C9sus4'],
+    ['C7/4(b9)', 'C7b9sus'],
+    ['C7/9', 'C9'],
+    ['C7/9/13', 'C13'],
+    ['C7(b9/b13)', 'C7b9b13'],
+    ['C7(b13/b9)', 'C7b9b13'],
+    ['C7(9-)', 'C7b9'],
+    ['C5+', 'Caug'],
+    ['C7(5+)', 'C7#5'],
+    ['C6/9', 'C69'],
+    ['C7(9)/E', 'C9/E'],
+  ])('reads %s as %s', (brazilian, international) => {
+    const notes = (symbol: string) => [...resolveChord(symbol).notes].sort();
+    expect(resolveChord(brazilian)).toMatchObject({ valid: true, symbol: brazilian });
+    expect(notes(brazilian)).toEqual(notes(international));
+  });
+
+  it('tells tensions from durations', () => {
+    expect(parseChordSpecs('C7(9) F7(13)(2) Dm7(2) G7(4)')).toEqual([
+      { symbol: 'C7(9)', explicitBeats: null },
+      { symbol: 'F7(13)', explicitBeats: 2 },
+      { symbol: 'Dm7', explicitBeats: 2 },
+      { symbol: 'G7', explicitBeats: 4 },
+    ]);
+  });
+
+  it('transposes, analyzes and saves these symbols', () => {
+    const chart = '| Dm7(9)(2) G7(b9/b13)(2) | C7M/E | C7/9/13 |';
+    expect(transposeChordProgressionText(chart, 2)).toBe(
+      '| Em7(9)(2) A7(b9/b13)(2) | D7M/F# | D7/9/13 |',
+    );
+    expect(analyzeChordFunction('C7M', 'C')).toMatchObject({ roman: 'Imaj7', category: 'tonic' });
+
+    const { yaml, invalidChords } = buildBackingYamlFromChords(chart, { key: 'C' });
+    expect(invalidChords).toEqual([]);
+    const { document, errors } = validateEpartYaml(yaml);
+    expect(errors).toEqual([]);
+    expect(document!.measures.map((m) => m.chords.map((c) => c.symbol))).toEqual([
+      ['Dm7(9)', 'G7(b9/b13)'],
+      ['C7M/E'],
+      ['C7/9/13'],
+    ]);
+  });
+});
+
 
 describe('parser & validator', () => {
   it('parses valid 5-string study, derives position-first pitches, and computes degrees', () => {

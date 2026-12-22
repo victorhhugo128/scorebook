@@ -31,11 +31,15 @@ export interface ScaleResolution {
   intervals: string[];
 }
 
+/** Numbers in parentheses that are chord tensions, as in "C7(9)", and never a duration. */
+const TENSION_NUMBERS = new Set(['9', '11', '13']);
+
 /**
  * Parses a measure's chord string such as:
  *   "Dm7"
  *   "Dm7(2) G7(2)"
  *   "Cmaj7 G7"
+ *   "C7(9)" or "C7(9)(2)", where the 9 is a tension
  */
 export function parseChordSpecs(chordStr: string): ParsedChordSpec[] {
   const trimmed = chordStr.trim();
@@ -44,7 +48,7 @@ export function parseChordSpecs(chordStr: string): ParsedChordSpec[] {
   const parts = trimmed.split(/\s+/);
   return parts.map((part) => {
     const match = /^(.+?)\((\d+(?:\.\d+)?)\)$/.exec(part);
-    if (match) {
+    if (match && !TENSION_NUMBERS.has(match[2])) {
       return {
         symbol: match[1],
         explicitBeats: Number.parseFloat(match[2]),
@@ -57,15 +61,50 @@ export function parseChordSpecs(chordStr: string): ParsedChordSpec[] {
   });
 }
 
+/** Splits "C7(9)/E" into root, quality and bass; a slash before a number is not a bass. */
+const CHORD_PARTS = /^([A-G](?:#|b)?)(.*?)(\/[A-G](?:#|b)?)?$/;
+
+const tensionDegree = (tension: string) => Number(tension.replace(/\D/g, ''));
+
 /**
- * Normalizes common chord symbol aliases (e.g., "CΔ7" -> "Cmaj7", "F#ø" -> "F#m7b5").
+ * Rewrites chord symbol aliases the way tonal spells them, including the notation used in
+ * Brazil: "C7M" -> "Cmaj7", "Cº" -> "Cdim7", "C7/4(9)" -> "C7sus4(9)", "C7(5+)" -> "C7(#5)".
  */
 export function normalizeChordSymbol(symbol: string): string {
-  return symbol
-    .trim()
+  const parts = CHORD_PARTS.exec(symbol.trim());
+  if (!parts) return symbol.trim();
+  const [, root, rawQuality, bass = ''] = parts;
+
+  const plain = rawQuality
     .replace(/Δ/g, 'maj')
     .replace(/ø7?/g, 'm7b5')
-    .replace(/°/g, 'dim');
+    .replace(/[°º]7?/g, 'dim7')
+    .replace(/^4$/, 'sus4');
+  // What tonal already understands keeps its meaning
+  if (!Chord.get(`${root}${plain}`).empty) return `${root}${plain}${bass}`;
+
+  let quality = plain
+    .replace(/7M/g, 'maj7')
+    // Everything added to the chord goes in parentheses: "7/9" and "7(b9/b13)"
+    .replace(/\(([^)]*)\)/g, (_, inner: string) => `(${inner.replace(/\//g, ',')})`)
+    .replace(/\/([#b]?\d+[+-]?)/g, '($1)')
+    .replace(/(^|[^#b\d(,])(5|9|11|13)([+-])/g, '$1($2$3)')
+    .replace(/(5|9|11|13)\+/g, '#$1')
+    .replace(/(5|9|11|13)-/g, 'b$1')
+    .replace(/\)\(/g, ',')
+    .replace(/^4\(7/, '7(4')
+    .replace(/^4(?=\(|$)/, 'sus4');
+
+  const added = /^([^(]*)\(([^)]*)\)$/.exec(quality);
+  if (added) {
+    const tensions = added[2].split(',').map((t) => t.trim());
+    const others = tensions
+      .filter((t) => t !== '4')
+      .sort((a, b) => tensionDegree(a) - tensionDegree(b));
+    const suspended = others.length < tensions.length ? 'sus4' : '';
+    quality = `${added[1]}${suspended}${others.length > 0 ? `(${others.join(',')})` : ''}`;
+  }
+  return `${root}${quality}${bass}`;
 }
 
 /**
@@ -446,7 +485,7 @@ function classifyChordQuality(symbol: string, root: string): { kind: ChordQualit
   const normalized = normalizeChordSymbol(symbol);
   const suffix = normalized.slice(root.length);
 
-  if (/^(m7b5|min7b5)/.test(suffix)) return { kind: 'm7b5', suffix };
+  if (/^(m|min)7\(?b5/.test(suffix)) return { kind: 'm7b5', suffix };
   if (/^(dim|o)/.test(suffix)) return { kind: 'dim', suffix };
   if (/^(aug|\+)/.test(suffix)) return { kind: 'aug', suffix };
   if (/^(m|min)(?!aj)/.test(suffix)) {
@@ -888,7 +927,9 @@ export function transposeChordSymbol(
   const core = beatMatch ? beatMatch[1] : trimmed;
   const beatSuffix = beatMatch ? beatMatch[2] : '';
 
-  const [mainPart, bassPart] = core.split('/');
+  // Only a note name is a bass: the slash in "C7/9" or "C7(b9/b13)" belongs to the chord
+  const slash = /^(.*)\/([A-G][#b]?)$/.exec(core);
+  const [mainPart, bassPart] = slash ? [slash[1], slash[2]] : [core, undefined];
   const rootMatch = /^([A-G][#b]?)(.*)$/.exec(mainPart);
   if (!rootMatch) return trimmed;
 
