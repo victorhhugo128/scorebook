@@ -278,6 +278,8 @@ select {
 }
 
 .study-card {
+  /* Let the list scroll instead of squeezing the cards */
+  flex-shrink: 0;
   width: 100%;
   border-radius: 10px;
   border: 1px solid var(--epart-ui-border);
