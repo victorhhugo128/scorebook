@@ -10,7 +10,7 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
 
 1. **Formato `.epart.yaml` (DSL otimizada para IA) + Validador Determinístico (`@epart/core`)** — sintaxe compacta em altura real (*concert pitch*) com herança rítmica, modos *pitch-first* e *posição-first*, cálculo automático de teoria/intervalos/voicings e validação musical e ergonômica.
 2. **Fluxo Agente-First no Terminal (`@epart/cli` + `knowledge/bass/`)** — comandos para validar estudos, importar cifras, inspecionar arquivos MIDI e consultar estatísticas, apoiados por uma base de conhecimento modular de contrabaixo de 4 e 5 cordas.
-3. **Estúdio Web Interativo (`@epart/web`)** — leitor com *hot-reload* automático sobre a pasta `studies/`, partitura na clave de fá (`8vb`) + tablatura via VexFlow, braço interativo SVG de 4/5 cordas, motor de áudio Web Audio com SoundFonts + fallback sintetizado, mixer de 3 canais, ferramentas de treino e **Gerador Interativo de Progressões (Modo Backing)**.
+3. **Estúdio Web Interativo (`@epart/web`)** — leitor com *hot-reload* automático sobre a pasta `studies/`, partitura na clave de fá (`8vb`) + tablatura via VexFlow, braço interativo SVG de 4/5 cordas, motor de áudio Web Audio com SoundFonts + fallback sintetizado, mixer de 3 canais, ferramentas de treino e **Toque Livre** (laboratório de progressões e criação de backing tracks).
 
 ---
 
@@ -62,10 +62,12 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
   - Timbres SoundFont via `smplr` (`electric_bass_finger`, `electric_piano_1`, `acoustic_guitar_nylon`) com **fallback sintetizado offline** automático (baixo com fundamental firme até `B0`, Rhodes/Violão e bateria sintetizada).
   - **Mixer 3 canais:** volume + *Mute* independentes para **Baixo**, **Harmonia** (Rhodes/Violão) e **Ritmo** (bateria/metrônomo).
   - **Ferramentas de treino:** atalho `Espaço` (Play/Pause), controle de BPM (40%–150%), **Contagem inicial (*count-in*)** de 1 compasso, **Loop de compassos** e **Rampa de BPM** (`+N BPM` automático a cada volta do loop até o alvo).
-- **Gerador Interativo de Progressões (`BackingBuilder` — Modo Backing):**
-  - Escolha rápida de instrumento (4 ou 5 cordas), tonalidade (`C` a `B`), **7 presets prontos** (Campo Harmônico Maior, Campo Harmônico Menor Natural, `II–V–I` Maior, `II–V–I` Menor, Ciclo de Quartas, Pop `I–V–vi–IV`, Blues 12 Compassos), estilo, cama harmônica e fórmula de compasso.
-  - Editor livre de cifras compatível com o parser de `@epart/core`.
-  - Reprodução imediata em memória com atualização ao vivo do braço, prévia de YAML, botão **"Copiar `.epart.yaml`"** e botão **"Salvar em `studies/`"** (no servidor dev).
+- **Toque Livre (`LiveLab` — laboratório ao vivo):**
+  - Não depende de estudo ou track selecionada: a progressão existe só em memória até você clicar em **Salvar**, que grava em `studies/` o que está tocando (acordes, tom, estilo, BPM atual, count-in e viradas), sem sobrescrever arquivos existentes.
+  - Presets clássicos por categoria, editor livre de cifras, 4 ou 5 cordas, cama harmônica, fórmula de compasso, baixo-guia e cópia do YAML.
+  - Gera progressões na hora (botão ou tecla `G`); durante a reprodução, a nova entra no fim da volta, ou imediatamente com **Entrar agora**.
+  - Motor de harmonia funcional: sorteia progressões consagradas com peso maior para as mais comuns, separadas em diatônico, intermediário e jazz, ajustadas pelo estilo e pela conexão com o acorde anterior. O vocabulário e os pesos ficam em `packages/core/src/importers/harmony-vocabulary.ts`.
+  - Ao fechar o loop pode repetir, trazer uma nova progressão, subir um semitom ou andar em ciclo de 4ªs, a cada 1, 2 ou 4 voltas.
 
 ### 4. Base de Conhecimento Modular (`knowledge/bass/`)
 Guias curtos e acionáveis consultados por agentes de IA antes de gerar ou adaptar estudos:
@@ -108,7 +110,7 @@ Abra o endereço exibido pelo Vite (por padrão **`http://localhost:5173`**).
 
 - Os estudos da pasta `studies/` aparecem automaticamente na barra lateral esquerda.
 - Qualquer edição em `studies/*.epart.yaml` recarrega a partitura e o braço automaticamente sem precisar atualizar a página.
-- Clique em **`♫ Gerador Backing`** (no topo) ou **`+ Gerador de Backing`** (na lateral) para criar e praticar progressões livres em tempo real.
+- Clique em **`Toque Livre`** para improvisar sobre progressões geradas na hora e salvar as que quiser guardar.
 - Pressione **`Espaço`** para iniciar/pausar a reprodução.
 
 ### Usar a CLI `epart`
@@ -198,5 +200,5 @@ e-partitura/
 
 ## Roadmap
 
-- **Fase 1 (Concluída):** Núcleo musical (`@epart/core`), CLI (`@epart/cli`), importadores de cifra/MIDI, base de conhecimento `knowledge/bass/`, Estúdio Web com hot-reload, VexFlow, braço SVG interativo, sistema de temas, motor de áudio/mixer/rampa de BPM e Gerador Interativo de Progressões (`BackingBuilder`).
+- **Fase 1 (Concluída):** Núcleo musical (`@epart/core`), CLI (`@epart/cli`), importadores de cifra/MIDI, base de conhecimento `knowledge/bass/`, Estúdio Web com hot-reload, VexFlow, braço SVG interativo, sistema de temas, motor de áudio/mixer/rampa de BPM e Toque Livre (`LiveLab`).
 - **Fase 2 (Planejada):** Painel/chat de IA embutido diretamente no navegador reutilizando `knowledge/bass/` e `validateEpartYaml()` em loop fechado, edição localizada por compasso e expansão para outros instrumentos (guitarra, violão, piano).

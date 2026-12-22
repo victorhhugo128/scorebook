@@ -47,7 +47,7 @@ flowchart TD
     subgraph Web["apps/web (@epart/web)"]
         VitePlugin["vite-plugin-studies.ts (Watcher + API)"]
         Theme["theme/ (Design Tokens + Provider)"]
-        UI["React Studio (App, ScoreView, FretboardView, BackingBuilder)"]
+        UI["React Studio (App, ScoreView, FretboardView, LiveLab)"]
         Audio["AudioEngine.ts (Web Audio + smplr + Synth)"]
     end
 
@@ -147,7 +147,7 @@ O plugin customizado de Vite cria a ponte entre o sistema de arquivos local (`st
 
 ```mermaid
 sequenceDiagram
-    participant Agent as Agente IA / Usuário / BackingBuilder
+    participant Agent as Agente IA / Usuário / LiveLab
     participant Disk as Pasta studies/
     participant Vite as vite-plugin-studies.ts
     participant Core as @epart/core (validateEpartYaml)
@@ -226,10 +226,10 @@ Detalhes-chave do `AudioEngine.ts`:
 
 | Componente | Responsabilidade |
 | --- | --- |
-| `App.tsx` | Orquestrador do estúdio; gerencia modo ativo (`library` vs `backing-builder`), persistência de *scaffolding*, atalho global `Espaço`, seleção de loop `A → B` por clique nos compassos e geração em memória do `BackingBuilder`. |
-| `TopBar.tsx` | Toggles instantâneos de *scaffolding* (`Partitura`, `Tablatura`, `Braço`, `Nomes`, `Graus`, `Dedilhado`, `Cifras/Dicas`), indicador de hot-reload, alternância para o Gerador de Backing e seletor de tema. |
-| `Sidebar.tsx` | Biblioteca de estudos com filtro por modo (`Todos` / `Estudo` / `Backing`), badges de instrumento/BPM/tom/diagnósticos e botão `+ Gerador de Backing`. |
-| `BackingBuilder.tsx` | Construtor interativo de progressões (4/5 cordas, 12 tons, 7 presets, campo livre de cifras, estilo, cama harmônica, compasso, prévia/cópia de `.epart.yaml` e salvamento em `studies/`). |
+| `App.tsx` | Orquestrador do estúdio; gerencia modo ativo (`library` ou `live-lab`), persistência de *scaffolding*, atalho global `Espaço`, seleção de loop `A → B` por clique nos compassos e geração em memória do `LiveLab`. |
+| `TopBar.tsx` | Toggles instantâneos de *scaffolding* (`Partitura`, `Tablatura`, `Braço`, `Nomes`, `Graus`, `Dedilhado`, `Cifras/Dicas`), indicador de hot-reload, alternância para o Toque Livre e seletor de tema. |
+| `Sidebar.tsx` | Biblioteca de estudos com filtro por modo (`Todos` / `Estudo` / `Backing`), badges de instrumento/BPM/tom/diagnósticos e botão `Toque Livre`. |
+| `LiveLab.tsx` | Toque Livre: laboratório ao vivo, em memória, com presets, cifra livre, salvamento sob demanda em `studies/`, fila da próxima progressão e evolução automática por volta (lógica pura em `src/live-lab.ts`). |
 | `FretboardView.tsx` | SVG responsivo de 4 ou 5 cordas (`0–20` casas) com camada de fundo (mapa harmônico colorido por grau + filtro de região) e camada de frente (nota ativa + dedilhado). |
 | `ScoreView.tsx` | Renderização VexFlow SVG da clave de fá (`8vb`) + tablatura alinhada, armadura de clave, acidentes por compasso, quiálteras, ligaduras, overlays didáticos e *chord chart* interativo no modo `backing`. |
 | `TransportBar.tsx` | Play/Pause/Stop, indicador de contagem/compasso/volta, slider e input de BPM, configuração de Rampa de BPM, *count-in*, seletores de loop e mixer de 3 canais com *Mute* individual. |
@@ -243,7 +243,7 @@ Configuração central em `vitest.config.ts`, apontando o alias `@epart/core` di
 
 - **`packages/core/src/core.test.ts`:** testa perfis de 4/5 cordas, conversão MIDI/pitch/casa, parser de tokens (*carry-over*, tercinas, posição-first), harmonia/voicings/mapa de braço, validador (erros bloqueantes + avisos ergonômicos), padrões de acompanhamento, importador de cifras, matriz completa de **7 presets × 12 tons**, e inspeção MIDI.
 - **`packages/cli/src/cli.test.ts`:** testa `validate`, `from-chords`, `midi-inspect` e `info` com saída textual e JSON.
-- **`apps/web/src/web.test.ts`:** testa integridade da paleta de temas e tokens de intervalo, carregamento/validação do módulo virtual em `vite-plugin-studies.ts`, sanitização de nomes de arquivo (`sanitizeStudyFilename`) e geração em memória do `BackingBuilder`.
+- **`apps/web/src/web.test.ts`:** testa integridade da paleta de temas e tokens de intervalo, carregamento/validação do módulo virtual em `vite-plugin-studies.ts`, sanitização de nomes de arquivo (`sanitizeStudyFilename`) e geração em memória do `LiveLab`.
 
 ---
 
