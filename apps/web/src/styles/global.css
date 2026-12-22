@@ -467,6 +467,14 @@ kbd {
   box-shadow: var(--epart-ui-shadow);
 }
 
+.toast.has-action {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-right: 8px;
+  pointer-events: auto;
+}
+
 .status-banner {
   display: flex;
   align-items: center;
@@ -677,6 +685,30 @@ kbd {
   padding: 24px max(20px, calc((100% - 1400px) / 2)) 40px;
 }
 
+.continue-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  padding: 14px 16px;
+  border-radius: var(--radius-m);
+  border: 1px solid var(--epart-ui-border-strong);
+  background: var(--epart-ui-surface);
+  transition: background var(--ease);
+}
+
+.continue-card:hover {
+  background: var(--epart-ui-surface-hover);
+}
+
+.continue-card-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
 .library-filters {
   display: flex;
   align-items: center;
@@ -743,16 +775,25 @@ kbd {
   margin-top: 4px;
 }
 
-.study-card-delete {
+.study-card-actions {
   position: absolute;
   top: 8px;
   right: 8px;
+  display: flex;
+  flex-direction: column;
+}
+
+.study-card-actions .btn:not(.is-favorite) {
   opacity: 0;
 }
 
-.study-card:hover .study-card-delete,
-.study-card-delete:focus-visible {
+.study-card:hover .study-card-actions .btn,
+.study-card-actions .btn:focus-visible {
   opacity: 1;
+}
+
+.favorite-button.is-favorite {
+  color: var(--epart-ui-accent);
 }
 
 .study-card-delete:hover:not(:disabled) {
@@ -761,7 +802,7 @@ kbd {
 
 /* No hover to reveal it on touch screens */
 @media (hover: none) {
-  .study-card-delete {
+  .study-card-actions .btn:not(.is-favorite) {
     opacity: 1;
   }
 }

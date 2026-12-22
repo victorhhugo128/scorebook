@@ -1,19 +1,22 @@
 import React, { useMemo, useState } from 'react';
+import { useStored } from '../hooks/useStored';
 import {
   filterOptions,
   filterStudies,
   formatKey,
-  measureCountLabel,
+  LEVEL_LABELS,
   NO_FILTERS,
+  studyDetails,
   studySummary,
   studyTitle,
-  styleLabel,
   type StudyFilters,
   type StudyModeFilter,
 } from '../library';
+import { progressSummary, sortByRecent, type ProgressLog } from '../progress';
 import { routeHref } from '../routes';
 import type { StudyEntry } from '../types/studies';
 import { DeleteConfirm } from './DeleteConfirm';
+import { FavoriteButton } from './FavoriteButton';
 import { Icon } from './Icon';
 
 export interface LibraryPageProps {
@@ -22,12 +25,18 @@ export interface LibraryPageProps {
   studies: StudyEntry[];
   /** Study open in the practice page. */
   selectedId: string | null;
+  progress: ProgressLog;
+  /** Ids of the favorite studies. */
+  favorites: readonly string[];
+  onToggleFavorite: (studyId: string) => void;
   /** Undefined when there is no local server to delete files. */
   onDelete?: (entry: StudyEntry) => Promise<void>;
   deletingId: string | null;
   /** AI generator; undefined when there is no local server. */
   generator?: React.ReactNode;
 }
+
+type StudyOrder = 'folder' | 'recent';
 
 const MODE_OPTIONS: ReadonlyArray<[StudyModeFilter, string]> = [
   ['all', 'Todos'],
@@ -43,6 +52,9 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
   active,
   studies,
   selectedId,
+  progress,
+  favorites,
+  onToggleFavorite,
   onDelete,
   deletingId,
   generator,
@@ -51,8 +63,18 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
   const [generating, setGenerating] = useState(false);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
 
-  const visible = useMemo(() => filterStudies(studies, filters), [studies, filters]);
-  const { instruments, keys } = useMemo(() => filterOptions(studies), [studies]);
+  const [order, changeOrder] = useStored<StudyOrder>('epart-library-order-v1', 'folder');
+
+  const visible = useMemo(() => {
+    const filtered = filterStudies(studies, filters, favorites);
+    return order === 'recent' ? sortByRecent(filtered, progress) : filtered;
+  }, [studies, filters, favorites, order, progress]);
+  const latest = useMemo(
+    () => sortByRecent(studies, progress).find((entry) => progress[entry.id]),
+    [studies, progress],
+  );
+  const now = Date.now();
+  const { instruments, keys, levels } = useMemo(() => filterOptions(studies), [studies]);
   const patch = (next: Partial<StudyFilters>) => setFilters((prev) => ({ ...prev, ...next }));
   const isFiltered = Object.keys(NO_FILTERS).some(
     (k) => filters[k as keyof StudyFilters] !== NO_FILTERS[k as keyof StudyFilters],
@@ -86,6 +108,20 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
 
       {/* Stays mounted, so closing it does not cancel a study being written */}
       {generator && <div hidden={!generating}>{generator}</div>}
+
+      {latest && !isFiltered && (
+        <a className="continue-card" href={routeHref({ page: 'practice', studyId: latest.id })}>
+          <span className="continue-card-text">
+            <span className="study-card-meta">Continuar de onde parou</span>
+            <span className="study-card-title">{studyTitle(latest)}</span>
+            <span className="study-card-meta">{progressSummary(progress[latest.id], now)}</span>
+          </span>
+          <span className="btn btn-primary">
+            <Icon name="play" />
+            Continuar
+          </span>
+        </a>
+      )}
 
       <div className="library-filters">
         <label className="search-field">
@@ -135,6 +171,42 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
             </option>
           ))}
         </select>
+        {levels.length > 0 && (
+          <select
+            className="field"
+            aria-label="Nível"
+            value={filters.level}
+            onChange={(e) => patch({ level: e.target.value as StudyFilters['level'] })}
+          >
+            <option value="">Todos os níveis</option>
+            {levels.map((level) => (
+              <option key={level} value={level}>
+                {LEVEL_LABELS[level]}
+              </option>
+            ))}
+          </select>
+        )}
+        <button
+          type="button"
+          className={`btn${filters.favoritesOnly ? ' is-on' : ''}`}
+          aria-pressed={filters.favoritesOnly}
+          onClick={() => patch({ favoritesOnly: !filters.favoritesOnly })}
+        >
+          <Icon name={filters.favoritesOnly ? 'starFilled' : 'star'} />
+          Favoritos
+        </button>
+        <select
+          className="field"
+          aria-label="Ordem"
+          value={order}
+          onChange={(e) => {
+            const next = e.target.value as StudyOrder;
+            changeOrder(() => next);
+          }}
+        >
+          <option value="folder">Ordem da pasta</option>
+          <option value="recent">Praticados recentemente</option>
+        </select>
         {isFiltered && (
           <button type="button" className="btn btn-quiet" onClick={() => setFilters(NO_FILTERS)}>
             Limpar
@@ -173,10 +245,13 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                   {doc && (
                     <>
                       <span className="study-card-meta">{studySummary(doc)}</span>
-                      <span className="study-card-meta">
-                        {styleLabel(doc)} · {measureCountLabel(doc)}
-                      </span>
+                      <span className="study-card-meta">{studyDetails(doc)}</span>
                     </>
+                  )}
+                  {progress[entry.id] && (
+                    <span className="study-card-meta">
+                      {progressSummary(progress[entry.id], now)}
+                    </span>
                   )}
                   {(doc?.mode === 'backing' || errors > 0 || warnings > 0) && (
                     <span className="study-card-badges">
@@ -191,17 +266,24 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
                   )}
                 </a>
 
-                {onDelete && !confirming && (
-                  <button
-                    type="button"
-                    className="btn btn-quiet btn-icon study-card-delete"
-                    aria-label={`Deletar ${studyTitle(entry)}`}
-                    title={`Deletar ${entry.filename}`}
-                    onClick={() => setConfirmingId(entry.id)}
-                  >
-                    <Icon name="trash" />
-                  </button>
-                )}
+                <div className="study-card-actions">
+                  <FavoriteButton
+                    title={studyTitle(entry)}
+                    favorite={favorites.includes(entry.id)}
+                    onToggle={() => onToggleFavorite(entry.id)}
+                  />
+                  {onDelete && !confirming && (
+                    <button
+                      type="button"
+                      className="btn btn-quiet btn-icon study-card-delete"
+                      aria-label={`Deletar ${studyTitle(entry)}`}
+                      title={`Deletar ${entry.filename}`}
+                      onClick={() => setConfirmingId(entry.id)}
+                    >
+                      <Icon name="trash" />
+                    </button>
+                  )}
+                </div>
                 {onDelete && confirming && (
                   <DeleteConfirm
                     busy={deletingId === entry.id}

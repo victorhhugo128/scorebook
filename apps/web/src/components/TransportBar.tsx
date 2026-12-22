@@ -30,6 +30,8 @@ export interface TransportBarProps {
   onRampChange: (ramp: RampConfig) => void;
   mixer: MixerState;
   onMixerChange: (mixer: MixerState) => void;
+  /** Undefined when the mixer is already as the study asks. */
+  onMixerReset?: () => void;
   onPlay: () => void;
   onPause: () => void;
   onStop: () => void;
@@ -91,6 +93,7 @@ export const TransportBar: React.FC<TransportBarProps> = ({
   onRampChange,
   mixer,
   onMixerChange,
+  onMixerReset,
   onPlay,
   onPause,
   onStop,
@@ -429,6 +432,9 @@ export const TransportBar: React.FC<TransportBarProps> = ({
                 </button>
               </div>
             ))}
+            <button type="button" className="btn" disabled={!onMixerReset} onClick={onMixerReset}>
+              Voltar ao padrão
+            </button>
             <p className="settings-note">{SOUND_STATUS[snapshot.soundfontStatus]}</p>
           </div>
         </Popover>

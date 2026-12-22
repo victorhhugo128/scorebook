@@ -8,7 +8,7 @@ export interface DeleteConfirmProps {
 
 export const DeleteConfirm: React.FC<DeleteConfirmProps> = ({ busy, onCancel, onConfirm }) => (
   <div className="delete-confirm" role="alert">
-    <span>Deletar o arquivo permanentemente?</span>
+    <span>Deletar este arquivo?</span>
     <div className="delete-confirm-actions">
       <button type="button" className="btn" disabled={busy} onClick={onCancel}>
         Cancelar

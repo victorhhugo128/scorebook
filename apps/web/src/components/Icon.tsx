@@ -1,5 +1,7 @@
 import React from 'react';
 
+const STAR = 'm12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z';
+
 /** Every icon of the interface, on the same 24×24 grid and stroke. */
 const ICONS = {
   menu: <path d="M4 6h16M4 12h16M4 18h16" />,
@@ -60,6 +62,9 @@ const ICONS = {
       <circle cx="9" cy="16" r="2" />
     </>
   ),
+  star: <path d={STAR} />,
+  starFilled: <path d={STAR} fill="currentColor" />,
+  undo: <path d="M8 4 3 9l5 5M3 9h11a6 6 0 0 1 0 12h-3" />,
   trash: <path d="M3 6h18M19 6l-1 14H6L5 6M9 6V3h6v3M10 11v5M14 11v5" />,
   close: <path d="M6 6l12 12M18 6 6 18" />,
   search: (

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo } from 'react';
 import { eventTones } from '@epart/core';
 import type {
   ChordSegment,
@@ -9,6 +9,7 @@ import type {
   ResolvedNoteEvent,
   StringName,
 } from '@epart/core';
+import { useStored } from '../hooks/useStored';
 import { getIntervalColor, useTheme } from '../theme';
 import type { ScaffoldingSettings } from '../types/studies';
 import { ChordHeadline } from './ChordHeadline';
@@ -29,6 +30,14 @@ export interface FretboardViewProps {
 type RegionPreset = 'all' | 'auto' | '0-5' | '4-9' | '7-12' | '12-17';
 type LabelMode = 'auto' | 'degree' | 'note';
 type TargetLayerFilter = 'all' | 'tetrad' | 'triad' | 'guide_tones' | 'roots_only';
+
+interface FretboardSettings {
+  region: RegionPreset;
+  labels: LabelMode;
+  layer: TargetLayerFilter;
+}
+
+const DEFAULT_SETTINGS: FretboardSettings = { region: 'all', labels: 'auto', layer: 'all' };
 
 const MAX_DISPLAY_FRET = 20;
 const INLAY_FRETS = new Set([3, 5, 7, 9, 15, 17, 19]);
@@ -91,9 +100,10 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
   scaffolding,
 }) => {
   const { theme } = useTheme();
-  const [regionPreset, setRegionPreset] = useState<RegionPreset>('all');
-  const [labelMode, setLabelMode] = useState<LabelMode>('auto');
-  const [layerFilter, setLayerFilter] = useState<TargetLayerFilter>('all');
+  const [settings, changeSettings] = useStored('epart-fretboard-v1', DEFAULT_SETTINGS);
+  const { region: regionPreset, labels: labelMode, layer: layerFilter } = settings;
+  const patch = (next: Partial<FretboardSettings>) =>
+    changeSettings((prev) => ({ ...prev, ...next }));
 
   const stringsTopDown = useMemo(
     () => [...instrument.strings].reverse(),
@@ -233,7 +243,7 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
             <select
               className="field"
               value={layerFilter}
-              onChange={(e) => setLayerFilter(e.target.value as TargetLayerFilter)}
+              onChange={(e) => patch({ layer: e.target.value as TargetLayerFilter })}
               aria-label="Filtrar notas-alvo no braço"
             >
               <option value="all">Escala completa</option>
@@ -249,7 +259,7 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
             <select
               className="field"
               value={regionPreset}
-              onChange={(e) => setRegionPreset(e.target.value as RegionPreset)}
+              onChange={(e) => patch({ region: e.target.value as RegionPreset })}
             >
               <option value="all">Braço todo (0–20)</option>
               <option value="auto">Região ativa</option>
@@ -265,7 +275,7 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
             <select
               className="field"
               value={labelMode}
-              onChange={(e) => setLabelMode(e.target.value as LabelMode)}
+              onChange={(e) => patch({ labels: e.target.value as LabelMode })}
             >
               <option value="auto">
                 Auto ({effectiveLabelMode === 'degree' ? 'Graus' : 'Notas'})

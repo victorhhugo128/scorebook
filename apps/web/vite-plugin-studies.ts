@@ -79,6 +79,8 @@ export type DeleteStudyResult =
       filename: string;
       relativePath: string;
       targetPath: string;
+      /** What the file had, so the player can change their mind. */
+      yaml: string;
     }
   | {
       ok: false;
@@ -127,6 +129,7 @@ export function deleteStudyFile(
     };
   }
 
+  const yaml = fs.readFileSync(targetPath, 'utf-8');
   fs.unlinkSync(targetPath);
 
   const relativePath = path.relative(path.resolve(studiesDir), targetPath).replace(/\\/g, '/');
@@ -139,6 +142,7 @@ export function deleteStudyFile(
     filename,
     relativePath,
     targetPath,
+    yaml,
   };
 }
 
@@ -172,6 +176,22 @@ export function updateStudyFile(
 
   const next = normalize(yaml);
   fs.writeFileSync(targetPath, current.includes('\r\n') ? next.replace(/\n/g, '\r\n') : next, 'utf-8');
+  return { ok: true, targetPath };
+}
+
+/** Brings a deleted study back exactly as it was, unless another file took its place. */
+export function restoreStudyFile(
+  studiesDir: string,
+  idOrRelativePath: string,
+  yaml: string,
+): UpdateStudyResult {
+  const targetPath = resolveStudyFilePath(studiesDir, idOrRelativePath);
+  if (!targetPath) return { ok: false, status: 400, error: 'Caminho de estudo inválido.' };
+  if (fs.existsSync(targetPath)) {
+    return { ok: false, status: 409, error: 'Já existe outro estudo com esse nome de arquivo.' };
+  }
+  fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+  fs.writeFileSync(targetPath, yaml, { encoding: 'utf-8', flag: 'wx' });
   return { ok: true, targetPath };
 }
 
@@ -447,15 +467,18 @@ export function studiesPlugin(options: { studiesDir: string }): Plugin {
               if (
                 typeof relativePath !== 'string' ||
                 typeof yaml !== 'string' ||
-                typeof expectedYaml !== 'string' ||
-                !yaml.trim()
+                (expectedYaml !== null && typeof expectedYaml !== 'string') ||
+                (expectedYaml !== null && !yaml.trim())
               ) {
                 return reply(400, { ok: false, error: 'Pedido de alteração incompleto.' });
               }
               // Not validated here: undoing a fix must be able to restore a study with errors
-              const result = updateStudyFile(studiesDir, relativePath, yaml, expectedYaml);
+              const result =
+                expectedYaml === null
+                  ? restoreStudyFile(studiesDir, relativePath, yaml)
+                  : updateStudyFile(studiesDir, relativePath, yaml, expectedYaml);
               if (!result.ok) return reply(result.status, { ok: false, error: result.error });
-              notifyChange('change', result.targetPath);
+              notifyChange(expectedYaml === null ? 'add' : 'change', result.targetPath);
               reply(200, { ok: true });
             } catch (err) {
               reply(500, { ok: false, error: err instanceof Error ? err.message : String(err) });
@@ -508,6 +531,7 @@ export function studiesPlugin(options: { studiesDir: string }): Plugin {
                   id: result.id,
                   filename: result.filename,
                   relativePath: result.relativePath,
+                  yaml: result.yaml,
                 }),
               );
             } catch (err) {

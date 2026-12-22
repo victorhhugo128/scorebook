@@ -23,10 +23,18 @@ describe('routes', () => {
   });
 });
 
-function entry(id: string, title: string, mode: string, instrument: string, key: string): StudyEntry {
+function entry(
+  id: string,
+  title: string,
+  mode: string,
+  instrument: string,
+  key: string,
+  level?: string,
+): StudyEntry {
   const rawYaml = [
     `title: ${title}`,
     `mode: ${mode}`,
+    ...(level ? [`level: ${level}`] : []),
     `instrument: ${instrument}`,
     `key: ${key}`,
     'time: 4/4',
@@ -53,6 +61,22 @@ describe('library', () => {
   ];
   const ids = (filters: Partial<typeof NO_FILTERS>) =>
     filterStudies(studies, { ...NO_FILTERS, ...filters }).map((s) => s.id);
+
+  it('filters by level and by favorites', () => {
+    const graded = [
+      entry('x', 'X', 'backing', 'bass_5_beadg', 'C', 'advanced'),
+      entry('y', 'Y', 'backing', 'bass_5_beadg', 'C', 'beginner'),
+      ...studies,
+    ];
+    const find = (filters: Partial<typeof NO_FILTERS>, favorites?: string[]) =>
+      filterStudies(graded, { ...NO_FILTERS, ...filters }, favorites).map((s) => s.id);
+    expect(find({ level: 'beginner' })).toEqual(['y']);
+    expect(find({ query: 'avancado' })).toEqual(['x']);
+    expect(find({ favoritesOnly: true }, ['a', 'x'])).toEqual(['x', 'a']);
+    expect(find({ favoritesOnly: true })).toEqual([]);
+    expect(filterOptions(graded).levels).toEqual(['beginner', 'advanced']);
+    expect(entry('z', 'Z', 'backing', 'bass_5_beadg', 'C', 'expert').validation.valid).toBe(false);
+  });
 
   it('writes keys in Portuguese and leaves anything else alone', () => {
     expect(formatKey('C')).toBe('Dó maior');

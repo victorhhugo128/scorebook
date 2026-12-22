@@ -46,15 +46,18 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
 
 ### 3. Estúdio Web (`@epart/web`)
 - **Três páginas**, cada uma com endereço próprio (o botão voltar do navegador funciona e cada estudo tem seu link):
-  - **Biblioteca** (`#/biblioteca`): todos os estudos, com busca e filtros por tipo, instrumento e tom.
+  - **Biblioteca** (`#/biblioteca`): todos os estudos, com busca, favoritos e filtros por tipo, instrumento, tom e nível. **Continuar** abre o último estudo praticado, e a lista pode ser ordenada pelos mais recentes.
   - **Praticar** (`#/praticar/<estudo>`): a partitura e os controles de reprodução. O app abre aqui, no último estudo. Troque de estudo pelas setas ou pela lista `☰`.
   - **Toque Livre** (`#/toque-livre`): o laboratório de progressões.
 - **Hot-Reload em tempo real sobre `studies/`:** salvar, criar ou remover qualquer `.epart.yaml` em `studies/` atualiza o navegador instantaneamente, exibindo inclusive erros/avisos de validação na tela (`DiagnosticsPanel`).
+- **Deletar com volta:** depois de deletar um estudo, o aviso oferece **Desfazer** por 10 segundos, e o arquivo volta idêntico.
+- **Memória de cada estudo** (salva no navegador): BPM, loop, rampa e mixer voltam como você deixou. O app também registra o tempo praticado, a última vez e o maior BPM mantido por 4 compassos seguidos.
 - **Scaffolding Progressivo (camadas ligáveis/desligáveis com persistência):**
   - Painéis: `Partitura` (Clave de Fá `8vb`), `Tablatura` e `Braço` interativo (teclado, no piano).
   - Menu `Exibir`: cifras e dicas por compasso, funções harmônicas, nomes das notas, graus / intervalos (`R`, `b3`, `3`, `5`, `b7`, `7`) e dedilhado (`1–4`).
 - **Partitura & Tablatura (VexFlow SVG):**
   - Transposição visual automática `+1 oitava` (`8vb`) para contrabaixo.
+  - Rolagem automática: a página acompanha a música e mostra a próxima linha no último compasso da atual.
   - Cursor de reprodução sincronizado em tempo real e seleção de loop `A → B` clicando diretamente nos compassos.
   - Em `mode: backing`, exibe grade de acordes (*chord chart*) interativa com marcação de tempos ao vivo.
 - **Braço Interativo do Baixo (SVG 2 camadas):**

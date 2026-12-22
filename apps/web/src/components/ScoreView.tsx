@@ -28,6 +28,7 @@ import {
   type ResolvedMeasure,
   type ResolvedNoteEvent,
 } from '@epart/core';
+import { useFollowPlayhead } from '../hooks/useFollowPlayhead';
 import { getHarmonicFunctionColor, getIntervalColor, useTheme, type ThemeTokens } from '../theme';
 import type { ScaffoldingSettings } from '../types/studies';
 import { Icon } from './Icon';
@@ -860,6 +861,7 @@ const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
         className={`score-measure-wrapper${inLoop ? ' in-loop' : ''}${
           isCurrentMeasure ? ' is-current' : ''
         }`}
+        data-measure={measure.index}
         style={{ width: measureWidth }}
         onClick={(e) => onMeasureClick(measure.index, e.shiftKey)}
         title={
@@ -963,7 +965,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
   const { clef, strings } = document.instrumentProfile;
   const showTab = scaffolding.showTab && strings.length > 0;
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const currentMeasureRef = useRef<HTMLDivElement | null>(null);
+  const sectionRef = useRef<HTMLElement | null>(null);
   const [viewport, setViewport] = useState({ width: 960, scale: 1 });
   const viewportWidth = viewport.width;
 
@@ -982,15 +984,11 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
     return () => observer.disconnect();
   }, []);
 
-  // Smooth auto-scroll on longer chord charts (12/16/24/32 bars) while playing
-  useEffect(() => {
-    if (!isPlaying || document.measures.length <= 8) return;
-    currentMeasureRef.current?.scrollIntoView({
-      behavior: 'smooth',
-      block: 'nearest',
-      inline: 'nearest',
-    });
-  }, [activeMeasureIndex, isPlaying, document.measures.length]);
+  useFollowPlayhead(sectionRef, isPlaying, activeMeasureIndex, {
+    enabled: loopEnabled,
+    start: loopStart,
+    end: loopEnd,
+  });
 
   const hasWrittenNotes = useMemo(
     () => document.measures.some((m) => m.events.length > 0),
@@ -1032,7 +1030,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
         .join(' e ');
 
   return (
-    <section className="panel-card score-card" aria-label={title}>
+    <section ref={sectionRef} className="panel-card score-card" aria-label={title}>
       <div className="score-toolbar">
         <p className="score-tip">
           {tip && (
@@ -1085,7 +1083,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
                     </div>
                   )}
                   <div
-                    ref={isCurrent ? currentMeasureRef : undefined}
+                    data-measure={measure.index}
                     className={`backing-measure-cell${inLoop ? ' in-loop' : ''}${
                       isCurrent ? ' is-current' : ''
                     }`}

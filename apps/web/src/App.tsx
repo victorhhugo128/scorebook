@@ -9,12 +9,14 @@ import { StudyChat } from './components/StudyChat';
 import { StudyDrawer } from './components/StudyDrawer';
 import { StudyGenerator } from './components/StudyGenerator';
 import { StudyHeader } from './components/StudyHeader';
-import { ChangeToast, TopBar } from './components/TopBar';
+import { ChangeToast, TopBar, UndoToast } from './components/TopBar';
 import { TransportBar } from './components/TransportBar';
 import { useAiEffort } from './hooks/useAiEffort';
 import { usePlayback } from './hooks/usePlayback';
+import { useProgress } from './hooks/useProgress';
 import { useRoute } from './hooks/useRoute';
-import { useStudies } from './hooks/useStudies';
+import { useStored } from './hooks/useStored';
+import { useStudies, type DeletedStudy } from './hooks/useStudies';
 import {
   advanceOnLoop,
   buildLabDocument,
@@ -64,7 +66,17 @@ function loadLastStudyId(): string | null {
 const LAB_SHORTCUTS = [['G', 'Gerar outra progressão']] as const;
 
 export function App() {
-  const { studies, updatedAt, lastChangeLabel, saveStudy, updateStudy, deleteStudy } = useStudies();
+  const {
+    studies,
+    updatedAt,
+    lastChangeLabel,
+    saveStudy,
+    updateStudy,
+    deleteStudy,
+    deletedStudy,
+    dismissDeleted,
+    restoreStudy,
+  } = useStudies();
   const [route, navigate] = useRoute();
   const [lastStudyId, setLastStudyId] = useState(loadLastStudyId);
   const [lab, setLab] = useState(createInitialLiveLabState);
@@ -73,7 +85,10 @@ export function App() {
   const [scaffolding, setScaffolding] = useState<ScaffoldingSettings>(loadScaffolding);
   const [aiEffort, setAiEffort] = useAiEffort();
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [favorites, changeFavorites] = useStored<readonly string[]>('epart-favorites-v1', []);
+  /** Study to go back to if its deletion is undone. */
+  const reopenIdRef = useRef<string | null>(null);
   const loopAnchorRef = useRef<number | null>(null);
   const labRestartRef = useRef<boolean>(false);
   const hasLocalServer = import.meta.env.DEV;
@@ -111,7 +126,7 @@ export function App() {
   useEffect(() => {
     loopAnchorRef.current = null;
     setDrawerOpen(false);
-    setDeleteError(null);
+    setFileError(null);
   }, [route.page, selectedId]);
 
   useEffect(() => {
@@ -143,8 +158,14 @@ export function App() {
   const playback = usePlayback(activeDocument, activeStudyKey, {
     onLoopWrap: handleLoopWrap,
     preservePlaybackOnDocChange: isLabMode && !labRestartRef.current,
+    rememberSettings: !isLabMode,
   });
   const isPlaying = playback.snapshot.status === 'playing';
+  const progress = useProgress(
+    isLabMode ? null : selectedId,
+    playback.snapshot,
+    activeDocument?.measures.length ?? 0,
+  );
 
   // The library has no transport bar, so nothing may keep sounding there
   const { pause } = playback;
@@ -198,7 +219,7 @@ export function App() {
   const handleDeleteStudy = useCallback(
     async (entry: StudyEntry) => {
       setDeletingId(entry.id);
-      setDeleteError(null);
+      setFileError(null);
 
       const isDeletingCurrent = !isLabMode && selectedId === entry.id;
       let nextSelectedId: string | null = null;
@@ -213,9 +234,10 @@ export function App() {
       setDeletingId(null);
 
       if (!res.ok) {
-        setDeleteError(res.error ?? 'Não foi possível deletar o estudo.');
+        setFileError(res.error ?? 'Não foi possível deletar o estudo.');
         return;
       }
+      reopenIdRef.current = isDeletingCurrent && route.page === 'practice' ? entry.id : null;
 
       if (nextSelectedId) {
         setLastStudyId(nextSelectedId);
@@ -226,6 +248,20 @@ export function App() {
     },
     [deleteStudy, isLabMode, navigate, playback, route.page, selectedId, selectedIndex, studies],
   );
+
+  const handleUndoDelete = async (deleted: DeletedStudy) => {
+    setFileError(null);
+    const res = await restoreStudy(deleted);
+    if (!res.ok) setFileError(res.error ?? 'Não foi possível restaurar o estudo.');
+    else if (reopenIdRef.current === deleted.id && route.page === 'practice') {
+      navigate({ page: 'practice', studyId: deleted.id }, { replace: true });
+    }
+  };
+
+  const toggleFavorite = (studyId: string) =>
+    changeFavorites((prev) =>
+      prev.includes(studyId) ? prev.filter((id) => id !== studyId) : [...prev, studyId],
+    );
 
   // Hands-free practice keyboard shortcuts (Space, Shift+Space, R, H, D, C, L, M, [, ], and G in Toque Livre)
   useEffect(() => {
@@ -397,13 +433,23 @@ export function App() {
         scaffolding={scaffolding}
         onToggleScaffolding={handleToggleScaffolding}
       />
-      <ChangeToast label={lastChangeLabel} updatedAt={updatedAt} />
+      <div className="toast-region" role="status">
+        {deletedStudy ? (
+          <UndoToast
+            deleted={deletedStudy}
+            onUndo={() => void handleUndoDelete(deletedStudy)}
+            onExpire={dismissDeleted}
+          />
+        ) : (
+          <ChangeToast label={lastChangeLabel} updatedAt={updatedAt} />
+        )}
+      </div>
 
       <div className="studio-body">
-        {deleteError && (
+        {fileError && (
           <div className="status-banner is-error" role="alert">
-            <span>{deleteError}</span>
-            <button type="button" className="btn" onClick={() => setDeleteError(null)}>
+            <span>{fileError}</span>
+            <button type="button" className="btn" onClick={() => setFileError(null)}>
               Fechar
             </button>
           </div>
@@ -415,6 +461,9 @@ export function App() {
             active={isLibrary}
             studies={studies}
             selectedId={selectedId}
+            progress={progress}
+            favorites={favorites}
+            onToggleFavorite={toggleFavorite}
             onDelete={hasLocalServer ? handleDeleteStudy : undefined}
             deletingId={deletingId}
             generator={
@@ -464,6 +513,9 @@ export function App() {
                     entry={selectedEntry}
                     previous={studies[selectedIndex - 1] ?? null}
                     next={studies[selectedIndex + 1] ?? null}
+                    progress={progress[selectedEntry.id]}
+                    favorite={favorites.includes(selectedEntry.id)}
+                    onToggleFavorite={() => toggleFavorite(selectedEntry.id)}
                     onOpenList={() => setDrawerOpen(true)}
                     chatOpen={chatOpen}
                     onToggleChat={hasLocalServer ? () => setChatOpen((v) => !v) : undefined}
@@ -522,6 +574,7 @@ export function App() {
           onRampChange={playback.setRamp}
           mixer={playback.mixer}
           onMixerChange={playback.setMixer}
+          onMixerReset={playback.resetMixer}
           onPlay={() => playback.play()}
           onPause={() => playback.pause()}
           onStop={() => playback.stop()}

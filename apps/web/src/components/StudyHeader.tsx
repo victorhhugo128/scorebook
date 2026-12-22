@@ -1,8 +1,17 @@
 import React, { useState } from 'react';
-import { compLabel, formatKey, measureCountLabel, styleLabel, studyTitle } from '../library';
+import {
+  compLabel,
+  formatKey,
+  LEVEL_LABELS,
+  measureCountLabel,
+  styleLabel,
+  studyTitle,
+} from '../library';
+import { progressSummary, type StudyProgress } from '../progress';
 import { routeHref } from '../routes';
 import type { StudyEntry } from '../types/studies';
 import { DeleteConfirm } from './DeleteConfirm';
+import { FavoriteButton } from './FavoriteButton';
 import { Icon, type IconName } from './Icon';
 import { Popover } from './Popover';
 
@@ -10,6 +19,10 @@ export interface StudyHeaderProps {
   entry: StudyEntry;
   previous: StudyEntry | null;
   next: StudyEntry | null;
+  /** Undefined when the study was never played. */
+  progress?: StudyProgress;
+  favorite: boolean;
+  onToggleFavorite: () => void;
   onOpenList: () => void;
   /** Undefined when there is no local server to talk to the AI. */
   onToggleChat?: () => void;
@@ -42,6 +55,9 @@ export const StudyHeader: React.FC<StudyHeaderProps> = ({
   entry,
   previous,
   next,
+  progress,
+  favorite,
+  onToggleFavorite,
   onOpenList,
   onToggleChat,
   chatOpen,
@@ -59,6 +75,7 @@ export const StudyHeader: React.FC<StudyHeaderProps> = ({
         measureCountLabel(doc),
         styleLabel(doc),
         compLabel(doc),
+        ...(doc.level ? [LEVEL_LABELS[doc.level]] : []),
       ].join(' · ')
     : entry.relativePath;
 
@@ -80,9 +97,17 @@ export const StudyHeader: React.FC<StudyHeaderProps> = ({
       <div className="page-header-text">
         <h1 className="page-title">{studyTitle(entry)}</h1>
         <p className="page-summary">{summary}</p>
+        {progress && (
+          <p className="page-summary">{progressSummary(progress, Date.now())}</p>
+        )}
       </div>
 
       <div className="page-header-actions">
+        <FavoriteButton
+          title={studyTitle(entry)}
+          favorite={favorite}
+          onToggle={onToggleFavorite}
+        />
         {onToggleChat && (
           <button
             type="button"

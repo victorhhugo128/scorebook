@@ -1,4 +1,9 @@
-import { BACKING_STYLE_LIST, type EpartDocument } from '@epart/core';
+import {
+  BACKING_STYLE_LIST,
+  STUDY_LEVELS,
+  type EpartDocument,
+  type StudyLevel,
+} from '@epart/core';
 import type { StudyEntry } from './types/studies';
 
 export type StudyModeFilter = 'all' | 'study' | 'backing';
@@ -10,9 +15,25 @@ export interface StudyFilters {
   instrument: string;
   /** Key as written in the study; empty for any. */
   key: string;
+  /** Empty for any. */
+  level: StudyLevel | '';
+  favoritesOnly: boolean;
 }
 
-export const NO_FILTERS: StudyFilters = { query: '', mode: 'all', instrument: '', key: '' };
+export const NO_FILTERS: StudyFilters = {
+  query: '',
+  mode: 'all',
+  instrument: '',
+  key: '',
+  level: '',
+  favoritesOnly: false,
+};
+
+export const LEVEL_LABELS: Record<StudyLevel, string> = {
+  beginner: 'Iniciante',
+  intermediate: 'Intermediário',
+  advanced: 'Avançado',
+};
 
 const NOTE_NAMES: Record<string, string> = {
   C: 'Dó',
@@ -66,6 +87,15 @@ export function studySummary(doc: EpartDocument): string {
   ].join(' · ');
 }
 
+/** Style, length and level. */
+export function studyDetails(doc: EpartDocument): string {
+  return [
+    styleLabel(doc),
+    measureCountLabel(doc),
+    ...(doc.level ? [LEVEL_LABELS[doc.level]] : []),
+  ].join(' · ');
+}
+
 export function studyTitle(entry: StudyEntry): string {
   return entry.validation.document?.title ?? entry.filename;
 }
@@ -77,16 +107,22 @@ function normalize(text: string): string {
     .toLowerCase();
 }
 
-export function filterStudies(studies: StudyEntry[], filters: StudyFilters): StudyEntry[] {
+export function filterStudies(
+  studies: StudyEntry[],
+  filters: StudyFilters,
+  favorites: readonly string[] = [],
+): StudyEntry[] {
   const words = normalize(filters.query).split(/\s+/).filter(Boolean);
   return studies.filter((entry) => {
     const doc = entry.validation.document;
     if (filters.mode !== 'all' && doc?.mode !== filters.mode) return false;
     if (filters.instrument && doc?.instrumentProfile.label !== filters.instrument) return false;
     if (filters.key && doc?.key !== filters.key) return false;
+    if (filters.level && doc?.level !== filters.level) return false;
+    if (filters.favoritesOnly && !favorites.includes(entry.id)) return false;
     if (words.length === 0) return true;
     const haystack = normalize(
-      [entry.relativePath, studyTitle(entry), ...(doc ? [studySummary(doc), styleLabel(doc)] : [])].join(
+      [entry.relativePath, studyTitle(entry), ...(doc ? [studySummary(doc), studyDetails(doc)] : [])].join(
         ' ',
       ),
     );
@@ -94,13 +130,30 @@ export function filterStudies(studies: StudyEntry[], filters: StudyFilters): Stu
   });
 }
 
-/** Instruments and keys present in the library, for the filter menus. */
-export function filterOptions(studies: StudyEntry[]): { instruments: string[]; keys: string[] } {
+/**
+ * Keeps the entries whose file did not change, so a reload of the list does not look like an edit
+ * of the open study, which would stop the music.
+ */
+export function reuseUnchanged(previous: StudyEntry[], next: StudyEntry[]): StudyEntry[] {
+  const known = new Map(previous.map((entry) => [entry.id, entry]));
+  return next.map((entry) => {
+    const old = known.get(entry.id);
+    return old && old.rawYaml === entry.rawYaml ? old : entry;
+  });
+}
+
+/** Instruments, keys and levels present in the library, for the filter menus. */
+export function filterOptions(studies: StudyEntry[]): {
+  instruments: string[];
+  keys: string[];
+  levels: StudyLevel[];
+} {
   const docs = studies.flatMap((entry) => entry.validation.document ?? []);
   const unique = (values: string[]) =>
     [...new Set(values)].sort((a, b) => a.localeCompare(b, 'pt-BR'));
   return {
     instruments: unique(docs.map((doc) => doc.instrumentProfile.label)),
     keys: unique(docs.flatMap((doc) => doc.key ?? [])),
+    levels: STUDY_LEVELS.filter((level) => docs.some((doc) => doc.level === level)),
   };
 }

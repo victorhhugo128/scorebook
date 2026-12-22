@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import type { InstrumentProfile } from '@epart/core';
+import type { DeletedStudy } from '../hooks/useStudies';
 import { routeHref, type Route } from '../routes';
 import { useTheme } from '../theme';
 import type { ScaffoldingSettings } from '../types/studies';
@@ -169,9 +170,29 @@ export const ChangeToast: React.FC<{ label: string | null; updatedAt: number }> 
     return () => window.clearTimeout(timer);
   }, [label, updatedAt]);
 
+  return visible && label ? <span className="toast">{label}</span> : null;
+};
+
+const UNDO_MS = 10_000;
+
+/** Offers for a while to bring back the study that was just deleted. */
+export const UndoToast: React.FC<{
+  deleted: DeletedStudy;
+  onUndo: () => void;
+  onExpire: () => void;
+}> = ({ deleted, onUndo, onExpire }) => {
+  useEffect(() => {
+    const timer = window.setTimeout(onExpire, UNDO_MS);
+    return () => window.clearTimeout(timer);
+  }, [deleted, onExpire]);
+
   return (
-    <div className="toast-region" role="status">
-      {visible && <span className="toast">{label}</span>}
-    </div>
+    <span className="toast has-action">
+      Removido: {deleted.relativePath}
+      <button type="button" className="btn" onClick={onUndo}>
+        <Icon name="undo" />
+        Desfazer
+      </button>
+    </span>
   );
 };
