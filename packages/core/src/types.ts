@@ -151,10 +151,18 @@ export type StudyMode = 'study' | 'backing';
 export type BackingStyle =
   | 'metronome_only'
   | 'pop_rock'
+  | 'rock'
   | 'bossa'
+  | 'samba'
   | 'funk'
+  | 'soul_motown'
   | 'jazz_swing'
+  | 'blues_shuffle'
+  | 'slow_blues_6_8'
+  | 'reggae'
   | 'ballad';
+
+export type RhythmTrainingMode = 'normal' | 'backbeat_2_4' | 'gap_click';
 
 export type CompInstrument = 'rhodes' | 'acoustic_guitar' | 'none';
 
@@ -175,6 +183,8 @@ export interface BackingConfig {
   style: BackingStyle;
   comp: CompInstrument;
   mix: MixConfig;
+  count_in?: boolean;
+  fills?: boolean;
 }
 
 export interface TimeSignature {
@@ -237,7 +247,19 @@ export interface ValidationResult {
   warnings: ValidationIssue[];
 }
 
-export type DrumVoice = 'kick' | 'snare' | 'hihat_closed' | 'hihat_open' | 'ride' | 'rimshot' | 'click_accent' | 'click';
+export type DrumVoice =
+  | 'kick'
+  | 'snare'
+  | 'hihat_closed'
+  | 'hihat_open'
+  | 'ride'
+  | 'crash'
+  | 'tom_high'
+  | 'tom_low'
+  | 'rimshot'
+  | 'shaker'
+  | 'click_accent'
+  | 'click';
 
 export interface DrumHitEvent {
   measureIndex: number;

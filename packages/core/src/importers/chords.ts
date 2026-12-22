@@ -1,3 +1,4 @@
+import { getBackingStyleInfo } from '../backing-styles.js';
 import { inferScaleForChord, parseChordSpecs, resolveChord } from '../harmony.js';
 import type { BackingStyle, CompInstrument, InstrumentId } from '../types.js';
 
@@ -20,6 +21,8 @@ export interface FromChordsOptions {
   tempo?: number;
   style?: BackingStyle;
   comp?: CompInstrument;
+  countIn?: boolean;
+  fills?: boolean;
 }
 
 /**
@@ -157,12 +160,14 @@ export function buildBackingYamlFromChords(
   const parsed = parseChordProgression(input, key);
 
   const instrument: InstrumentId = options.instrument ?? 'bass_5_beadg';
-  const time = options.time ?? '4/4';
-  const tempoDefault = options.tempo ?? 90;
-  const tempoMin = Math.max(40, Math.round(tempoDefault * 0.65));
-  const tempoMax = Math.min(220, Math.round(tempoDefault * 1.45));
   const style: BackingStyle = options.style ?? 'pop_rock';
-  const comp: CompInstrument = options.comp ?? (style === 'metronome_only' ? 'none' : 'rhodes');
+  const styleInfo = getBackingStyleInfo(style);
+  const time = options.time ?? styleInfo.defaultTime;
+  const tempoDefault = options.tempo ?? styleInfo.defaultTempo;
+  const tempoMin = Math.min(tempoDefault, Math.max(40, Math.round(tempoDefault * 0.65)));
+  const tempoMax = Math.max(tempoDefault, Math.min(220, Math.round(tempoDefault * 1.45)));
+  const comp: CompInstrument =
+    options.comp ?? (style === 'metronome_only' ? 'none' : styleInfo.defaultComp);
   const title =
     options.title ??
     (key ? `Progressão em ${key} (${style})` : `Progressão de Acordes (${style})`);
@@ -184,9 +189,16 @@ export function buildBackingYamlFromChords(
     `  style: ${style}`,
     `  comp: ${comp}`,
     `  mix: { bass: 0.0, comp: ${comp === 'none' ? '0.0' : '0.8'}, drums: 0.7 }`,
-    ``,
-    `measures:`,
   );
+
+  if (options.countIn !== undefined) {
+    lines.push(`  count_in: ${options.countIn}`);
+  }
+  if (options.fills !== undefined) {
+    lines.push(`  fills: ${options.fills}`);
+  }
+
+  lines.push(``, `measures:`);
 
   for (const m of parsed.measures) {
     const chordNeedsQuote = /[\s():#]/.test(m.chord);

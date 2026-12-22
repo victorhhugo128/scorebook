@@ -4,6 +4,7 @@ export * from './token-parser.js';
 export * from './harmony.js';
 export * from './parser.js';
 export * from './validator.js';
+export * from './backing-styles.js';
 export * from './backing-patterns.js';
 export * from './importers/chords.js';
 export * from './importers/presets.js';

@@ -3,6 +3,7 @@ import type { Midi as MidiType } from '@tonejs/midi';
 import { describe, expect, it } from 'vitest';
 import {
   analyzeChordFunction,
+  BACKING_STYLE_LIST,
   buildBackingYamlFromChords,
   buildFretboardMap,
   buildPresetBackingYaml,
@@ -300,11 +301,13 @@ describe('importers: chords', () => {
       key: 'C',
       style: 'bossa',
       instrument: 'bass_5_beadg',
+      countIn: false,
     });
     expect(built.invalidChords).toEqual([]);
     const validation = validateEpartYaml(built.yaml);
     expect(validation.valid).toBe(true);
     expect(validation.document?.measures).toHaveLength(3);
+    expect(validation.document?.backing.count_in).toBe(false);
   });
 
   it('generates valid backing YAML across all 7 presets and all 12 keys for 4 and 5 strings', () => {
@@ -372,6 +375,33 @@ describe('harmonic function analysis', () => {
   it('transposes progression text while preserving section headers and barlines', () => {
     const transposed = transposeChordProgressionText('[A] | Dm7 | G7 | Cmaj7 | % |', 2, false);
     expect(transposed).toBe('[A] | Em7 | A7 | Dmaj7 | % |');
+  });
+});
+
+describe('backing styles, rhythm training, progression generator, and guide bass', () => {
+  it('generates valid drums/comp across all 12 backing styles and rhythm training modes', () => {
+    expect(BACKING_STYLE_LIST).toHaveLength(12);
+
+    for (const styleInfo of BACKING_STYLE_LIST) {
+      const built = buildBackingYamlFromChords('| C7 | F7 | C7 | G7 |', {
+        key: 'C',
+        style: styleInfo.id,
+        time: styleInfo.defaultTime,
+        comp: styleInfo.defaultComp,
+      });
+      const val = validateEpartYaml(built.yaml);
+      expect(val.valid, `Style ${styleInfo.id}`).toBe(true);
+
+      const normal = generateBackingEvents(val.document!, { rhythmMode: 'normal', fills: true });
+      expect(normal.drums.length).toBeGreaterThan(0);
+
+      const backbeat = generateBackingEvents(val.document!, { rhythmMode: 'backbeat_2_4' });
+      expect(backbeat.drums.length).toBeGreaterThan(0);
+
+      const gap = generateBackingEvents(val.document!, { rhythmMode: 'gap_click' });
+      // Measure index 3 (4th bar) must have zero drums in gap_click mode
+      expect(gap.drums.filter((d) => d.measureIndex === 3)).toHaveLength(0);
+    }
   });
 });
 

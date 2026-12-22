@@ -62,10 +62,25 @@ const MixSchema = z
 const BackingSchema = z
   .object({
     style: z
-      .enum(['metronome_only', 'pop_rock', 'bossa', 'funk', 'jazz_swing', 'ballad'])
+      .enum([
+        'metronome_only',
+        'pop_rock',
+        'rock',
+        'bossa',
+        'samba',
+        'funk',
+        'soul_motown',
+        'jazz_swing',
+        'blues_shuffle',
+        'slow_blues_6_8',
+        'reggae',
+        'ballad',
+      ])
       .optional(),
     comp: z.enum(['rhodes', 'acoustic_guitar', 'none']).optional(),
     mix: MixSchema,
+    count_in: z.boolean().optional(),
+    fills: z.boolean().optional(),
   })
   .optional();
 
@@ -636,6 +651,8 @@ export function parseEpartYaml(yamlText: string): InternalParseOutcome {
       style: defaultStyle,
       comp: defaultComp,
       mix,
+      ...(raw.backing?.count_in !== undefined ? { count_in: raw.backing.count_in } : {}),
+      ...(raw.backing?.fills !== undefined ? { fills: raw.backing.fills } : {}),
     },
     measures: resolvedMeasures,
   };
