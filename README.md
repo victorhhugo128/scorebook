@@ -67,7 +67,7 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
   - **Ferramentas de treino:** atalho `Espaço` (Play/Pause), controle de BPM (40%–150%), **Contagem inicial (*count-in*)** de 1 compasso, **Loop de compassos** e **Rampa de BPM** (`+N BPM` automático a cada volta do loop até o alvo).
 - **Toque Livre (`LiveLab` — laboratório ao vivo):**
   - Não depende de estudo ou track selecionada: a progressão existe só em memória até você clicar em **Salvar**, que grava em `studies/` o que está tocando (acordes, tom, estilo, BPM atual, count-in e viradas), sem sobrescrever arquivos existentes.
-  - Presets clássicos por categoria, editor livre de cifras, 4 ou 5 cordas, cama harmônica, fórmula de compasso, baixo-guia e cópia do YAML.
+  - Presets por categoria (campos, linhas e marchas modulantes, blues, jazz e bossa, grooves), editor livre de cifras, 4 ou 5 cordas, cama harmônica, fórmula de compasso, baixo-guia e cópia do YAML.
   - Gera progressões na hora (botão ou tecla `G`); durante a reprodução, a nova entra no fim da volta, ou imediatamente com **Entrar agora**.
   - Motor de harmonia funcional: sorteia progressões consagradas com peso maior para as mais comuns, separadas em diatônico, intermediário e jazz, ajustadas pelo estilo e pela conexão com o acorde anterior. O vocabulário e os pesos ficam em `packages/core/src/importers/harmony-vocabulary.ts`.
   - Ao fechar o loop pode repetir, trazer uma nova progressão, subir um semitom ou andar em ciclo de 4ªs, a cada 1, 2 ou 4 voltas.

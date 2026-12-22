@@ -128,7 +128,7 @@ flowchart LR
   Gera eventos determinísticos de bateria (`kick`, `snare`, `rimshot`, `hihat`, `ride`, `click`, `click_accent`) e *comping* harmônico para cada estilo (`metronome_only`, `pop_rock`, `bossa`, `funk`, `jazz_swing`, `ballad`), adaptados à fórmula de compasso (`4/4`, `3/4`, `6/8`, etc.).
 - **`importers/chords.ts`, `importers/presets.ts` e `importers/midi.ts`**
   - `chords.ts`: parseia cifras livres com barras (`|`), subdivisões (`Dm7(2) G7(2)`), repetições (`%` / `/`) e cabeçalhos de seção (`[A]`, `Verso:`), emitindo `.epart.yaml` válido em `mode: backing`.
-  - `presets.ts`: gera progressões diatônicas/funcionais para os 7 presets × 12 tonalidades com enarmonia limpa.
+  - `presets.ts`: gera as progressões dos presets nas 12 tonalidades com enarmonia limpa; `buildMarch` repete um padrão em outros tons (marchas modulantes).
   - `midi.ts`: lê buffers `.mid` via `@tonejs/midi`, detecta automaticamente a faixa de baixo (por programa GM `32–39`, nome ou tessitura média), quantiza eventos em compassos no formato de tokens `.epart` e estima a harmonia por compasso.
 
 ---

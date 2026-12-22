@@ -8,6 +8,7 @@ import {
   buildBackingYamlFromChords,
   buildFretboardMap,
   buildPresetBackingYaml,
+  buildPresetProgression,
   findPositionsForPitch,
   formatMidiInspectionSummary,
   fretToMidi,
@@ -500,6 +501,29 @@ describe('importers: chords', () => {
     expect(validation.valid).toBe(true);
     expect(validation.document?.measures).toHaveLength(3);
     expect(validation.document?.backing.count_in).toBe(false);
+  });
+
+  it('moves the marches through other keys, spelled in each one', () => {
+    expect(buildPresetProgression('march_two_five_12', 'C')).toBe(
+      '| Dm7 G7 | Cmaj7 | Cm7 F7 | Bbmaj7 |\n' +
+        '| Bbm7 Eb7 | Abmaj7 | Abm7 Db7 | Gbmaj7 |\n' +
+        '| F#m7 B7 | Emaj7 | Em7 A7 | Dmaj7 |',
+    );
+    expect(buildPresetProgression('march_minor_line_12', 'A')).toMatch(
+      /^\| Am Am\(maj7\) \| Am7 D7 \| Gm Gm\(maj7\) \| Gm7 C7 \|/,
+    );
+    // Every dominant of a march goes where it points to, also when the loop closes
+    for (const id of ['march_two_five_12', 'march_minor_line_12', 'march_descending_bass_24'] as const) {
+      for (const key of MUSICAL_KEYS) {
+        const chords = buildPresetProgression(id, key).split(/[|\s]+/).filter(Boolean);
+        const chroma = (symbol: string) => pitchToMidi(`${resolveChord(symbol).root}4`)! % 12;
+        chords.forEach((chord, i) => {
+          if (!/^[A-G][#b]?7/.test(chord)) return;
+          const next = chords[(i + 1) % chords.length];
+          expect((chroma(next) - chroma(chord) + 12) % 12, `${id} ${key}: ${chord} ${next}`).toBe(5);
+        });
+      }
+    }
   });
 
   it('generates valid backing YAML across all presets (including long blues/jazz forms) and all 12 keys', () => {

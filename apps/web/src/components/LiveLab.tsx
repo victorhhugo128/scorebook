@@ -66,9 +66,9 @@ const GUIDE_BASS_OPTIONS: Array<{ value: GuideBassMode; label: string }> = [
 
 const TIME_OPTIONS = ['4/4', '3/4', '6/8'] as const;
 
-const PRESET_CATEGORIES: ReadonlyArray<[ProgressionPresetCategory, string]> = (
-  ['harmonic_fields', 'blues', 'jazz_bossa', 'grooves'] as const
-).map((id) => [id, PRESET_CATEGORY_LABELS[id]]);
+const PRESET_CATEGORIES = Object.entries(PRESET_CATEGORY_LABELS) as ReadonlyArray<
+  [ProgressionPresetCategory, string]
+>;
 
 const SOURCE_OPTIONS: ReadonlyArray<['generator' | 'presets', string]> = [
   ['generator', 'Gerador'],
