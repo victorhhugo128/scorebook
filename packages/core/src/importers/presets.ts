@@ -1,6 +1,9 @@
 import { Note } from 'tonal';
+import { getBackingStyleInfo } from '../backing-styles.js';
 import type { BackingStyle, CompInstrument, InstrumentId } from '../types.js';
 import { buildBackingYamlFromChords } from './chords.js';
+
+export type ProgressionPresetCategory = 'harmonic_fields' | 'blues' | 'jazz_bossa' | 'grooves';
 
 export type ProgressionPresetId =
   | 'major_diatonic'
@@ -9,17 +12,43 @@ export type ProgressionPresetId =
   | 'ii_v_i_minor'
   | 'circle_of_fourths'
   | 'pop_i_v_vi_iv'
-  | 'blues_12_bar';
+  | 'canon_pop_8'
+  | 'andalusian_minor'
+  | 'funk_dorian_vamp'
+  | 'soul_motown_8'
+  | 'reggae_one_drop_8'
+  | 'samba_de_roda_8'
+  | 'blues_12_bar'
+  | 'blues_quick_change'
+  | 'jazz_blues_12'
+  | 'minor_blues_12'
+  | 'slow_blues_6_8'
+  | 'blues_extended_24'
+  | 'turnaround_8'
+  | 'bossa_classic_16'
+  | 'autumn_cycle_16'
+  | 'rhythm_changes_32';
 
 export interface ProgressionPresetInfo {
   id: ProgressionPresetId;
+  category: ProgressionPresetCategory;
   name: string;
   description: string;
+  bars: number;
+  isMinor?: boolean;
   defaultStyle: BackingStyle;
   defaultComp: CompInstrument;
   defaultTempo: number;
+  /** Usual time signature for this preset/style (e.g. "4/4", "6/8", "3/4"). */
   time: string;
 }
+
+export const PRESET_CATEGORY_LABELS: Record<ProgressionPresetCategory, string> = {
+  harmonic_fields: 'Campos & Ciclos',
+  blues: 'Blues (12–24c)',
+  jazz_bossa: 'Jazz & Bossa (4–32c)',
+  grooves: 'Pop, Rock, Funk & Grooves',
+};
 
 export const MUSICAL_KEYS = [
   'C',
@@ -38,69 +67,226 @@ export const MUSICAL_KEYS = [
 
 export type MusicalKey = (typeof MUSICAL_KEYS)[number];
 
+function styleDefaults(style: BackingStyle) {
+  const info = getBackingStyleInfo(style);
+  return {
+    defaultStyle: info.id,
+    defaultComp: info.defaultComp,
+    defaultTempo: info.defaultTempo,
+    time: info.defaultTime,
+  };
+}
+
 export const PROGRESSION_PRESETS: readonly ProgressionPresetInfo[] = [
+  // Campos & Ciclos
   {
     id: 'major_diatonic',
+    category: 'harmonic_fields',
     name: 'Campo Harmônico Maior',
     description: 'I · IIm7 · IIIm7 · IVmaj7 · V7 · VIm7 · VIIm7b5 · Imaj7',
-    defaultStyle: 'pop_rock',
-    defaultComp: 'acoustic_guitar',
+    bars: 8,
+    ...styleDefaults('pop_rock'),
     defaultTempo: 90,
-    time: '4/4',
   },
   {
     id: 'minor_natural',
-    name: 'Campo Harmônico Menor Natural',
+    category: 'harmonic_fields',
+    name: 'Campo Harmônico Menor',
     description: 'Im7 · IIm7b5 · bIIImaj7 · IVm7 · Vm7 · bVImaj7 · bVII7 · Im7',
-    defaultStyle: 'ballad',
-    defaultComp: 'rhodes',
+    bars: 8,
+    isMinor: true,
+    ...styleDefaults('ballad'),
     defaultTempo: 84,
-    time: '4/4',
-  },
-  {
-    id: 'ii_v_i_major',
-    name: 'II–V–I Maior',
-    description: 'Cadência clássica IIm7 · V7 · Imaj7 · Imaj7',
-    defaultStyle: 'bossa',
-    defaultComp: 'rhodes',
-    defaultTempo: 96,
-    time: '4/4',
-  },
-  {
-    id: 'ii_v_i_minor',
-    name: 'II–V–I Menor',
-    description: 'Cadência menor IIm7b5 · V7 · Im7 · Im7',
-    defaultStyle: 'jazz_swing',
-    defaultComp: 'rhodes',
-    defaultTempo: 100,
-    time: '4/4',
   },
   {
     id: 'circle_of_fourths',
+    category: 'harmonic_fields',
     name: 'Ciclo de Quartas (12 tons)',
-    description: 'Movimento contínuo em quartas justas pelos 12 centros',
-    defaultStyle: 'jazz_swing',
-    defaultComp: 'rhodes',
-    defaultTempo: 92,
-    time: '4/4',
+    description: 'Dominantes em quartas justas pelos 12 centros tonais',
+    bars: 12,
+    ...styleDefaults('jazz_swing'),
+    defaultTempo: 96,
   },
-  {
-    id: 'pop_i_v_vi_iv',
-    name: 'Pop I–V–vi–IV',
-    description: 'Progressão pop/rock de 4 compassos',
-    defaultStyle: 'pop_rock',
-    defaultComp: 'acoustic_guitar',
-    defaultTempo: 105,
-    time: '4/4',
-  },
+
+  // Blues (12 e 24 compassos)
   {
     id: 'blues_12_bar',
+    category: 'blues',
     name: 'Blues 12 Compassos',
-    description: 'Forma blues tradicional em acordes dominantes (I7 · IV7 · V7)',
-    defaultStyle: 'funk',
-    defaultComp: 'rhodes',
+    description: 'Forma clássica I7 · IV7 · V7 com shuffle (12 compassos)',
+    bars: 12,
+    ...styleDefaults('blues_shuffle'),
     defaultTempo: 96,
-    time: '4/4',
+  },
+  {
+    id: 'blues_quick_change',
+    category: 'blues',
+    name: 'Blues Quick-Change (12c)',
+    description: 'IV7 já no 2º compasso + turnaround V7–IV7–I7–V7',
+    bars: 12,
+    ...styleDefaults('blues_shuffle'),
+    defaultTempo: 102,
+  },
+  {
+    id: 'jazz_blues_12',
+    category: 'blues',
+    name: 'Jazz Blues (12c)',
+    description: 'Blues com II–V para o IV, VI7 e turnaround I–VI7–II–V',
+    bars: 12,
+    ...styleDefaults('jazz_swing'),
+    defaultTempo: 116,
+  },
+  {
+    id: 'minor_blues_12',
+    category: 'blues',
+    name: 'Blues Menor (12c)',
+    description: 'Im7 · IVm7 · bVImaj7 · V7 — som denso e expressivo',
+    bars: 12,
+    isMinor: true,
+    ...styleDefaults('slow_blues_6_8'),
+    defaultTempo: 64,
+  },
+  {
+    id: 'slow_blues_6_8',
+    category: 'blues',
+    name: 'Slow Blues 6/8 (12c)',
+    description: 'Blues lento ternário em 6/8 com turnaround clássico',
+    bars: 12,
+    ...styleDefaults('slow_blues_6_8'),
+    defaultTempo: 58,
+  },
+  {
+    id: 'blues_extended_24',
+    category: 'blues',
+    name: 'Blues Estendido (24c)',
+    description: 'Forma longa de 24 compassos (volta dobrada + ponte com VI7/II7)',
+    bars: 24,
+    ...styleDefaults('blues_shuffle'),
+    defaultTempo: 112,
+  },
+
+  // Jazz & Bossa (4, 8, 16, 32 compassos)
+  {
+    id: 'ii_v_i_major',
+    category: 'jazz_bossa',
+    name: 'II–V–I Maior',
+    description: 'Cadência essencial IIm7 · V7 · Imaj7 · Imaj7',
+    bars: 4,
+    ...styleDefaults('bossa'),
+    defaultTempo: 96,
+  },
+  {
+    id: 'ii_v_i_minor',
+    category: 'jazz_bossa',
+    name: 'II–V–I Menor',
+    description: 'Cadência menor IIm7b5 · V7 · Im7 · Im7',
+    bars: 4,
+    isMinor: true,
+    ...styleDefaults('jazz_swing'),
+    defaultTempo: 100,
+  },
+  {
+    id: 'turnaround_8',
+    category: 'jazz_bossa',
+    name: 'Turnaround I–VI7–II–V (8c)',
+    description: 'Ciclo clássico com dominantes secundárias em 8 compassos',
+    bars: 8,
+    ...styleDefaults('jazz_swing'),
+    defaultTempo: 110,
+  },
+  {
+    id: 'bossa_classic_16',
+    category: 'jazz_bossa',
+    name: 'Bossa Clássica (16c)',
+    description: 'Forma A–B em 16 compassos com II7, subV7 e resoluções suaves',
+    bars: 16,
+    ...styleDefaults('bossa'),
+    defaultTempo: 94,
+  },
+  {
+    id: 'autumn_cycle_16',
+    category: 'jazz_bossa',
+    name: 'Ciclo Diatônico Jazz (16c)',
+    description: 'II–V–I–IV maior seguido de II–V–i menor (estilo Autumn Leaves)',
+    bars: 16,
+    ...styleDefaults('jazz_swing'),
+    defaultTempo: 114,
+  },
+  {
+    id: 'rhythm_changes_32',
+    category: 'jazz_bossa',
+    name: 'Rhythm Changes AABA (32c)',
+    description: 'Standard de 32 compassos (A–A–B ponte de dominantes–A)',
+    bars: 32,
+    ...styleDefaults('jazz_swing'),
+    defaultTempo: 126,
+  },
+
+  // Pop, Rock, Funk & Grooves
+  {
+    id: 'pop_i_v_vi_iv',
+    category: 'grooves',
+    name: 'Pop I–V–vi–IV',
+    description: 'Progressão pop/rock universal de 4 compassos',
+    bars: 4,
+    ...styleDefaults('pop_rock'),
+    defaultTempo: 105,
+  },
+  {
+    id: 'canon_pop_8',
+    category: 'grooves',
+    name: 'Canon Pop / Rock (8c)',
+    description: 'I · V · vi · iii · IV · I · IV · V — linha descendente clássica',
+    bars: 8,
+    ...styleDefaults('pop_rock'),
+    defaultTempo: 96,
+  },
+  {
+    id: 'andalusian_minor',
+    category: 'grooves',
+    name: 'Cadência Andaluza (4c)',
+    description: 'Im · bVII · bVI · V7 — movimento descendente marcante',
+    bars: 4,
+    isMinor: true,
+    ...styleDefaults('rock'),
+    defaultTempo: 108,
+  },
+  {
+    id: 'funk_dorian_vamp',
+    category: 'grooves',
+    name: 'Funk Dórico Vamp (8c)',
+    description: 'Im7 · IV7 com passagem bVII7 e turnaround de funk',
+    bars: 8,
+    isMinor: true,
+    ...styleDefaults('funk'),
+    defaultTempo: 100,
+  },
+  {
+    id: 'soul_motown_8',
+    category: 'grooves',
+    name: 'Soul / Motown (8c)',
+    description: 'Imaj7 · VIm7 · IVmaj7 · V7 com preparação II–V',
+    bars: 8,
+    ...styleDefaults('soul_motown'),
+    defaultTempo: 96,
+  },
+  {
+    id: 'reggae_one_drop_8',
+    category: 'grooves',
+    name: 'Reggae One-Drop (8c)',
+    description: 'I · V · VIm · IV com variação de retorno em 8 compassos',
+    bars: 8,
+    ...styleDefaults('reggae'),
+    defaultTempo: 78,
+  },
+  {
+    id: 'samba_de_roda_8',
+    category: 'grooves',
+    name: 'Samba Harmônico (8c)',
+    description: 'Imaj7 · VI7 · IIm7 · V7 · IIIm7 · VI7 · IIm7 · V7',
+    bars: 8,
+    ...styleDefaults('samba'),
+    defaultTempo: 98,
   },
 ] as const;
 
@@ -115,98 +301,364 @@ function transposeClean(root: string, semitones: number, preferFlats: boolean): 
   return preferFlats ? FLAT_NAMES[target] : SHARP_NAMES[target];
 }
 
+function formatSectionedChart(sections: Array<{ label?: string; bars: string[] }>): string {
+  return sections
+    .map((sec) => {
+      const barLines: string[] = [];
+      for (let i = 0; i < sec.bars.length; i += 4) {
+        barLines.push(`| ${sec.bars.slice(i, i + 4).join(' | ')} |`);
+      }
+      if (sec.label) {
+        return `[${sec.label}] ${barLines.join('\n')}`;
+      }
+      return barLines.join('\n');
+    })
+    .join('\n');
+}
+
 /**
- * Generates a bar-delimited chord progression string for a given preset and key.
+ * Generates a bar-delimited chord progression string (with optional [Section] markers for
+ * long forms) for a given preset and key.
  */
 export function buildPresetProgression(presetId: ProgressionPresetId, key: string): string {
   const preferFlats = FLAT_KEYS.has(key);
   const preferFlatsMinor = preferFlats || key === 'C' || key === 'D' || key === 'G';
 
-  const degMajor = (semitones: number, suffix: string) =>
+  const M = (semitones: number, suffix: string) =>
     `${transposeClean(key, semitones, preferFlats)}${suffix}`;
 
-  const degMinor = (semitones: number, suffix: string) =>
+  const m = (semitones: number, suffix: string) =>
     `${transposeClean(key, semitones, preferFlatsMinor)}${suffix}`;
-
-  let bars: string[];
 
   switch (presetId) {
     case 'major_diatonic':
-      bars = [
-        degMajor(0, 'maj7'),
-        degMajor(2, 'm7'),
-        degMajor(4, 'm7'),
-        degMajor(5, 'maj7'),
-        degMajor(7, '7'),
-        degMajor(9, 'm7'),
-        degMajor(11, 'm7b5'),
-        degMajor(0, 'maj7'),
-      ];
-      break;
+      return formatSectionedChart([
+        {
+          bars: [
+            M(0, 'maj7'),
+            M(2, 'm7'),
+            M(4, 'm7'),
+            M(5, 'maj7'),
+            M(7, '7'),
+            M(9, 'm7'),
+            M(11, 'm7b5'),
+            M(0, 'maj7'),
+          ],
+        },
+      ]);
 
     case 'minor_natural':
-      bars = [
-        degMinor(0, 'm7'),
-        degMinor(2, 'm7b5'),
-        degMinor(3, 'maj7'),
-        degMinor(5, 'm7'),
-        degMinor(7, 'm7'),
-        degMinor(8, 'maj7'),
-        degMinor(10, '7'),
-        degMinor(0, 'm7'),
-      ];
-      break;
+      return formatSectionedChart([
+        {
+          bars: [
+            m(0, 'm7'),
+            m(2, 'm7b5'),
+            m(3, 'maj7'),
+            m(5, 'm7'),
+            m(7, 'm7'),
+            m(8, 'maj7'),
+            m(10, '7'),
+            m(0, 'm7'),
+          ],
+        },
+      ]);
 
     case 'ii_v_i_major':
-      bars = [
-        degMajor(2, 'm7'),
-        degMajor(7, '7'),
-        degMajor(0, 'maj7'),
-        degMajor(0, 'maj7'),
-      ];
-      break;
+      return `| ${M(2, 'm7')} | ${M(7, '7')} | ${M(0, 'maj7')} | ${M(0, 'maj7')} |`;
 
     case 'ii_v_i_minor':
-      bars = [
-        degMinor(2, 'm7b5'),
-        degMinor(7, '7'),
-        degMinor(0, 'm7'),
-        degMinor(0, 'm7'),
-      ];
-      break;
+      return `| ${m(2, 'm7b5')} | ${m(7, '7')} | ${m(0, 'm7')} | ${m(0, 'm7')} |`;
 
     case 'circle_of_fourths': {
-      // 12 dominant chords moving up a perfect 4th (+5 semitones) each bar
-      bars = [];
+      const bars: string[] = [];
       let current = Note.chroma(key) ?? 0;
       for (let i = 0; i < 12; i++) {
-        // Use flat spellings for standard jazz circle of fourths (F, Bb, Eb, Ab, Db, Gb)
-        const name = FLAT_NAMES[current];
-        bars.push(`${name}7`);
+        bars.push(`${FLAT_NAMES[current]}7`);
         current = (current + 5) % 12;
       }
-      break;
+      return formatSectionedChart([{ label: 'Ciclo 12 Tons', bars }]);
     }
 
     case 'pop_i_v_vi_iv':
-      bars = [
-        degMajor(0, ''),
-        degMajor(7, ''),
-        degMajor(9, 'm'),
-        degMajor(5, ''),
-      ];
-      break;
+      return `| ${M(0, '')} | ${M(7, '')} | ${M(9, 'm')} | ${M(5, '')} |`;
+
+    case 'canon_pop_8':
+      return formatSectionedChart([
+        {
+          bars: [
+            M(0, ''),
+            M(7, ''),
+            M(9, 'm'),
+            M(4, 'm'),
+            M(5, ''),
+            M(0, ''),
+            M(5, ''),
+            M(7, ''),
+          ],
+        },
+      ]);
+
+    case 'andalusian_minor':
+      return `| ${m(0, 'm')} | ${m(10, '')} | ${m(8, '')} | ${m(7, '7')} |`;
+
+    case 'funk_dorian_vamp':
+      return formatSectionedChart([
+        {
+          label: 'Vamp',
+          bars: [
+            m(0, 'm7'),
+            m(5, '7'),
+            m(0, 'm7'),
+            m(5, '7'),
+            m(0, 'm7'),
+            m(5, '7'),
+            m(10, '7'),
+            m(7, '7'),
+          ],
+        },
+      ]);
+
+    case 'soul_motown_8':
+      return formatSectionedChart([
+        {
+          label: 'Groove',
+          bars: [
+            M(0, 'maj7'),
+            M(9, 'm7'),
+            M(5, 'maj7'),
+            M(7, '7'),
+            M(0, 'maj7'),
+            M(4, 'm7'),
+            M(2, 'm7'),
+            M(7, '7'),
+          ],
+        },
+      ]);
+
+    case 'reggae_one_drop_8':
+      return formatSectionedChart([
+        {
+          label: 'One-Drop',
+          bars: [
+            M(0, ''),
+            M(7, ''),
+            M(9, 'm'),
+            M(5, ''),
+            M(0, ''),
+            M(5, ''),
+            M(7, '7'),
+            M(0, ''),
+          ],
+        },
+      ]);
+
+    case 'samba_de_roda_8':
+      return formatSectionedChart([
+        {
+          label: 'A',
+          bars: [
+            M(0, 'maj7'),
+            M(9, '7'),
+            M(2, 'm7'),
+            M(7, '7'),
+            M(4, 'm7'),
+            M(9, '7'),
+            M(2, 'm7'),
+            M(7, '7'),
+          ],
+        },
+      ]);
 
     case 'blues_12_bar': {
-      const i7 = degMajor(0, '7');
-      const iv7 = degMajor(5, '7');
-      const v7 = degMajor(7, '7');
-      bars = [i7, iv7, i7, i7, iv7, iv7, i7, i7, v7, iv7, i7, v7];
-      break;
+      const i7 = M(0, '7');
+      const iv7 = M(5, '7');
+      const v7 = M(7, '7');
+      return formatSectionedChart([
+        { label: 'A', bars: [i7, i7, i7, i7] },
+        { label: 'B', bars: [iv7, iv7, i7, i7] },
+        { label: 'Turnaround', bars: [v7, iv7, i7, v7] },
+      ]);
+    }
+
+    case 'blues_quick_change': {
+      const i7 = M(0, '7');
+      const iv7 = M(5, '7');
+      const v7 = M(7, '7');
+      return formatSectionedChart([
+        { label: 'A', bars: [i7, iv7, i7, i7] },
+        { label: 'B', bars: [iv7, iv7, i7, i7] },
+        { label: 'Turnaround', bars: [v7, iv7, i7, v7] },
+      ]);
+    }
+
+    case 'jazz_blues_12':
+      return formatSectionedChart([
+        {
+          label: 'A',
+          bars: [
+            M(0, '7'),
+            M(5, '7'),
+            M(0, '7'),
+            `${M(7, 'm7')} ${M(0, '7')}`,
+          ],
+        },
+        {
+          label: 'B',
+          bars: [
+            M(5, '7'),
+            M(6, 'dim'),
+            M(0, '7'),
+            `${M(4, 'm7')} ${M(9, '7')}`,
+          ],
+        },
+        {
+          label: 'Turnaround',
+          bars: [
+            M(2, 'm7'),
+            M(7, '7'),
+            `${M(0, '7')} ${M(9, '7')}`,
+            `${M(2, 'm7')} ${M(7, '7')}`,
+          ],
+        },
+      ]);
+
+    case 'minor_blues_12':
+      return formatSectionedChart([
+        { label: 'A', bars: [m(0, 'm7'), m(0, 'm7'), m(0, 'm7'), m(0, 'm7')] },
+        { label: 'B', bars: [m(5, 'm7'), m(5, 'm7'), m(0, 'm7'), m(0, 'm7')] },
+        { label: 'Turnaround', bars: [m(8, 'maj7'), m(7, '7'), m(0, 'm7'), m(7, '7')] },
+      ]);
+
+    case 'slow_blues_6_8': {
+      const i7 = M(0, '7');
+      const iv7 = M(5, '7');
+      const v7 = M(7, '7');
+      return formatSectionedChart([
+        { label: 'A', bars: [i7, iv7, i7, i7] },
+        { label: 'B', bars: [iv7, iv7, i7, i7] },
+        { label: 'Turnaround', bars: [v7, iv7, i7, v7] },
+      ]);
+    }
+
+    case 'blues_extended_24': {
+      const i7 = M(0, '7');
+      const iv7 = M(5, '7');
+      const v7 = M(7, '7');
+      const vi7 = M(9, '7');
+      const ii7 = M(2, 'm7');
+      return formatSectionedChart([
+        { label: 'A1', bars: [i7, i7, i7, i7, iv7, iv7, i7, i7] },
+        { label: 'A2', bars: [i7, iv7, i7, i7, iv7, iv7, i7, vi7] },
+        { label: 'Turnaround', bars: [ii7, ii7, v7, v7, i7, iv7, i7, v7] },
+      ]);
+    }
+
+    case 'turnaround_8':
+      return formatSectionedChart([
+        {
+          label: 'Turnaround',
+          bars: [
+            M(0, 'maj7'),
+            M(9, '7'),
+            M(2, 'm7'),
+            M(7, '7'),
+            M(4, 'm7'),
+            M(9, '7'),
+            M(2, 'm7'),
+            M(7, '7'),
+          ],
+        },
+      ]);
+
+    case 'bossa_classic_16':
+      return formatSectionedChart([
+        {
+          label: 'A',
+          bars: [
+            M(0, 'maj7'),
+            M(0, 'maj7'),
+            M(2, '7'),
+            M(2, '7'),
+            M(2, 'm7'),
+            M(7, '7'),
+            M(0, 'maj7'),
+            M(1, '7'),
+          ],
+        },
+        {
+          label: 'B',
+          bars: [
+            M(5, 'maj7'),
+            M(5, 'm7'),
+            M(4, 'm7'),
+            M(9, '7'),
+            M(2, 'm7'),
+            M(7, '7'),
+            M(0, 'maj7'),
+            `${M(2, 'm7')} ${M(7, '7')}`,
+          ],
+        },
+      ]);
+
+    case 'autumn_cycle_16':
+      return formatSectionedChart([
+        {
+          label: 'A',
+          bars: [
+            M(2, 'm7'),
+            M(7, '7'),
+            M(0, 'maj7'),
+            M(5, 'maj7'),
+            M(11, 'm7b5'),
+            M(4, '7'),
+            M(9, 'm7'),
+            M(9, 'm7'),
+          ],
+        },
+        {
+          label: 'B',
+          bars: [
+            M(11, 'm7b5'),
+            M(4, '7'),
+            M(9, 'm7'),
+            M(9, 'm7'),
+            M(2, 'm7'),
+            M(7, '7'),
+            M(0, 'maj7'),
+            M(0, 'maj7'),
+          ],
+        },
+      ]);
+
+    case 'rhythm_changes_32': {
+      const aSection = [
+        `${M(0, 'maj7')} ${M(9, 'm7')}`,
+        `${M(2, 'm7')} ${M(7, '7')}`,
+        `${M(4, 'm7')} ${M(9, '7')}`,
+        `${M(2, 'm7')} ${M(7, '7')}`,
+        `${M(0, 'maj7')} ${M(0, '7')}`,
+        `${M(5, 'maj7')} ${M(5, 'm7')}`,
+        `${M(0, 'maj7')} ${M(7, '7')}`,
+        M(0, 'maj7'),
+      ];
+      const bBridge = [
+        M(4, '7'),
+        M(4, '7'),
+        M(9, '7'),
+        M(9, '7'),
+        M(2, '7'),
+        M(2, '7'),
+        M(7, '7'),
+        M(7, '7'),
+      ];
+      return formatSectionedChart([
+        { label: 'A1', bars: aSection },
+        { label: 'A2', bars: aSection },
+        { label: 'B (Ponte)', bars: bBridge },
+        { label: 'A3', bars: aSection },
+      ]);
     }
   }
-
-  return `| ${bars.join(' | ')} |`;
 }
 
 export interface BuildPresetYamlOptions {
@@ -216,7 +668,9 @@ export interface BuildPresetYamlOptions {
   style?: BackingStyle;
   comp?: CompInstrument;
   tempo?: number;
+  time?: string;
   title?: string;
+  countIn?: boolean;
 }
 
 /**
@@ -229,17 +683,17 @@ export function buildPresetBackingYaml(options: BuildPresetYamlOptions): {
 } {
   const preset = PROGRESSION_PRESETS.find((p) => p.id === options.presetId) ?? PROGRESSION_PRESETS[0];
   const progression = buildPresetProgression(preset.id, options.key);
-  const isMinor = preset.id === 'minor_natural' || preset.id === 'ii_v_i_minor';
-  const keyLabel = isMinor ? `${options.key}m` : options.key;
+  const keyLabel = preset.isMinor ? `${options.key}m` : options.key;
 
   const built = buildBackingYamlFromChords(progression, {
     title: options.title ?? `${preset.name} em ${keyLabel}`,
     key: keyLabel,
     instrument: options.instrument ?? 'bass_5_beadg',
-    time: preset.time,
+    time: options.time ?? preset.time,
     tempo: options.tempo ?? preset.defaultTempo,
     style: options.style ?? preset.defaultStyle,
     comp: options.comp ?? preset.defaultComp,
+    countIn: options.countIn,
   });
 
   return {

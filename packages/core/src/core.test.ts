@@ -310,8 +310,8 @@ describe('importers: chords', () => {
     expect(validation.document?.backing.count_in).toBe(false);
   });
 
-  it('generates valid backing YAML across all 7 presets and all 12 keys for 4 and 5 strings', () => {
-    expect(PROGRESSION_PRESETS).toHaveLength(7);
+  it('generates valid backing YAML across all presets (including long blues/jazz forms) and all 12 keys', () => {
+    expect(PROGRESSION_PRESETS.length).toBeGreaterThanOrEqual(20);
     expect(MUSICAL_KEYS).toHaveLength(12);
 
     for (const preset of PROGRESSION_PRESETS) {
@@ -326,7 +326,8 @@ describe('importers: chords', () => {
         expect(validation.valid, `Preset ${preset.id} in ${key}`).toBe(true);
         expect(validation.errors).toEqual([]);
         expect(validation.document?.mode).toBe('backing');
-        expect(validation.document?.measures.length).toBeGreaterThanOrEqual(4);
+        expect(validation.document?.measures.length).toBe(preset.bars);
+        expect(validation.document?.time.raw).toBe(preset.time);
       }
     }
   });
