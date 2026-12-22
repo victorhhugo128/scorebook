@@ -1,6 +1,14 @@
-import type { IntervalRole } from '@epart/core';
+import type { HarmonicFunctionCategory, IntervalRole } from '@epart/core';
 
-export type ThemeId = 'vaporwave-dark' | 'light-paper';
+export type ThemeId =
+  | 'vaporwave-dark'
+  | 'jazz-club'
+  | 'studio-slate'
+  | 'bossa-forest'
+  | 'midnight-ocean'
+  | 'light-paper'
+  | 'real-book'
+  | 'nord-frost';
 
 export interface UiTokens {
   bg: string;
@@ -82,6 +90,17 @@ export interface IntervalTokens {
   noteTextDark: string;
 }
 
+export interface HarmonicFunctionTokens {
+  tonic: string;
+  subdominant: string;
+  dominant: string;
+  secondaryDominant: string;
+  modalInterchange: string;
+  tritoneSub: string;
+  blues: string;
+  chromatic: string;
+}
+
 export interface ThemeTokens {
   id: ThemeId;
   name: string;
@@ -90,6 +109,33 @@ export interface ThemeTokens {
   score: ScoreTokens;
   fretboard: FretboardTokens;
   intervals: IntervalTokens;
+  functions: HarmonicFunctionTokens;
+}
+
+export function getHarmonicFunctionColor(
+  theme: ThemeTokens,
+  category?: HarmonicFunctionCategory,
+): string {
+  switch (category) {
+    case 'tonic':
+      return theme.functions.tonic;
+    case 'subdominant':
+      return theme.functions.subdominant;
+    case 'dominant':
+      return theme.functions.dominant;
+    case 'secondary_dominant':
+      return theme.functions.secondaryDominant;
+    case 'modal_interchange':
+      return theme.functions.modalInterchange;
+    case 'tritone_sub':
+      return theme.functions.tritoneSub;
+    case 'blues':
+      return theme.functions.blues;
+    case 'chromatic':
+      return theme.functions.chromatic;
+    default:
+      return theme.ui.textSecondary;
+  }
 }
 
 export function getIntervalColor(

@@ -2,7 +2,14 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { buildBackingYamlFromChords, validateEpartYaml } from '@epart/core';
 import { createInitialBackingBuilderState } from './components/BackingBuilder';
-import { getIntervalColor, LIGHT_PAPER_THEME, THEMES, VAPORWAVE_DARK_THEME } from './theme/index';
+import {
+  getHarmonicFunctionColor,
+  getIntervalColor,
+  LIGHT_PAPER_THEME,
+  THEME_LIST,
+  THEMES,
+  VAPORWAVE_DARK_THEME,
+} from './theme/index';
 import { sanitizeStudyFilename, studiesPlugin } from '../vite-plugin-studies';
 
 describe('@epart/web theme architecture', () => {
@@ -16,16 +23,41 @@ describe('@epart/web theme architecture', () => {
 
     expect(VAPORWAVE_DARK_THEME.mode).toBe('dark');
     expect(LIGHT_PAPER_THEME.mode).toBe('light');
-    expect(Object.keys(THEMES)).toEqual(['vaporwave-dark', 'light-paper']);
+    expect(THEME_LIST.length).toBe(Object.keys(THEMES).length);
+    expect(THEME_LIST.length).toBeGreaterThanOrEqual(8);
+    expect(THEME_LIST.some((t) => t.mode === 'dark')).toBe(true);
+    expect(THEME_LIST.some((t) => t.mode === 'light')).toBe(true);
+    for (const theme of THEME_LIST) {
+      expect(THEMES[theme.id]).toBe(theme);
+    }
   });
 
   it('maps every harmonic interval role to a theme token color', () => {
     const roles = ['root', 'third', 'fifth', 'seventh', 'scale', 'outside'] as const;
-    for (const theme of [VAPORWAVE_DARK_THEME, LIGHT_PAPER_THEME]) {
+    for (const theme of THEME_LIST) {
       for (const role of roles) {
         const color = getIntervalColor(theme, role);
         expect(color).toBeTruthy();
         expect(color).toBe(theme.intervals[role]);
+      }
+    }
+  });
+
+  it('maps every harmonic function category to a theme token color', () => {
+    const categories = [
+      'tonic',
+      'subdominant',
+      'dominant',
+      'secondary_dominant',
+      'modal_interchange',
+      'tritone_sub',
+      'blues',
+      'chromatic',
+    ] as const;
+    for (const theme of THEME_LIST) {
+      for (const cat of categories) {
+        const color = getHarmonicFunctionColor(theme, cat);
+        expect(color).toBeTruthy();
       }
     }
   });

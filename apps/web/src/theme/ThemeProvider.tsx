@@ -47,9 +47,11 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         if (id in THEMES) setThemeIdState(id);
       },
       toggleTheme: () => {
-        setThemeIdState((curr) =>
-          curr === 'vaporwave-dark' ? 'light-paper' : 'vaporwave-dark',
-        );
+        setThemeIdState((curr) => {
+          const idx = THEME_LIST.findIndex((t) => t.id === curr);
+          const next = THEME_LIST[(idx + 1) % THEME_LIST.length];
+          return next ? next.id : 'vaporwave-dark';
+        });
       },
       themes: THEME_LIST,
     }),
