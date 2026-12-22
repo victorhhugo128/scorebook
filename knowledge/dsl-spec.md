@@ -7,6 +7,7 @@ Referência rápida para gerar e corrigir arquivos `.epart.yaml` antes de rodar 
 ```yaml
 title: "Nome do Estudo"
 mode: study                 # study | backing
+level: beginner             # opcional: beginner | intermediate | advanced
 instrument: bass_5_beadg    # bass_5_beadg | bass_4_eadg | electric_guitar_6 | acoustic_guitar_6 | piano_88
 key: C                      # opcional (ex.: C, G, Bb, F#m)
 time: 4/4                   # 4/4, 3/4, 6/8, 2/4, 5/4...

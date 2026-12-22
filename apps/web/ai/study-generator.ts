@@ -27,6 +27,7 @@ export function buildSystemPrompt(guides: readonly string[]): string {
     'Responda somente com o documento YAML completo, em um único bloco ```yaml, sem texto fora dele.',
     'Escreva título e dicas em português do Brasil. Dê uma dica curta e útil por compasso.',
     'Prefira de 4 a 12 compassos, salvo se o pedido disser outra coisa.',
+    'Informe sempre o campo `level`, de acordo com a dificuldade do estudo.',
     'Os guias abaixo definem a sintaxe, a ergonomia e o vocabulário musical.',
     ...guides,
   ].join('\n\n');

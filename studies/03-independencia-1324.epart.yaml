@@ -1,5 +1,6 @@
 title: "Independência 1-3-2-4 com Salto de Cordas (5 Cordas + Rampa de BPM)"
 mode: study
+level: intermediate
 instrument: bass_5_beadg
 time: 4/4
 tempo: { default: 70, min: 50, max: 140, ramp_bpm: 5 }

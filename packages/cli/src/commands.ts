@@ -268,6 +268,7 @@ export interface StudyInfoSummary {
   file: string;
   title: string;
   mode: string;
+  level?: string;
   instrument: string;
   key?: string;
   time: string;
@@ -344,6 +345,7 @@ export function runInfoCommand(
     file: filePath,
     title: doc.title,
     mode: doc.mode,
+    level: doc.level,
     instrument: `${doc.instrument} (${doc.instrumentProfile.name})`,
     key: doc.key,
     time: doc.time.raw,
@@ -378,6 +380,7 @@ export function runInfoCommand(
   const lines = [
     `Title:      ${info.title}`,
     `Mode:       ${info.mode}`,
+    `Level:      ${info.level ?? '-'}`,
     `Instrument: ${info.instrument}`,
     `Key / Time: ${info.key ?? '-'} | ${info.time}`,
     `Tempo:      ${info.tempo.default} BPM (range ${info.tempo.min}-${info.tempo.max}${
