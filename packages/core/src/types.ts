@@ -164,6 +164,8 @@ export type BackingStyle =
 
 export type RhythmTrainingMode = 'normal' | 'backbeat_2_4' | 'gap_click';
 
+export type GuideBassMode = 'off' | 'roots' | 'root_fifth' | 'arpeggio' | 'walking';
+
 export type CompInstrument = 'rhodes' | 'acoustic_guitar' | 'none';
 
 export interface TempoConfig {

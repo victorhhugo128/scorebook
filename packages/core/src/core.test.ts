@@ -13,6 +13,7 @@ import {
   generateBackingEvents,
   generateChordProgression,
   generateCompVoicing,
+  generateGuideBassEvents,
   getInstrument,
   inspectMidiBuffer,
   midiToPitch,
@@ -440,6 +441,20 @@ describe('backing styles, rhythm training, progression generator, and guide bass
           expect(val.document?.measures).toHaveLength(bars);
         }
       }
+    }
+  });
+
+  it('generates ergonomic guide bass lines for roots, root_fifth, arpeggio, and walking modes', () => {
+    const built = buildPresetBackingYaml({ presetId: 'blues_12_bar', key: 'A' });
+    const val = validateEpartYaml(built.yaml);
+    expect(val.valid).toBe(true);
+
+    for (const mode of ['roots', 'root_fifth', 'arpeggio', 'walking'] as const) {
+      const map = generateGuideBassEvents(val.document!, mode);
+      expect(map.size).toBe(12);
+      const firstBar = map.get(0) ?? [];
+      expect(firstBar.length).toBeGreaterThan(0);
+      expect(firstBar.every((ev) => ev.midi !== undefined && ev.position !== undefined)).toBe(true);
     }
   });
 });
