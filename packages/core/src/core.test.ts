@@ -23,6 +23,7 @@ import {
   resolveScale,
   suggestPosition,
   toDisplayPitch,
+  transposeChordProgressionText,
   validateEpartYaml,
 } from './index.js';
 
@@ -365,6 +366,11 @@ describe('harmonic function analysis', () => {
       roman: 'V7',
       category: 'dominant',
     });
+  });
+
+  it('transposes progression text while preserving section headers and barlines', () => {
+    const transposed = transposeChordProgressionText('[A] | Dm7 | G7 | Cmaj7 | % |', 2, false);
+    expect(transposed).toBe('[A] | Em7 | A7 | Dmaj7 | % |');
   });
 });
 

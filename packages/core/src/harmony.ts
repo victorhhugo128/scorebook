@@ -869,3 +869,72 @@ export function analyzeChordFunction(
     description: `Acorde fora do campo diatônico de ${center.tonic}${center.isMinor ? 'm' : ''} — usado como cor ou passagem harmônica.`,
   };
 }
+
+const SHARP_PITCH_CLASSES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const FLAT_PITCH_CLASSES = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+
+/**
+ * Transposes a single chord symbol by `semitones` (preserving bass slash chord if present).
+ */
+export function transposeChordSymbol(
+  symbol: string,
+  semitones: number,
+  preferFlats = false,
+): string {
+  const trimmed = symbol.trim();
+  if (!trimmed || semitones % 12 === 0) return trimmed;
+
+  const beatMatch = /^(.+?)(\(\d+(?:\.\d+)?\))$/.exec(trimmed);
+  const core = beatMatch ? beatMatch[1] : trimmed;
+  const beatSuffix = beatMatch ? beatMatch[2] : '';
+
+  const [mainPart, bassPart] = core.split('/');
+  const rootMatch = /^([A-G][#b]?)(.*)$/.exec(mainPart);
+  if (!rootMatch) return trimmed;
+
+  const rootChroma = Note.chroma(rootMatch[1]);
+  if (rootChroma === undefined) return trimmed;
+
+  const table = preferFlats ? FLAT_PITCH_CLASSES : SHARP_PITCH_CLASSES;
+  const newRoot = table[((rootChroma + semitones) % 12 + 12) % 12];
+  let result = `${newRoot}${rootMatch[2]}`;
+
+  if (bassPart) {
+    const bassChroma = Note.chroma(bassPart);
+    if (bassChroma !== undefined) {
+      const newBass = table[((bassChroma + semitones) % 12 + 12) % 12];
+      result += `/${newBass}`;
+    } else {
+      result += `/${bassPart}`;
+    }
+  }
+
+  return `${result}${beatSuffix}`;
+}
+
+/**
+ * Transposes an entire chord chart progression string (preserving barlines, `%`, and `[Section]` tags).
+ */
+export function transposeChordProgressionText(
+  progressionText: string,
+  semitones: number,
+  preferFlats = false,
+): string {
+  if (semitones % 12 === 0) return progressionText;
+  return progressionText
+    .split(/\r?\n/)
+    .map((line) =>
+      line
+        .split(/(\s+|\|+|\[[^\]]+\])/)
+        .map((chunk) => {
+          if (!chunk || /^\s+$/.test(chunk) || /^\|+$/.test(chunk) || /^\[[^\]]+\]$/.test(chunk) || chunk === '%' || chunk === '/') {
+            return chunk;
+          }
+          const core = chunk.replace(/\(\d+(?:\.\d+)?\)$/, '');
+          if (!resolveChord(core).valid) return chunk;
+          return transposeChordSymbol(chunk, semitones, preferFlats);
+        })
+        .join(''),
+    )
+    .join('\n');
+}
