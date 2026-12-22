@@ -1340,6 +1340,62 @@ select {
   line-height: 1.2;
 }
 
+/* Transport compact controls & shortcuts hint */
+.transport-countin-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border-radius: 7px;
+  border: 1px solid var(--epart-ui-border-strong);
+  background: var(--epart-ui-surface);
+  color: var(--epart-ui-text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+  transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
+}
+
+.transport-countin-toggle.is-on {
+  border-color: var(--epart-ui-accent);
+  background: var(--epart-ui-surface-active);
+  color: var(--epart-ui-text-primary);
+}
+
+.transport-countin-toggle input {
+  accent-color: var(--epart-ui-accent);
+  cursor: pointer;
+  margin: 0;
+}
+
+.compact-segmented {
+  padding: 2px;
+  border-radius: 7px;
+}
+
+.compact-segmented-btn {
+  padding: 3px 8px;
+  font-size: 11px;
+  font-family: 'JetBrains Mono', monospace;
+}
+
+.shortcuts-hint {
+  font-size: 10.5px;
+  font-family: 'JetBrains Mono', monospace;
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: var(--epart-ui-surface);
+  border: 1px solid var(--epart-ui-border);
+  color: var(--epart-ui-text-secondary);
+  cursor: help;
+}
+
+@media (max-width: 1180px) {
+  .backing-chart-grid.is-realbook-4col {
+    grid-template-columns: repeat(2, minmax(170px, 1fr));
+  }
+}
 
 @media (max-width: 1024px) {
   .studio-body {

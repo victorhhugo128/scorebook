@@ -151,10 +151,10 @@ export function App() {
     setWorkspaceMode((mode) => (mode === 'backing-builder' ? 'library' : 'backing-builder'));
   }, []);
 
-  // Global Space shortcut for Play / Pause
+  // Hands-free practice keyboard shortcuts (Space, R, H, D, C, L, M, [ and ])
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code !== 'Space') return;
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -166,13 +166,40 @@ export function App() {
       ) {
         return;
       }
-      e.preventDefault();
-      playback.togglePlayPause();
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        playback.togglePlayPause();
+      } else if (e.key === 'r' || e.key === 'R') {
+        e.preventDefault();
+        playback.stop();
+      } else if (e.key === 'h' || e.key === 'H') {
+        e.preventDefault();
+        playback.setTimeScale(playback.timeScale === 0.5 ? 1 : 0.5);
+      } else if (e.key === 'd' || e.key === 'D') {
+        e.preventDefault();
+        playback.setTimeScale(playback.timeScale === 2 ? 1 : 2);
+      } else if (e.key === 'c' || e.key === 'C') {
+        e.preventDefault();
+        playback.setCountIn(!playback.countIn);
+      } else if (e.key === 'l' || e.key === 'L') {
+        e.preventDefault();
+        playback.setLoop({ ...playback.loop, enabled: !playback.loop.enabled });
+      } else if (e.key === 'm' || e.key === 'M') {
+        e.preventDefault();
+        playback.setMixer({ ...playback.mixer, muteBass: !playback.mixer.muteBass });
+      } else if (e.key === '[') {
+        e.preventDefault();
+        playback.setBpm(Math.max(25, playback.bpm - 5));
+      } else if (e.key === ']') {
+        e.preventDefault();
+        playback.setBpm(Math.min(280, playback.bpm + 5));
+      }
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [playback]);
+  });
 
   const handleToggleScaffolding = useCallback((key: keyof ScaffoldingSettings) => {
     setScaffolding((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -407,8 +434,12 @@ export function App() {
         snapshot={playback.snapshot}
         bpm={playback.bpm}
         onBpmChange={playback.setBpm}
+        timeScale={playback.timeScale}
+        onTimeScaleChange={playback.setTimeScale}
         countIn={playback.countIn}
         onCountInChange={playback.setCountIn}
+        rhythmMode={playback.rhythmMode}
+        onRhythmModeChange={playback.setRhythmMode}
         loop={playback.loop}
         onLoopChange={playback.setLoop}
         ramp={playback.ramp}
@@ -416,8 +447,9 @@ export function App() {
         mixer={playback.mixer}
         onMixerChange={playback.setMixer}
         onPlay={() => playback.play()}
-        onPause={playback.pause}
-        onStop={playback.stop}
+        onPlayDirect={() => playback.play(undefined, { skipCountIn: true })}
+        onPause={() => playback.pause()}
+        onStop={() => playback.stop()}
       />
     </div>
   );
