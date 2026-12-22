@@ -11,6 +11,7 @@ import {
   formatMidiInspectionSummary,
   fretToMidi,
   generateBackingEvents,
+  generateChordProgression,
   generateCompVoicing,
   getInstrument,
   inspectMidiBuffer,
@@ -27,6 +28,13 @@ import {
   transposeChordProgressionText,
   validateEpartYaml,
 } from './index.js';
+import {
+  DEGREES,
+  PHRASES,
+  RELATED_TWO,
+  type HarmonyLevel,
+  type HarmonyMode,
+} from './importers/harmony-vocabulary.js';
 
 const MidiCtor =
   (midiPkg as unknown as { Midi?: typeof MidiType }).Midi ??
@@ -404,6 +412,36 @@ describe('backing styles, rhythm training, progression generator, and guide bass
       expect(gap.drums.filter((d) => d.measureIndex === 3)).toHaveLength(0);
     }
   });
+
+  it('procedurally generates valid progressions across modes, complexities, and extended bar counts', () => {
+    const modes = ['major', 'minor', 'blues', 'dorian'] as const;
+    const barCounts = [4, 8, 12, 16, 24] as const;
+    const complexities = ['diatonic', 'intermediate', 'jazz'] as const;
+
+    for (const mode of modes) {
+      for (const bars of barCounts) {
+        for (const complexity of complexities) {
+          const gen = generateChordProgression({
+            key: 'G',
+            mode,
+            bars,
+            complexity,
+            seed: 42,
+          });
+          const built = buildBackingYamlFromChords(gen.progression, {
+            title: gen.title,
+            key: gen.keyLabel,
+            time: gen.time,
+            tempo: gen.tempo,
+          });
+          expect(built.invalidChords).toEqual([]);
+          const val = validateEpartYaml(built.yaml);
+          expect(val.valid, `Gen ${mode}/${bars}/${complexity}`).toBe(true);
+          expect(val.document?.measures).toHaveLength(bars);
+        }
+      }
+    }
+  });
 });
 
 describe('importers: midi', () => {
@@ -455,5 +493,109 @@ describe('importers: midi', () => {
     expect(summary).toContain('# MIDI Inspection: Test II-V-I');
     expect(summary).toContain('M1 [');
     expect(summary).toContain('D2/2 A1');
+  });
+});
+
+describe('functional harmony engine', () => {
+  const MODES: HarmonyMode[] = ['major', 'minor', 'dorian', 'blues'];
+  const LEVELS: HarmonyLevel[] = ['diatonic', 'intermediate', 'jazz'];
+  const roll = (
+    options: Partial<Parameters<typeof generateChordProgression>[0]>,
+    seed: number,
+  ) =>
+    generateChordProgression({
+      key: 'C',
+      mode: 'major',
+      bars: 4,
+      complexity: 'diatonic',
+      ...options,
+      seed,
+    }).progression;
+  const count = (runs: number, test: (seed: number) => boolean) =>
+    Array.from({ length: runs }, (_, seed) => test(seed)).filter(Boolean).length;
+
+  it('has a well-formed vocabulary whose phrases stay within their level', () => {
+    for (const mode of MODES) {
+      for (const degree of Object.entries(RELATED_TWO[mode]).flat()) {
+        expect(DEGREES[mode][degree], `${mode} ${degree}`).toBeDefined();
+      }
+      LEVELS.forEach((level, levelIdx) => {
+        for (const [slot, entries] of Object.entries(PHRASES[mode][level])) {
+          expect(new Set(entries.map((e) => e[1])).size).toBe(entries.length);
+          for (const [weight, text] of entries) {
+            const where = `${mode}/${level}/${slot}: ${text}`;
+            expect(weight, where).toBeGreaterThan(0);
+            const bars = text.split(' ');
+            expect(bars.length, where).toBe(/8$/.test(slot) ? 8 : 4);
+            for (const degree of bars.flatMap((b) => b.split('-'))) {
+              const info = DEGREES[mode][degree];
+              expect(info, `${where} (${degree})`).toBeDefined();
+              expect(LEVELS.indexOf(info.level), `${where} (${degree})`).toBeLessThanOrEqual(
+                levelIdx,
+              );
+            }
+          }
+        }
+      });
+    }
+  });
+
+  it('draws common progressions more often than rare ones', () => {
+    const common = count(3000, (s) => roll({}, s) === '| Cmaj7 | G7 | Am7 | Fmaj7 |');
+    const rare = count(3000, (s) => roll({}, s) === '| Cmaj7 | Em7 | Fmaj7 | G7 |');
+    expect(rare).toBeGreaterThan(0);
+    expect(common).toBeGreaterThan(rare * 2);
+  });
+
+  it('lets the style steer the harmony', () => {
+    const twoFive = (style: 'rock' | 'jazz_swing') =>
+      count(1500, (s) => /Dm7 \| G7/.test(roll({ style }, s)));
+    expect(twoFive('jazz_swing')).toBeGreaterThan(twoFive('rock') * 1.5);
+  });
+
+  it('gives every progression above diatonic at least some color, and none to diatonic', () => {
+    const scale = /^(Cmaj7|Dm7|Em7|Fmaj7|G7|Am7|Bm7b5)$/;
+    const chords = (text: string) =>
+      text.replace(/\[[^\]]*\]/g, ' ').split(/[|\s]+/).filter(Boolean);
+    for (const bars of [4, 8, 12, 16, 24] as const) {
+      expect(count(200, (s) => !chords(roll({ bars }, s)).every((c) => scale.test(c)))).toBe(0);
+      expect(
+        count(200, (s) => chords(roll({ bars, complexity: 'intermediate' }, s)).every((c) => scale.test(c))),
+      ).toBe(0);
+    }
+  });
+
+  it('offers far more variety than the vocabulary alone and is reproducible by seed', () => {
+    const texts = new Set(Array.from({ length: 1000 }, (_, s) => roll({ bars: 16 }, s)));
+    expect(texts.size).toBeGreaterThan(500);
+    expect(roll({ bars: 16 }, 7)).toBe(roll({ bars: 16 }, 7));
+  });
+
+  it('resolves applied dominants, and never leaves the loop hanging on one', () => {
+    let applied = 0;
+    let resolved = 0;
+    for (let seed = 0; seed < 1000; seed++) {
+      const chords = roll({ bars: 12, complexity: 'intermediate' }, seed)
+        .replace(/\[[^\]]*\]/g, ' ')
+        .split(/[|\s]+/)
+        .filter(Boolean);
+      expect(chords[chords.length - 1]).not.toMatch(/^[ACDE]7$/);
+      chords.forEach((chord, i) => {
+        const target = { C7: 'F', D7: 'G', E7: 'A', A7: 'D' }[chord];
+        if (!target) return;
+        applied += 1;
+        if (chords[i + 1]?.startsWith(target)) resolved += 1;
+      });
+    }
+    // The rest are deliberate idioms such as I–V/V–ii–V and I–V/vi–IV–iv
+    expect(resolved / applied).toBeGreaterThan(0.7);
+  });
+
+  it('spells borrowed chords by degree', () => {
+    const all = Array.from({ length: 300 }, (_, s) =>
+      roll({ bars: 12, complexity: 'intermediate' }, s),
+    ).join(' ');
+    expect(all).toContain('Bb7');
+    expect(all).not.toContain('A#');
   });
 });
