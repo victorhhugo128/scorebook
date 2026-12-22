@@ -52,5 +52,5 @@ Na DSL `.epart.yaml`, escreva **sempre** em altura real (*concert pitch*). O ren
 A corda `B` não serve apenas para notas subgraves (`B0–Eb1`):
 - **Tocar na região central (casas 5–9) sem ir até a 1ª casa:**
   - `E1` em `@B5`, `F1` em `@B6`, `G1` em `@B8`, `A1` em `@B10` (ou `@E5`).
-  - Em progressões `II–V–I` em C (`Dm7 -> G7 -> Cmaj7`), toda a harmonia cabe entre as casas 4 e 8 sem saltar para `@E3` (`G1`).
+  - Em progressões `II–V–I` em C (`Dm7 -> G7 -> Cmaj7`), a harmonia fica entre as casas 5 e 10, com os desenhos padrão, sem saltar para `@E3` (`G1`).
 - **Muting (abafamento) constante:** em 5 cordas, a corda `B` ressoa facilmente por simpatia; lembre o estudante nas `tip`s de apoiar o polegar da mão direita sobre a corda `B` quando tocar nas cordas `A`, `D` ou `G`.
