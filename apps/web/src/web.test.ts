@@ -4,6 +4,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { buildBackingYamlFromChords, validateEpartYaml } from '@epart/core';
 import { createInitialBackingBuilderState } from './components/BackingBuilder';
+import { findNextPlayableNoteEvent } from './audio/AudioEngine';
 import {
   getHarmonicFunctionColor,
   getIntervalColor,
@@ -179,5 +180,83 @@ describe('BackingBuilder state & live generation', () => {
     expect(validation.valid).toBe(true);
     expect(validation.document?.instrument).toBe('bass_5_beadg');
     expect(validation.document?.measures.length).toBe(8);
+  });
+});
+
+describe('findNextPlayableNoteEvent (next-note fretboard anticipation)', () => {
+  const sampleStudyYaml = `
+title: "Teste Próxima Nota"
+mode: study
+instrument: bass_5_beadg
+key: C
+time: 4/4
+tempo: { default: 80, min: 50, max: 120 }
+backing:
+  style: pop_rock
+  comp: rhodes
+  mix: { bass: 0.85, comp: 0.7, drums: 0.65 }
+measures:
+  - chord: Cmaj7
+    notes: "C2/4@E8:4 r/4 x/4 E2/4@A7:3_"
+  - chord: Dm7
+    notes: "E2/4@A7:3 G2/4@D5:1 B2/2@G4:1"
+`;
+
+  it('finds the first note before playback starts, skips rests/ghosts/ties, and respects loop bounds', () => {
+    const validated = validateEpartYaml(sampleStudyYaml);
+    expect(validated.valid).toBe(true);
+    const doc = validated.document!;
+    const getEvts = (idx: number) => doc.measures[idx]?.events ?? [];
+
+    const m0 = doc.measures[0].events;
+    const m1 = doc.measures[1].events;
+    const c2 = m0[0];
+    const e2Tied = m0[3];
+    const g2 = m1[1];
+    const b2 = m1[2];
+
+    // Before measure starts (stopped / count-in): points to first note C2
+    const first = findNextPlayableNoteEvent(
+      doc,
+      getEvts,
+      0,
+      0,
+      null,
+      { enabled: true, startMeasure: 0, endMeasure: 1 },
+      { isBeforeMeasureStart: true },
+    );
+    expect(first?.id).toBe(c2.id);
+
+    // While playing C2: skips rest (r/4) and ghost (x/4), points directly to E2
+    const afterC2 = findNextPlayableNoteEvent(doc, getEvts, 0, 0.2, c2, {
+      enabled: true,
+      startMeasure: 0,
+      endMeasure: 1,
+    });
+    expect(afterC2?.id).toBe(e2Tied.id);
+
+    // While playing tied E2 at end of M1: skips tied continuation E2 at beat 1 of M2, points to G2
+    const afterTiedE2 = findNextPlayableNoteEvent(doc, getEvts, 0, 3.2, e2Tied, {
+      enabled: true,
+      startMeasure: 0,
+      endMeasure: 1,
+    });
+    expect(afterTiedE2?.id).toBe(g2.id);
+
+    // While playing last note B2 with loop enabled: wraps back to C2 at start of loop
+    const wrapped = findNextPlayableNoteEvent(doc, getEvts, 1, 2.5, b2, {
+      enabled: true,
+      startMeasure: 0,
+      endMeasure: 1,
+    });
+    expect(wrapped?.id).toBe(c2.id);
+
+    // While playing last note B2 with loop disabled: returns null
+    const ended = findNextPlayableNoteEvent(doc, getEvts, 1, 2.5, b2, {
+      enabled: false,
+      startMeasure: 0,
+      endMeasure: 1,
+    });
+    expect(ended).toBeNull();
   });
 });

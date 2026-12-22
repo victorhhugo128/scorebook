@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { EpartDocument } from '@epart/core';
+import type {
+  EpartDocument,
+  GuideBassMode,
+  RhythmTrainingMode,
+  TimeScaleMultiplier,
+} from '@epart/core';
 import {
   AudioEngine,
   type LoopConfig,
@@ -8,19 +13,46 @@ import {
   type RampConfig,
 } from '../audio/AudioEngine';
 
+const COUNT_IN_STORAGE_KEY = 'epart-count-in-v1';
+
+function loadStoredCountIn(): boolean {
+  try {
+    const raw = window.localStorage.getItem(COUNT_IN_STORAGE_KEY);
+    if (raw === 'false') return false;
+    if (raw === 'true') return true;
+  } catch {
+    // ignore storage errors
+  }
+  return true;
+}
+
+export interface UsePlaybackOptions {
+  onLoopWrap?: (iteration: number) => void;
+  /** When true, document updates keep playback running seamlessly (e.g. key rotation). */
+  preservePlaybackOnDocChange?: boolean;
+}
+
 export interface UsePlaybackReturn {
   snapshot: PlaybackSnapshot;
   bpm: number;
   setBpm: (bpm: number) => void;
+  timeScale: TimeScaleMultiplier;
+  setTimeScale: (scale: TimeScaleMultiplier) => void;
   countIn: boolean;
   setCountIn: (enabled: boolean) => void;
+  rhythmMode: RhythmTrainingMode;
+  setRhythmMode: (mode: RhythmTrainingMode) => void;
+  fillsEnabled: boolean;
+  setFillsEnabled: (enabled: boolean) => void;
+  guideBassMode: GuideBassMode;
+  setGuideBassMode: (mode: GuideBassMode) => void;
   loop: LoopConfig;
   setLoop: (next: LoopConfig) => void;
   ramp: RampConfig;
   setRamp: (next: RampConfig) => void;
   mixer: MixerState;
   setMixer: (next: MixerState) => void;
-  play: (fromMeasure?: number) => void;
+  play: (fromMeasure?: number, options?: { skipCountIn?: boolean }) => void;
   pause: () => void;
   stop: () => void;
   togglePlayPause: () => void;
@@ -36,10 +68,21 @@ const DEFAULT_MIXER: MixerState = {
   muteDrums: false,
 };
 
-export function usePlayback(doc: EpartDocument | null, studyKey: string): UsePlaybackReturn {
+export function usePlayback(
+  doc: EpartDocument | null,
+  studyKey: string,
+  options: UsePlaybackOptions = {},
+): UsePlaybackReturn {
   const engineRef = useRef<AudioEngine | null>(null);
+  const onLoopWrapRef = useRef(options.onLoopWrap);
+  onLoopWrapRef.current = options.onLoopWrap;
+
   const [bpm, setBpmState] = useState(80);
-  const [countIn, setCountInState] = useState(true);
+  const [timeScale, setTimeScaleState] = useState<TimeScaleMultiplier>(1);
+  const [countIn, setCountInState] = useState<boolean>(loadStoredCountIn);
+  const [rhythmMode, setRhythmModeState] = useState<RhythmTrainingMode>('normal');
+  const [fillsEnabled, setFillsEnabledState] = useState<boolean>(true);
+  const [guideBassMode, setGuideBassModeState] = useState<GuideBassMode>('off');
   const [loop, setLoopState] = useState<LoopConfig>({
     enabled: true,
     startMeasure: 0,
@@ -59,8 +102,13 @@ export function usePlayback(doc: EpartDocument | null, studyKey: string): UsePla
     currentBeat: 0,
     activeEventId: null,
     activeEvent: null,
+    nextEvent: null,
     activeChord: undefined,
+    nextChord: undefined,
+    isApproachingNextChord: false,
     currentBpm: 80,
+    effectiveBpm: 80,
+    timeScale: 1,
     loopIteration: 1,
     soundfontStatus: 'idle',
   });
@@ -76,6 +124,9 @@ export function usePlayback(doc: EpartDocument | null, studyKey: string): UsePla
           setSnapshot(engineRef.current.getSnapshot());
         }
       },
+      onLoopWrap: (iteration) => {
+        onLoopWrapRef.current?.(iteration);
+      },
     });
   }
 
@@ -86,6 +137,15 @@ export function usePlayback(doc: EpartDocument | null, studyKey: string): UsePla
       engine?.dispose();
     };
   }, []);
+
+  // Persist countIn preference
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(COUNT_IN_STORAGE_KEY, String(countIn));
+    } catch {
+      // ignore storage errors
+    }
+  }, [countIn]);
 
   // Re-initialize document defaults when study changes or hot-reloads
   const lastStudyKeyRef = useRef<string>('');
@@ -100,7 +160,8 @@ export function usePlayback(doc: EpartDocument | null, studyKey: string): UsePla
     const prevComp = lastCompRef.current;
     lastStudyKeyRef.current = studyKey;
 
-    engine.setDocument(doc);
+    const preservePlayback = !isNewStudy && Boolean(options.preservePlaybackOnDocChange);
+    engine.setDocument(doc, { preservePlayback });
 
     if (doc) {
       const maxIdx = Math.max(0, doc.measures.length - 1);
@@ -125,19 +186,32 @@ export function usePlayback(doc: EpartDocument | null, studyKey: string): UsePla
         setRampState(nextRamp);
         engine.setRamp(nextRamp);
 
+        const isGuideActive = doc.mode === 'backing' && guideBassMode !== 'off';
         const nextMixer: MixerState = {
-          bass: doc.backing.mix.bass > 0 ? doc.backing.mix.bass : 0.85,
+          bass: doc.backing.mix.bass > 0 ? doc.backing.mix.bass : 0.8,
           comp: doc.backing.mix.comp > 0 ? doc.backing.mix.comp : 0.72,
           drums: doc.backing.mix.drums > 0 ? doc.backing.mix.drums : 0.65,
-          muteBass: doc.backing.mix.bass === 0,
+          muteBass: doc.backing.mix.bass === 0 && !isGuideActive,
           muteComp: doc.backing.comp === 'none' || doc.backing.mix.comp === 0,
           muteDrums: doc.backing.mix.drums === 0,
         };
         setMixerState(nextMixer);
         engine.setMixer(nextMixer);
+
+        if (doc.backing.count_in !== undefined) {
+          setCountInState(doc.backing.count_in);
+          engine.setCountIn(doc.backing.count_in);
+        } else {
+          engine.setCountIn(countIn);
+        }
+
+        if (doc.backing.fills !== undefined) {
+          setFillsEnabledState(doc.backing.fills);
+          engine.setFillsEnabled(doc.backing.fills);
+        } else {
+          engine.setFillsEnabled(fillsEnabled);
+        }
       } else {
-        // Hot-reload or live edit (e.g. BackingBuilder):
-        // Keep full-piece loop synced when measure count changes, otherwise clamp bounds.
         setLoopState((prev) => {
           const wasFullPiece = prev.startMeasure === 0 && prev.endMeasure === prevMaxIdx;
           const clamped: LoopConfig = wasFullPiece
@@ -151,7 +225,6 @@ export function usePlayback(doc: EpartDocument | null, studyKey: string): UsePla
           return clamped;
         });
 
-        // If comp changed between 'none' and an active instrument, keep mute state sensible
         let effectiveMixer = mixer;
         if (prevComp === 'none' && doc.backing.comp !== 'none' && mixer.muteComp) {
           effectiveMixer = { ...mixer, muteComp: false };
@@ -164,8 +237,12 @@ export function usePlayback(doc: EpartDocument | null, studyKey: string): UsePla
         engine.setBpm(bpm);
         engine.setMixer(effectiveMixer);
         engine.setRamp(ramp);
+        engine.setCountIn(countIn);
       }
-      engine.setCountIn(countIn);
+
+      engine.setTimeScale(timeScale);
+      engine.setRhythmMode(rhythmMode);
+      engine.setGuideBassMode(guideBassMode);
     }
 
     setSnapshot(engine.getSnapshot());
@@ -196,9 +273,44 @@ export function usePlayback(doc: EpartDocument | null, studyKey: string): UsePla
     engineRef.current?.setBpm(nextBpm);
   }, []);
 
+  const setTimeScale = useCallback((scale: TimeScaleMultiplier) => {
+    setTimeScaleState(scale);
+    engineRef.current?.setTimeScale(scale);
+    if (engineRef.current) {
+      setSnapshot(engineRef.current.getSnapshot());
+    }
+  }, []);
+
   const setCountIn = useCallback((enabled: boolean) => {
     setCountInState(enabled);
     engineRef.current?.setCountIn(enabled);
+  }, []);
+
+  const setRhythmMode = useCallback((mode: RhythmTrainingMode) => {
+    setRhythmModeState(mode);
+    engineRef.current?.setRhythmMode(mode);
+  }, []);
+
+  const setFillsEnabled = useCallback((enabled: boolean) => {
+    setFillsEnabledState(enabled);
+    engineRef.current?.setFillsEnabled(enabled);
+  }, []);
+
+  const setGuideBassMode = useCallback((mode: GuideBassMode) => {
+    setGuideBassModeState(mode);
+    engineRef.current?.setGuideBassMode(mode);
+    // Automatically unmute bass when enabling Guide Bass in Backing Mode so user hears it immediately
+    if (mode !== 'off') {
+      setMixerState((prev) => {
+        const next: MixerState = {
+          ...prev,
+          bass: prev.bass > 0 ? prev.bass : 0.8,
+          muteBass: false,
+        };
+        engineRef.current?.setMixer(next);
+        return next;
+      });
+    }
   }, []);
 
   const setLoop = useCallback((next: LoopConfig) => {
@@ -216,10 +328,10 @@ export function usePlayback(doc: EpartDocument | null, studyKey: string): UsePla
     engineRef.current?.setMixer(next);
   }, []);
 
-  const play = useCallback((fromMeasure?: number) => {
+  const play = useCallback((fromMeasure?: number, playOptions?: { skipCountIn?: boolean }) => {
     const engine = engineRef.current;
     if (!engine) return;
-    engine.play(fromMeasure);
+    engine.play(fromMeasure, playOptions);
     setSnapshot(engine.getSnapshot());
   }, []);
 
@@ -259,8 +371,16 @@ export function usePlayback(doc: EpartDocument | null, studyKey: string): UsePla
     snapshot,
     bpm,
     setBpm,
+    timeScale,
+    setTimeScale,
     countIn,
     setCountIn,
+    rhythmMode,
+    setRhythmMode,
+    fillsEnabled,
+    setFillsEnabled,
+    guideBassMode,
+    setGuideBassMode,
     loop,
     setLoop,
     ramp,
