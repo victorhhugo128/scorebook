@@ -1,17 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BACKING_STYLE_LIST } from '@epart/core';
 import { DiagnosticsPanel } from './components/DiagnosticsPanel';
 import { FretboardView } from './components/FretboardView';
 import { KeyboardView } from './components/KeyboardView';
+import { LibraryPage } from './components/LibraryPage';
 import { LiveLab } from './components/LiveLab';
 import { ScoreView } from './components/ScoreView';
-import { Sidebar } from './components/Sidebar';
 import { StudyChat } from './components/StudyChat';
+import { StudyDrawer } from './components/StudyDrawer';
 import { StudyGenerator } from './components/StudyGenerator';
-import { TopBar } from './components/TopBar';
+import { StudyHeader } from './components/StudyHeader';
+import { ChangeToast, TopBar } from './components/TopBar';
 import { TransportBar } from './components/TransportBar';
 import { useAiEffort } from './hooks/useAiEffort';
 import { usePlayback } from './hooks/usePlayback';
+import { useRoute } from './hooks/useRoute';
 import { useStudies } from './hooks/useStudies';
 import {
   advanceOnLoop,
@@ -25,6 +27,7 @@ import {
 import type { ScaffoldingSettings, StudyEntry } from './types/studies';
 
 const SCAFFOLDING_STORAGE_KEY = 'epart-scaffolding-v1';
+const LAST_STUDY_STORAGE_KEY = 'epart-last-study-v1';
 
 const DEFAULT_SCAFFOLDING: ScaffoldingSettings = {
   showScore: true,
@@ -50,41 +53,66 @@ function loadScaffolding(): ScaffoldingSettings {
   return DEFAULT_SCAFFOLDING;
 }
 
-const STYLE_LABELS: Record<string, string> = Object.fromEntries(
-  BACKING_STYLE_LIST.map((s) => [s.id, s.label]),
-);
+function loadLastStudyId(): string | null {
+  try {
+    return window.localStorage.getItem(LAST_STUDY_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
 
-const COMP_LABELS: Record<string, string> = {
-  rhodes: 'Rhodes',
-  acoustic_guitar: 'Violão',
-  none: 'Sem harmonia',
-};
+const LAB_SHORTCUTS = [['G', 'Gerar outra progressão']] as const;
 
 export function App() {
-  const { studies, lastChangeLabel, saveStudy, updateStudy, deleteStudy } = useStudies();
-  const [selectedId, setSelectedId] = useState<string | null>(() => studies[0]?.id ?? null);
-  const [workspaceMode, setWorkspaceMode] = useState<'library' | 'live-lab'>('library');
+  const { studies, updatedAt, lastChangeLabel, saveStudy, updateStudy, deleteStudy } = useStudies();
+  const [route, navigate] = useRoute();
+  const [lastStudyId, setLastStudyId] = useState(loadLastStudyId);
   const [lab, setLab] = useState(createInitialLiveLabState);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
   const [scaffolding, setScaffolding] = useState<ScaffoldingSettings>(loadScaffolding);
   const [aiEffort, setAiEffort] = useAiEffort();
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [confirmDeleteSelected, setConfirmDeleteSelected] = useState(false);
   const loopAnchorRef = useRef<number | null>(null);
   const labRestartRef = useRef<boolean>(false);
-  const canDeleteStudies = import.meta.env.DEV;
+  const hasLocalServer = import.meta.env.DEV;
+  const closeDrawer = useCallback(() => setDrawerOpen(false), []);
 
-  // Keep selectedId valid if files are added/removed via hot-reload
+  const isLabMode = route.page === 'live-lab';
+  const isLibrary = route.page === 'library';
+  const isLibraryRef = useRef(isLibrary);
+  isLibraryRef.current = isLibrary;
+
+  // The address names the study; other pages, and addresses that lead nowhere, keep the last one
+  const indexOfStudy = (id: string | null) => studies.findIndex((s) => s.id === id);
+  const routeIndex = route.page === 'practice' ? indexOfStudy(route.studyId) : -1;
+  const selectedIndex = routeIndex >= 0 ? routeIndex : Math.max(0, indexOfStudy(lastStudyId));
+  const selectedEntry: StudyEntry | null = studies[selectedIndex] ?? null;
+  const selectedId = selectedEntry?.id ?? null;
+
+  // Fixes addresses with no study, or with one that is gone
   useEffect(() => {
-    if (studies.length === 0) {
-      setSelectedId(null);
-      return;
+    if (route.page === 'practice' && selectedId && route.studyId !== selectedId) {
+      navigate({ page: 'practice', studyId: selectedId }, { replace: true });
     }
-    if (!selectedId || !studies.some((s) => s.id === selectedId)) {
-      setSelectedId(studies[0].id);
+  }, [route, selectedId, navigate]);
+
+  useEffect(() => {
+    if (route.page !== 'practice' || !selectedId) return;
+    setLastStudyId(selectedId);
+    try {
+      window.localStorage.setItem(LAST_STUDY_STORAGE_KEY, selectedId);
+    } catch {
+      // ignore storage errors
     }
-  }, [studies, selectedId]);
+  }, [route.page, selectedId]);
+
+  useEffect(() => {
+    loopAnchorRef.current = null;
+    setDrawerOpen(false);
+    setDeleteError(null);
+  }, [route.page, selectedId]);
 
   useEffect(() => {
     try {
@@ -93,13 +121,6 @@ export function App() {
       // ignore storage errors
     }
   }, [scaffolding]);
-
-  const selectedEntry = useMemo(
-    () => studies.find((s) => s.id === selectedId) ?? studies[0] ?? null,
-    [studies, selectedId],
-  );
-
-  const isLabMode = workspaceMode === 'live-lab';
 
   // Toque Livre: the document only exists in memory
   const labDocument = useMemo(
@@ -124,6 +145,12 @@ export function App() {
     preservePlaybackOnDocChange: isLabMode && !labRestartRef.current,
   });
   const isPlaying = playback.snapshot.status === 'playing';
+
+  // The library has no transport bar, so nothing may keep sounding there
+  const { pause } = playback;
+  useEffect(() => {
+    if (isLibrary) pause();
+  }, [isLibrary, pause]);
 
   // "Entrar agora": must run after usePlayback has loaded the new document
   const { play } = playback;
@@ -168,34 +195,18 @@ export function App() {
     return saveStudy(title, labExport(title));
   };
 
-  const handleToggleLiveLab = useCallback(() => {
-    loopAnchorRef.current = null;
-    setConfirmDeleteSelected(false);
-    setWorkspaceMode((mode) => (mode === 'live-lab' ? 'library' : 'live-lab'));
-  }, []);
-
-  useEffect(() => {
-    setConfirmDeleteSelected(false);
-  }, [selectedId, workspaceMode]);
-
   const handleDeleteStudy = useCallback(
     async (entry: StudyEntry) => {
       setDeletingId(entry.id);
       setDeleteError(null);
 
-      const isDeletingCurrent = workspaceMode === 'library' && selectedEntry?.id === entry.id;
-      let nextSelectedId: string | null | undefined;
+      const isDeletingCurrent = !isLabMode && selectedId === entry.id;
+      let nextSelectedId: string | null = null;
       if (isDeletingCurrent) {
         playback.stop();
         loopAnchorRef.current = null;
-        const idx = studies.findIndex((s) => s.id === entry.id);
-        const remaining = studies.filter((s) => s.id !== entry.id);
-        if (remaining.length === 0) {
-          nextSelectedId = null;
-        } else {
-          const fallbackIdx = idx >= 0 ? Math.min(idx, remaining.length - 1) : 0;
-          nextSelectedId = remaining[fallbackIdx].id;
-        }
+        const neighbour = studies[selectedIndex + 1] ?? studies[selectedIndex - 1];
+        nextSelectedId = neighbour?.id ?? null;
       }
 
       const res = await deleteStudy(entry);
@@ -206,26 +217,28 @@ export function App() {
         return;
       }
 
-      setConfirmDeleteSelected(false);
-      if (nextSelectedId !== undefined) {
-        setSelectedId(nextSelectedId);
+      if (nextSelectedId) {
+        setLastStudyId(nextSelectedId);
+        if (route.page === 'practice') {
+          navigate({ page: 'practice', studyId: nextSelectedId }, { replace: true });
+        }
       }
     },
-    [deleteStudy, workspaceMode, playback, selectedEntry?.id, studies],
+    [deleteStudy, isLabMode, navigate, playback, route.page, selectedId, selectedIndex, studies],
   );
 
-  // Hands-free practice keyboard shortcuts (Space, R, H, D, C, L, M, [, ], and G in Toque Livre)
+  // Hands-free practice keyboard shortcuts (Space, Shift+Space, R, H, D, C, L, M, [, ], and G in Toque Livre)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (isLibrary || e.ctrlKey || e.metaKey || e.altKey) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
         (target.tagName === 'INPUT' ||
           target.tagName === 'TEXTAREA' ||
           target.tagName === 'SELECT' ||
-          // Space already activates a focused button
-          (target.tagName === 'BUTTON' && e.code === 'Space') ||
+          // Space already activates these
+          (['BUTTON', 'SUMMARY'].includes(target.tagName) && e.code === 'Space') ||
           target.isContentEditable)
       ) {
         return;
@@ -233,7 +246,8 @@ export function App() {
 
       if (e.code === 'Space') {
         e.preventDefault();
-        playback.togglePlayPause();
+        if (e.shiftKey && !isPlaying) playback.play(undefined, { skipCountIn: true });
+        else playback.togglePlayPause();
       } else if (isLabMode && !e.repeat && (e.key === 'g' || e.key === 'G')) {
         e.preventDefault();
         handleLabGenerate();
@@ -349,7 +363,6 @@ export function App() {
           activeChord={activeChord}
           nextChord={playback.snapshot.nextChord}
           isApproachingNextChord={playback.snapshot.isApproachingNextChord}
-          documentKey={activeDocument.key}
           activeEvent={playback.snapshot.activeEvent}
           nextEvent={playback.snapshot.nextEvent}
           activeMeasure={activeMeasure}
@@ -361,6 +374,7 @@ export function App() {
         document={activeDocument}
         scaffolding={scaffolding}
         activeMeasureIndex={playback.snapshot.currentMeasureIndex}
+        activeChordSymbol={activeChord?.symbol}
         activeBeat={playback.snapshot.currentBeat}
         activeEventId={playback.snapshot.activeEventId}
         activeLeftEventId={playback.snapshot.activeLeftEvent?.id ?? null}
@@ -374,274 +388,146 @@ export function App() {
     </>
   );
 
-  const studyChat = import.meta.env.DEV && selectedEntry && (
-    <StudyChat
-      entry={selectedEntry}
-      selection={selectedMeasures}
-      effort={aiEffort}
-      onEffortChange={setAiEffort}
-      onUpdate={updateStudy}
-    />
-  );
-
   return (
-    <div className="studio-shell">
+    <div className={`studio-shell${isPlaying ? ' is-playing' : ''}`}>
       <TopBar
+        page={route.page}
+        studyId={selectedId}
+        instrument={isLibrary ? null : (activeDocument?.instrumentProfile ?? null)}
         scaffolding={scaffolding}
         onToggleScaffolding={handleToggleScaffolding}
-        lastChangeLabel={lastChangeLabel}
-        sidebarOpen={sidebarOpen}
-        onToggleSidebar={() => setSidebarOpen((v) => !v)}
-        liveLabActive={isLabMode}
-        onToggleLiveLab={handleToggleLiveLab}
       />
+      <ChangeToast label={lastChangeLabel} updatedAt={updatedAt} />
 
-      <div className={`studio-body${sidebarOpen ? '' : ' sidebar-collapsed'}`}>
-        <Sidebar
-          studies={studies}
-          selectedId={selectedEntry?.id ?? null}
-          onSelect={(id) => {
-            loopAnchorRef.current = null;
-            setDeleteError(null);
-            setWorkspaceMode('library');
-            setSelectedId(id);
-          }}
-          liveLabActive={isLabMode}
-          onOpenLiveLab={() => {
-            loopAnchorRef.current = null;
-            setDeleteError(null);
-            setWorkspaceMode('live-lab');
-          }}
-          canDelete={canDeleteStudies}
-          deletingId={deletingId}
-          onDelete={handleDeleteStudy}
-        >
-          {import.meta.env.DEV && (
-            <StudyGenerator
-              effort={aiEffort}
-              onEffortChange={setAiEffort}
-              onSave={(title, yaml) => saveStudy(uniqueStudyTitle(title), yaml)}
-              onCreated={(filename) => {
-                loopAnchorRef.current = null;
-                setWorkspaceMode('library');
-                setSelectedId(filename.replace(/\.epart\.yaml$/i, ''));
-              }}
-            />
-          )}
-        </Sidebar>
+      <div className="studio-body">
+        {deleteError && (
+          <div className="status-banner is-error" role="alert">
+            <span>{deleteError}</span>
+            <button type="button" className="btn" onClick={() => setDeleteError(null)}>
+              Fechar
+            </button>
+          </div>
+        )}
 
-        <main className="workspace-main">
-          {deleteError && (
-            <div
-              className="builder-status-banner is-error study-delete-error-banner"
-              role="alert"
+        <div className="studio-page">
+          {/* Stays mounted, to keep its filters and a study the AI may still be writing */}
+          <LibraryPage
+            active={isLibrary}
+            studies={studies}
+            selectedId={selectedId}
+            onDelete={hasLocalServer ? handleDeleteStudy : undefined}
+            deletingId={deletingId}
+            generator={
+              hasLocalServer && (
+                <StudyGenerator
+                  effort={aiEffort}
+                  onEffortChange={setAiEffort}
+                  onSave={(title, yaml) => saveStudy(uniqueStudyTitle(title), yaml)}
+                  onCreated={(filename) => {
+                    // Never pull the player out of what they moved on to
+                    if (!isLibraryRef.current) return;
+                    navigate({
+                      page: 'practice',
+                      studyId: filename.replace(/\.epart\.yaml$/i, ''),
+                    });
+                  }}
+                />
+              )
+            }
+          />
+
+          {isLabMode && (
+            <LiveLab
+              state={lab}
+              onChange={setLab}
+              isPlaying={isPlaying}
+              onGenerate={handleLabGenerate}
+              onEnterNow={handleLabEnterNow}
+              onTempoChange={playback.setBpm}
+              guideBassMode={playback.guideBassMode}
+              onGuideBassChange={playback.setGuideBassMode}
+              fillsEnabled={playback.fillsEnabled}
+              onFillsChange={playback.setFillsEnabled}
+              yaml={labYaml}
+              onSave={hasLocalServer ? handleLabSave : undefined}
             >
-              <span>{deleteError}</span>
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => setDeleteError(null)}
-              >
-                Fechar
-              </button>
-            </div>
+              {practiceViews}
+            </LiveLab>
           )}
 
-          {isLabMode ? (
-            <>
-              <LiveLab
-                state={lab}
-                onChange={setLab}
-                isPlaying={isPlaying}
-                onGenerate={handleLabGenerate}
-                onEnterNow={handleLabEnterNow}
-                onTempoChange={playback.setBpm}
-                guideBassMode={playback.guideBassMode}
-                onGuideBassChange={playback.setGuideBassMode}
-                fillsEnabled={playback.fillsEnabled}
-                onFillsChange={playback.setFillsEnabled}
-                yaml={labYaml}
-                onSave={import.meta.env.DEV ? handleLabSave : undefined}
-              />
-              {practiceViews}
-            </>
-          ) : !selectedEntry ? (
-            <div className="study-header-card">
-              <div>
-                <h1 className="study-header-title">Nenhum estudo encontrado</h1>
-                <p style={{ margin: 0, fontSize: 13 }}>
-                  Adicione arquivos <code>.epart.yaml</code> na pasta <code>studies/</code> para
-                  começar a praticar com hot-reload automático.
-                </p>
-              </div>
-            </div>
-          ) : (
-            <>
-              <DiagnosticsPanel
-                filename={selectedEntry.relativePath}
-                errors={selectedEntry.validation.errors}
-                warnings={selectedEntry.validation.warnings}
-              />
-
-              {!activeDocument && canDeleteStudies && (
-                <section className="study-header-card">
-                  <div>
-                    <h1 className="study-header-title">{selectedEntry.filename}</h1>
-                    <div className="study-meta-row">
-                      <span className="meta-chip">{selectedEntry.relativePath}</span>
-                    </div>
-                  </div>
-                  <div className="study-header-actions">
-                    {confirmDeleteSelected ? (
-                      <div className="study-delete-confirm" role="alert">
-                        <span className="study-delete-confirm-label">
-                          Deletar <code>{selectedEntry.filename}</code>?
-                        </span>
-                        <button
-                          type="button"
-                          className="btn btn-sm"
-                          disabled={deletingId === selectedEntry.id}
-                          onClick={() => setConfirmDeleteSelected(false)}
-                        >
-                          Cancelar
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-danger"
-                          disabled={deletingId === selectedEntry.id}
-                          onClick={() => void handleDeleteStudy(selectedEntry)}
-                        >
-                          {deletingId === selectedEntry.id ? 'Deletando…' : 'Confirmar'}
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        className="btn btn-sm btn-danger-ghost"
-                        disabled={deletingId === selectedEntry.id}
-                        onClick={() => setConfirmDeleteSelected(true)}
-                        title={`Deletar ${selectedEntry.relativePath}`}
-                      >
-                        Deletar arquivo
-                      </button>
-                    )}
-                  </div>
-                </section>
-              )}
-
-              {!activeDocument && studyChat}
-
-              {activeDocument && (
+          {route.page === 'practice' && (
+            <main className="workspace-main">
+              {selectedEntry ? (
                 <>
-                  <section className="study-header-card">
-                    <div>
-                      <h1 className="study-header-title">{activeDocument.title}</h1>
-                      <div className="study-meta-row">
-                        <span className="meta-chip">{activeDocument.instrumentProfile.label}</span>
-                        <span className="meta-chip">
-                          {activeDocument.mode === 'backing' ? 'Modo Backing' : 'Modo Estudo'}
-                        </span>
-                        {activeDocument.key && (
-                          <span className="meta-chip">Tom: {activeDocument.key}</span>
-                        )}
-                        <span className="meta-chip">Compasso: {activeDocument.time.raw}</span>
-                        <span className="meta-chip">
-                          {activeDocument.measures.length} compassos
-                        </span>
-                        <span className="meta-chip">
-                          Estilo:{' '}
-                          {STYLE_LABELS[activeDocument.backing.style] ??
-                            activeDocument.backing.style}
-                        </span>
-                        <span className="meta-chip">
-                          Cama:{' '}
-                          {COMP_LABELS[activeDocument.backing.comp] ?? activeDocument.backing.comp}
-                        </span>
-                      </div>
-                    </div>
-
-                    {canDeleteStudies && (
-                      <div className="study-header-actions">
-                        {confirmDeleteSelected ? (
-                          <div className="study-delete-confirm" role="alert">
-                            <span className="study-delete-confirm-label">
-                              Deletar{' '}
-                              {activeDocument.mode === 'backing' ? 'esta track' : 'este estudo'}?
-                            </span>
-                            <button
-                              type="button"
-                              className="btn btn-sm"
-                              disabled={deletingId === selectedEntry.id}
-                              onClick={() => setConfirmDeleteSelected(false)}
-                            >
-                              Cancelar
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-danger"
-                              disabled={deletingId === selectedEntry.id}
-                              onClick={() => void handleDeleteStudy(selectedEntry)}
-                            >
-                              {deletingId === selectedEntry.id ? 'Deletando…' : 'Confirmar'}
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-danger-ghost"
-                            disabled={deletingId === selectedEntry.id}
-                            onClick={() => setConfirmDeleteSelected(true)}
-                            title={`Deletar ${selectedEntry.relativePath}`}
-                          >
-                            Deletar {activeDocument.mode === 'backing' ? 'track' : 'estudo'}
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </section>
-
-                  {studyChat}
-
-                  {scaffolding.showChordsAndTips && activeMeasure?.tip && (
-                    <div className="active-tip-banner">
-                      <span className="active-tip-tag">
-                        Compasso {activeMeasure.number}
-                        {activeChord ? ` · ${activeChord.symbol}` : ''}
-                      </span>
-                      <span>{activeMeasure.tip}</span>
-                    </div>
-                  )}
-
+                  <StudyHeader
+                    key={selectedEntry.id}
+                    entry={selectedEntry}
+                    previous={studies[selectedIndex - 1] ?? null}
+                    next={studies[selectedIndex + 1] ?? null}
+                    onOpenList={() => setDrawerOpen(true)}
+                    chatOpen={chatOpen}
+                    onToggleChat={hasLocalServer ? () => setChatOpen((v) => !v) : undefined}
+                    onDelete={hasLocalServer ? () => handleDeleteStudy(selectedEntry) : undefined}
+                    deleting={deletingId === selectedEntry.id}
+                  />
+                  <DiagnosticsPanel
+                    filename={selectedEntry.relativePath}
+                    errors={selectedEntry.validation.errors}
+                    warnings={selectedEntry.validation.warnings}
+                  />
                   {practiceViews}
                 </>
+              ) : (
+                <p className="empty-note">
+                  Nenhum estudo ainda. Adicione arquivos <code>.epart.yaml</code> na pasta{' '}
+                  <code>studies/</code> para começar a praticar.
+                </p>
               )}
-            </>
+            </main>
           )}
-        </main>
+
+          {hasLocalServer && selectedEntry && (
+            <StudyChat
+              open={chatOpen && route.page === 'practice'}
+              onClose={() => setChatOpen(false)}
+              entry={selectedEntry}
+              selection={selectedMeasures}
+              effort={aiEffort}
+              onEffortChange={setAiEffort}
+              onUpdate={updateStudy}
+            />
+          )}
+        </div>
+
+        {drawerOpen && (
+          <StudyDrawer studies={studies} selectedId={selectedId} onClose={closeDrawer} />
+        )}
       </div>
 
-      <TransportBar
-        document={activeDocument}
-        snapshot={playback.snapshot}
-        bpm={playback.bpm}
-        onBpmChange={playback.setBpm}
-        timeScale={playback.timeScale}
-        onTimeScaleChange={playback.setTimeScale}
-        countIn={playback.countIn}
-        onCountInChange={playback.setCountIn}
-        rhythmMode={playback.rhythmMode}
-        onRhythmModeChange={playback.setRhythmMode}
-        loop={playback.loop}
-        onLoopChange={playback.setLoop}
-        ramp={playback.ramp}
-        onRampChange={playback.setRamp}
-        mixer={playback.mixer}
-        onMixerChange={playback.setMixer}
-        onPlay={() => playback.play()}
-        onPlayDirect={() => playback.play(undefined, { skipCountIn: true })}
-        onPause={() => playback.pause()}
-        onStop={() => playback.stop()}
-      />
+      {!isLibrary && (
+        <TransportBar
+          document={activeDocument}
+          snapshot={playback.snapshot}
+          bpm={playback.bpm}
+          onBpmChange={playback.setBpm}
+          timeScale={playback.timeScale}
+          onTimeScaleChange={playback.setTimeScale}
+          countIn={playback.countIn}
+          onCountInChange={playback.setCountIn}
+          rhythmMode={playback.rhythmMode}
+          onRhythmModeChange={playback.setRhythmMode}
+          loop={playback.loop}
+          onLoopChange={playback.setLoop}
+          ramp={playback.ramp}
+          onRampChange={playback.setRamp}
+          mixer={playback.mixer}
+          onMixerChange={playback.setMixer}
+          onPlay={() => playback.play()}
+          onPause={() => playback.pause()}
+          onStop={() => playback.stop()}
+          extraShortcuts={isLabMode ? LAB_SHORTCUTS : undefined}
+        />
+      )}
     </div>
   );
 }

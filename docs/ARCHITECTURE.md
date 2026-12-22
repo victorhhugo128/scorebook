@@ -172,7 +172,7 @@ sequenceDiagram
     Vite->>Core: validateEpartYaml(rawYaml) para cada arquivo
     Core-->>Vite: ValidationResult (document + errors + warnings)
     Vite-->>Web: JSON StudiesPayload
-    Web->>Web: Atualiza Sidebar, ScoreView, FretboardView ou DiagnosticsPanel
+    Web->>Web: Atualiza LibraryPage, ScoreView, FretboardView ou DiagnosticsPanel
 ```
 
 Endpoints expostos durante `npm run dev`:
@@ -233,19 +233,27 @@ Detalhes-chave do `AudioEngine.ts`:
   - Ligaduras (*ties*) fundidas em uma única nota contínua de áudio; *staccato* (`[.]`) encurta a duração sonora para `45%`.
 - **Sincronização visual:** `getSnapshot()` consulta `ctx.currentTime` contra o array `spans[]`, determinando em tempo real `currentMeasureIndex`, `currentBeat`, `activeEventId`, `activeEvent` e `activeChord` sem sofrer com *jitter* de timers JS.
 
-### 5.4. Componentes de Interface (`src/components/`)
+### 5.4. Páginas e Componentes de Interface
+
+As páginas ficam no *hash* do endereço (`src/routes.ts` e `src/hooks/useRoute.ts`), o que dispensa regras de servidor na build estática. Ir para a Biblioteca pausa a reprodução, porque lá não há barra de transporte.
+
+Tamanhos de texto e raios de canto vêm das escalas no topo de `src/styles/global.css`.
+
+Componentes em `src/components/`:
 
 | Componente | Responsabilidade |
 | --- | --- |
-| `App.tsx` | Orquestrador do estúdio; gerencia modo ativo (`library` ou `live-lab`), persistência de *scaffolding*, atalho global `Espaço`, seleção de loop `A → B` por clique nos compassos e geração em memória do `LiveLab`. |
-| `TopBar.tsx` | Toggles instantâneos de *scaffolding* (`Partitura`, `Tablatura`, `Braço`, `Nomes`, `Graus`, `Dedilhado`, `Cifras/Dicas`), indicador de hot-reload, alternância para o Toque Livre e seletor de tema. |
-| `Sidebar.tsx` | Biblioteca de estudos com filtro por modo (`Todos` / `Estudo` / `Backing`), badges de instrumento/BPM/tom/diagnósticos e botão `Toque Livre`. |
+| `App.tsx` | Orquestrador do estúdio; escolhe a página pela rota, guarda o último estudo, persistência de *scaffolding*, atalhos globais, seleção de loop `A → B` por clique nos compassos e geração em memória do `LiveLab`. |
+| `TopBar.tsx` | Navegação entre as páginas, painéis visíveis (`Partitura`, `Tablatura`, `Braço`), menu `Exibir` com as camadas didáticas, menu de temas e aviso temporário (`ChangeToast`) quando um arquivo de `studies/` muda. |
+| `LibraryPage.tsx` | Página Biblioteca: cards com busca e filtros (lógica pura em `src/library.ts`), exclusão e gerador com IA. Fica montada ao trocar de página, para não cancelar uma geração em andamento. |
+| `StudyHeader.tsx` / `StudyDrawer.tsx` | Título e ações do estudo na página Praticar; lista rápida para trocar de estudo sem sair dela. |
+| `Popover.tsx` / `Icon.tsx` | Botão com painel flutuante e conjunto único de ícones SVG, usados em toda a interface. |
 | `LiveLab.tsx` | Toque Livre: laboratório ao vivo, em memória, com presets, cifra livre, salvamento sob demanda em `studies/`, fila da próxima progressão e evolução automática por volta (lógica pura em `src/live-lab.ts`). |
 | `KeyboardView.tsx` | Teclado de 88 teclas com o acorde/escala atual e as notas de cada mão; substitui o braço no piano. |
-| `StudyChat.tsx` | Conversa sobre o estudo aberto, com alteração de compassos selecionados e desfazer. |
+| `StudyChat.tsx` | Painel lateral "Editar com IA": conversa sobre o estudo aberto, com alteração de compassos selecionados e desfazer. |
 | `FretboardView.tsx` | SVG responsivo de 4 a 6 cordas (`0–20` casas) com camada de fundo (mapa harmônico colorido por grau + filtro de região) e camada de frente (nota ativa + dedilhado). |
 | `ScoreView.tsx` | Renderização VexFlow SVG da pauta (clave de fá, de sol ou sistema duplo do piano) + tablatura alinhada, armadura de clave, acidentes por compasso, quiálteras, ligaduras, overlays didáticos e *chord chart* interativo no modo `backing`. |
-| `TransportBar.tsx` | Play/Pause/Stop, indicador de contagem/compasso/volta, slider e input de BPM, configuração de Rampa de BPM, *count-in*, seletores de loop e mixer de 3 canais com *Mute* individual. |
+| `TransportBar.tsx` | Play/Pause/Stop, posição, BPM e loop sempre visíveis; painéis `Treino` (*count-in*, subdivisão, rampa de BPM, ritmo), `Mixer` (3 canais com *Mute*) e atalhos de teclado. |
 | `DiagnosticsPanel.tsx` | Exibe erros bloqueantes e avisos ergonômicos com código, linha, compasso, token e sugestão de correção. |
 
 ---
@@ -256,6 +264,7 @@ Configuração central em `vitest.config.ts`, apontando o alias `@epart/core` di
 
 - **`packages/core/src/core.test.ts`:** testa perfis de 4/5 cordas, conversão MIDI/pitch/casa, parser de tokens (*carry-over*, tercinas, posição-first), harmonia/voicings/mapa de braço, validador (erros bloqueantes + avisos ergonômicos), padrões de acompanhamento, importador de cifras, matriz completa de **7 presets × 12 tons**, e inspeção MIDI.
 - **`packages/cli/src/cli.test.ts`:** testa `validate`, `from-chords`, `midi-inspect` e `info` com saída textual e JSON.
+- **`apps/web/src/pages.test.ts`:** testa rotas, busca e filtros da biblioteca e nomes dos tons.
 - **`apps/web/src/web.test.ts`:** testa integridade da paleta de temas e tokens de intervalo, carregamento/validação do módulo virtual em `vite-plugin-studies.ts`, sanitização de nomes de arquivo (`sanitizeStudyFilename`) e geração em memória do `LiveLab`.
 
 ---

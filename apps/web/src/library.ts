@@ -1,0 +1,106 @@
+import { BACKING_STYLE_LIST, type EpartDocument } from '@epart/core';
+import type { StudyEntry } from './types/studies';
+
+export type StudyModeFilter = 'all' | 'study' | 'backing';
+
+export interface StudyFilters {
+  query: string;
+  mode: StudyModeFilter;
+  /** Instrument label; empty for any. */
+  instrument: string;
+  /** Key as written in the study; empty for any. */
+  key: string;
+}
+
+export const NO_FILTERS: StudyFilters = { query: '', mode: 'all', instrument: '', key: '' };
+
+const NOTE_NAMES: Record<string, string> = {
+  C: 'Dó',
+  D: 'Ré',
+  E: 'Mi',
+  F: 'Fá',
+  G: 'Sol',
+  A: 'Lá',
+  B: 'Si',
+};
+
+/** "Am" → "Lá menor". Anything that is not a plain key is returned untouched. */
+export function formatKey(key: string): string {
+  const match = /^([A-G])([#b]?)\s*(maj|major|min|minor|m)?$/.exec(key.trim());
+  if (!match) return key;
+  const [, letter, accidental, quality = ''] = match;
+  const sign = accidental === '#' ? '♯' : accidental === 'b' ? '♭' : '';
+  const isMinor = ['m', 'min', 'minor'].includes(quality);
+  return `${NOTE_NAMES[letter]}${sign} ${isMinor ? 'menor' : 'maior'}`;
+}
+
+const STYLE_LABELS: Record<string, string> = Object.fromEntries(
+  BACKING_STYLE_LIST.map((s) => [s.id, s.label]),
+);
+
+const COMP_LABELS: Record<string, string> = {
+  rhodes: 'Rhodes',
+  acoustic_guitar: 'Violão',
+  none: 'Sem harmonia',
+};
+
+export function styleLabel(doc: EpartDocument): string {
+  return STYLE_LABELS[doc.backing.style] ?? doc.backing.style;
+}
+
+export function compLabel(doc: EpartDocument): string {
+  return COMP_LABELS[doc.backing.comp] ?? doc.backing.comp;
+}
+
+export function measureCountLabel(doc: EpartDocument): string {
+  const count = doc.measures.length;
+  return `${count} ${count === 1 ? 'compasso' : 'compassos'}`;
+}
+
+/** What helps to pick a study from a list. */
+export function studySummary(doc: EpartDocument): string {
+  return [
+    doc.instrumentProfile.label,
+    `${doc.tempo.default} BPM`,
+    ...(doc.key ? [formatKey(doc.key)] : []),
+  ].join(' · ');
+}
+
+export function studyTitle(entry: StudyEntry): string {
+  return entry.validation.document?.title ?? entry.filename;
+}
+
+function normalize(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase();
+}
+
+export function filterStudies(studies: StudyEntry[], filters: StudyFilters): StudyEntry[] {
+  const words = normalize(filters.query).split(/\s+/).filter(Boolean);
+  return studies.filter((entry) => {
+    const doc = entry.validation.document;
+    if (filters.mode !== 'all' && doc?.mode !== filters.mode) return false;
+    if (filters.instrument && doc?.instrumentProfile.label !== filters.instrument) return false;
+    if (filters.key && doc?.key !== filters.key) return false;
+    if (words.length === 0) return true;
+    const haystack = normalize(
+      [entry.relativePath, studyTitle(entry), ...(doc ? [studySummary(doc), styleLabel(doc)] : [])].join(
+        ' ',
+      ),
+    );
+    return words.every((word) => haystack.includes(word));
+  });
+}
+
+/** Instruments and keys present in the library, for the filter menus. */
+export function filterOptions(studies: StudyEntry[]): { instruments: string[]; keys: string[] } {
+  const docs = studies.flatMap((entry) => entry.validation.document ?? []);
+  const unique = (values: string[]) =>
+    [...new Set(values)].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  return {
+    instruments: unique(docs.map((doc) => doc.instrumentProfile.label)),
+    keys: unique(docs.flatMap((doc) => doc.key ?? [])),
+  };
+}

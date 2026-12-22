@@ -19,7 +19,7 @@ interface GenerateResponse {
   error?: string;
 }
 
-/** Sidebar form that asks the AI, through the local server, for a new study. */
+/** Form that asks the AI, through the local server, for a new study. */
 export const StudyGenerator: React.FC<StudyGeneratorProps> = ({
   effort,
   onEffortChange,
@@ -67,27 +67,26 @@ export const StudyGenerator: React.FC<StudyGeneratorProps> = ({
   };
 
   return (
-    <details className="study-generator">
-      <summary>Gerar estudo com IA</summary>
-      <form
-        className="study-generator-form"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void generate();
-        }}
-      >
-        <textarea
-          className="builder-textarea"
-          rows={4}
-          maxLength={2000}
-          aria-label="Descreva o estudo"
-          placeholder="Ex.: groove de samba em Ré menor, 8 compassos, nível iniciante"
-          value={request}
-          disabled={busy}
-          onChange={(e) => setRequest(e.target.value)}
-        />
+    <form
+      className="study-generator"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void generate();
+      }}
+    >
+      <textarea
+        className="field"
+        rows={3}
+        maxLength={2000}
+        aria-label="Descreva o estudo"
+        placeholder="Ex.: groove de samba em Ré menor, 8 compassos, nível iniciante"
+        value={request}
+        disabled={busy}
+        onChange={(e) => setRequest(e.target.value)}
+      />
+      <div className="study-generator-actions">
         <select
-          className="builder-select"
+          className="field"
           aria-label="Instrumento"
           value={instrument}
           disabled={busy}
@@ -101,20 +100,20 @@ export const StudyGenerator: React.FC<StudyGeneratorProps> = ({
         </select>
         <EffortSelect value={effort} disabled={busy} onChange={onEffortChange} />
         {busy ? (
-          <button type="button" className="btn btn-sm" onClick={() => abortRef.current?.abort()}>
+          <button type="button" className="btn" onClick={() => abortRef.current?.abort()}>
             Gerando… Cancelar
           </button>
         ) : (
-          <button type="submit" className="btn btn-sm btn-primary" disabled={!request.trim()}>
+          <button type="submit" className="btn btn-primary" disabled={!request.trim()}>
             Gerar e abrir
           </button>
         )}
-        {error && (
-          <div className="builder-inline-error" role="alert">
-            {error}
-          </div>
-        )}
-      </form>
-    </details>
+      </div>
+      {error && (
+        <div className="inline-error" role="alert">
+          {error}
+        </div>
+      )}
+    </form>
   );
 };

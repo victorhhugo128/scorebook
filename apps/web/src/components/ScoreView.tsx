@@ -3,6 +3,7 @@ import {
   Accidental,
   Annotation,
   Articulation,
+  Barline,
   Beam,
   Dot,
   Formatter,
@@ -29,11 +30,13 @@ import {
 } from '@epart/core';
 import { getHarmonicFunctionColor, getIntervalColor, useTheme, type ThemeTokens } from '../theme';
 import type { ScaffoldingSettings } from '../types/studies';
+import { Icon } from './Icon';
 
 export interface ScoreViewProps {
   document: EpartDocument;
   scaffolding: ScaffoldingSettings;
   activeMeasureIndex: number;
+  activeChordSymbol?: string;
   activeBeat: number;
   activeEventId: string | null;
   /** Left-hand event being played, on two-staff instruments. */
@@ -194,7 +197,9 @@ interface SingleMeasureSvgProps {
   document: EpartDocument;
   measure: ResolvedMeasure;
   isFirstInRow: boolean;
+  isLastInRow: boolean;
   isFirstOverall: boolean;
+  isLastOverall: boolean;
   measureWidth: number;
   scaffolding: ScaffoldingSettings;
   theme: ThemeTokens;
@@ -212,7 +217,9 @@ const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
     document,
     measure,
     isFirstInRow,
+    isLastInRow,
     isFirstOverall,
+    isLastOverall,
     measureWidth,
     scaffolding,
     theme,
@@ -278,6 +285,14 @@ const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
       const scoreY = topY;
       const tabY = showScore ? scoreY + 106 : topY + 14;
 
+      // Neighbours share a barline: only the measure on its right draws it
+      const setBarlines = (target: Stave) => {
+        if (isFirstInRow) target.setBegBarType(Barline.type.NONE);
+        target.setEndBarType(
+          isLastOverall ? Barline.type.END : isLastInRow ? Barline.type.SINGLE : Barline.type.NONE,
+        );
+      };
+
       const createStave = (y: number, staveClef: 'bass' | 'treble'): Stave => {
         const created = new Stave(0, y, measureWidth);
         created.setStyle({
@@ -293,6 +308,7 @@ const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
         if (isFirstOverall) {
           created.addTimeSignature(document.time.raw);
         }
+        setBarlines(created);
         created.setContext(context).draw();
         return created;
       };
@@ -317,6 +333,7 @@ const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
         if (isFirstOverall && !showScore) {
           tabStave.addTimeSignature(document.time.raw);
         }
+        setBarlines(tabStave);
         tabStave.setContext(context).draw();
       }
 
@@ -761,7 +778,9 @@ const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
       document,
       measure,
       isFirstInRow,
+      isLastInRow,
       isFirstOverall,
+      isLastOverall,
       measureWidth,
       svgHeight,
       showScore,
@@ -851,7 +870,7 @@ const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
       >
         <div className="score-measure-header">
           <span className="score-measure-num" title={`Compasso ${measure.number}`}>
-            C.{measure.number}
+            {measure.number}
           </span>
 
           {measure.section && (
@@ -885,11 +904,8 @@ const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
                     )}
                     {scaffolding.showHarmonicFunction && fn && fnColor && (
                       <span
-                        className="score-roman-badge"
-                        style={{
-                          color: fnColor,
-                          borderColor: fnColor,
-                        }}
+                        className="roman-numeral"
+                        style={{ color: fnColor }}
                         title={`${fn.roman} · ${fn.label}: ${fn.description}`}
                       >
                         {fn.roman}
@@ -932,6 +948,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
   document,
   scaffolding,
   activeMeasureIndex,
+  activeChordSymbol,
   activeBeat,
   activeEventId,
   activeLeftEventId = null,
@@ -947,13 +964,17 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
   const showTab = scaffolding.showTab && strings.length > 0;
   const containerRef = useRef<HTMLDivElement | null>(null);
   const currentMeasureRef = useRef<HTMLDivElement | null>(null);
-  const [viewportWidth, setViewportWidth] = useState(960);
+  const [viewport, setViewport] = useState({ width: 960, scale: 1 });
+  const viewportWidth = viewport.width;
 
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
     const update = () => {
-      setViewportWidth(Math.max(480, el.clientWidth - 36));
+      const available = el.clientWidth - 36;
+      // Bigger notes instead of longer staves on wide screens
+      const scale = Math.min(1.35, Math.max(1, available / 1400));
+      setViewport({ width: Math.max(480, Math.floor(available / scale)), scale });
     };
     update();
     const observer = new ResizeObserver(update);
@@ -994,46 +1015,55 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
   const isPartialLoop =
     loopEnabled && (loopStart > 0 || loopEnd < document.measures.length - 1);
 
+  const inSelection = (index: number) =>
+    isPartialLoop && index >= loopStart && index <= loopEnd;
+
+  const asChart = !hasWrittenNotes || (!scaffolding.showScore && !showTab);
+  const activeMeasure = document.measures[activeMeasureIndex];
+  // The chart already shows each tip inside its measure
+  const tip = !asChart && scaffolding.showChordsAndTips ? activeMeasure?.tip : undefined;
+  const title = asChart
+    ? 'Grade harmônica'
+    : [
+        scaffolding.showScore && `Partitura (${CLEF_LABELS[clef]})`,
+        showTab && `Tablatura (${strings.length} cordas)`,
+      ]
+        .filter(Boolean)
+        .join(' e ');
+
   return (
-    <section className="panel-card">
-      <div className="panel-card-header">
-        <div className="panel-card-title">
-          <span>
-            {hasWrittenNotes
-              ? scaffolding.showScore && showTab
-                ? `Partitura (${CLEF_LABELS[clef]}) + Tablatura`
-                : scaffolding.showScore
-                  ? `Partitura (${CLEF_LABELS[clef]})`
-                  : showTab
-                    ? `Tablatura (${strings.length} cordas)`
-                    : 'Grade de Compassos'
-              : 'Grade Harmônica (Modo Backing)'}
-          </span>
-          {isPartialLoop && (
-            <span className="badge badge-backing">
-              Loop: C.{loopStart + 1} → C.{loopEnd + 1}
-            </span>
+    <section className="panel-card score-card" aria-label={title}>
+      <div className="score-toolbar">
+        <p className="score-tip">
+          {tip && (
+            <>
+              <strong>
+                Compasso {activeMeasure.number}
+                {activeChordSymbol ? ` · ${activeChordSymbol}` : ''}
+              </strong>{' '}
+              {tip}
+            </>
           )}
-        </div>
-        <div className="panel-controls">
-          <span
-            style={{
-              fontSize: 11,
-              color: theme.ui.textMuted,
-            }}
+        </p>
+        {isPartialLoop ? (
+          <button
+            type="button"
+            className="btn score-loop-chip"
+            onClick={onResetLoop}
+            title="Voltar a repetir a música toda"
           >
-            Clique nos compassos para selecionar trecho de loop (Shift+clique para fim)
-          </span>
-          {isPartialLoop && (
-            <button type="button" className="btn btn-sm" onClick={onResetLoop}>
-              Limpar loop
-            </button>
-          )}
-        </div>
+            {loopStart === loopEnd
+              ? `Repetindo o compasso ${loopStart + 1}`
+              : `Repetindo ${loopStart + 1} a ${loopEnd + 1}`}
+            <Icon name="close" size={14} />
+          </button>
+        ) : (
+          <span className="score-hint">Clique em um compasso para repetir um trecho</span>
+        )}
       </div>
 
       <div className="score-viewport" ref={containerRef}>
-        {!hasWrittenNotes || (!scaffolding.showScore && !showTab) ? (
+        {asChart ? (
           <div
             className={`backing-chart-grid${
               document.measures.length >= 8 ? ' is-realbook-4col' : ''
@@ -1041,10 +1071,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
           >
             {document.measures.map((measure) => {
               const isCurrent = measure.index === activeMeasureIndex;
-              const inLoop =
-                loopEnabled &&
-                measure.index >= loopStart &&
-                measure.index <= loopEnd;
+              const inLoop = inSelection(measure.index);
               const beatCount = document.time.numerator;
               const activeBeatSlot = isCurrent
                 ? Math.floor(activeBeat / document.time.beatUnitQuarter)
@@ -1055,7 +1082,6 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
                   {measure.section && (
                     <div className="backing-section-divider">
                       <span className="backing-section-tag">{measure.section}</span>
-                      <span className="backing-section-line" />
                     </div>
                   )}
                   <div
@@ -1065,18 +1091,8 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
                     }`}
                     onClick={(e) => onMeasureClick(measure.index, e.shiftKey)}
                   >
-                    <div className="backing-measure-num">
-                      <span>Compasso {measure.number}</span>
-                      {inLoop && (
-                        <span
-                          style={{
-                            color: theme.score.loopBorder,
-                            fontWeight: 700,
-                          }}
-                        >
-                          LOOP
-                        </span>
-                      )}
+                    <div className="score-measure-num" title={`Compasso ${measure.number}`}>
+                      {measure.number}
                     </div>
 
                     <div className="backing-chord-row">
@@ -1102,24 +1118,16 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
                                 </div>
                                 {scaffolding.showHarmonicFunction && fn && fnColor && (
                                   <span
-                                    className="backing-roman-badge"
-                                    style={{
-                                      color: fnColor,
-                                      borderColor: fnColor,
-                                    }}
+                                    className="roman-numeral"
+                                    style={{ color: fnColor }}
                                     title={`${fn.roman} · ${fn.label}: ${fn.description}`}
                                   >
                                     {fn.roman}
                                   </span>
                                 )}
                               </div>
-                              {scaffolding.showHarmonicFunction && fn && fnColor && (
-                                <div
-                                  className="backing-function-label"
-                                  style={{ color: fnColor }}
-                                >
-                                  {fn.label}
-                                </div>
+                              {scaffolding.showHarmonicFunction && fn && (
+                                <div className="backing-scale-label">{fn.label}</div>
                               )}
                               {scaffolding.showChordsAndTips && seg.scale && (
                                 <div className="backing-scale-label">{seg.scale}</div>
@@ -1147,16 +1155,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
                     </div>
 
                     {scaffolding.showChordsAndTips && measure.tip && (
-                      <div
-                        style={{
-                          fontSize: 11,
-                          lineHeight: 1.4,
-                          color: theme.score.tipText,
-                          marginTop: 2,
-                        }}
-                      >
-                        {measure.tip}
-                      </div>
+                      <div className="backing-tip">{measure.tip}</div>
                     )}
                   </div>
                 </React.Fragment>
@@ -1164,7 +1163,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
             })}
           </div>
         ) : (
-          <div className="score-measures-grid">
+          <div className="score-measures-grid" style={{ zoom: viewport.scale }}>
             {rows.map((row, rowIdx) => {
               const firstBonus = 58;
               const baseWidth = Math.floor(
@@ -1184,17 +1183,15 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
                     const isFirstInRow = colIdx === 0;
                     const width =
                       row.length > 1 && isFirstInRow ? baseWidth + firstBonus : baseWidth;
-                    const inLoop =
-                      loopEnabled &&
-                      measure.index >= loopStart &&
-                      measure.index <= loopEnd;
                     return (
                       <SingleMeasureSvg
                         key={measure.index}
                         document={document}
                         measure={measure}
                         isFirstInRow={isFirstInRow}
+                        isLastInRow={colIdx === row.length - 1}
                         isFirstOverall={measure.index === 0}
+                        isLastOverall={measure.index === document.measures.length - 1}
                         measureWidth={Math.max(180, width)}
                         scaffolding={scaffolding}
                         theme={theme}
@@ -1203,7 +1200,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
                         activeBeat={activeBeat}
                         activeEventId={activeEventId}
                         activeLeftEventId={activeLeftEventId}
-                        inLoop={inLoop}
+                        inLoop={inSelection(measure.index)}
                         onMeasureClick={onMeasureClick}
                       />
                     );

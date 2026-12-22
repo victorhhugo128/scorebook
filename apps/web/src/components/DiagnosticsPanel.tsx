@@ -22,7 +22,7 @@ export const DiagnosticsPanel: React.FC<DiagnosticsPanelProps> = ({
       className={`diagnostics-panel${isWarningsOnly ? ' warnings-only' : ''}`}
       role="alert"
     >
-      <div style={{ fontWeight: 700, fontSize: 13 }}>
+      <div className="diagnostics-title">
         {isWarningsOnly
           ? `Avisos ergonômicos em ${filename} (${warnings.length})`
           : `Erros de validação em ${filename} (${errors.length}) — corrija o arquivo para habilitar reprodução`}
@@ -33,17 +33,17 @@ export const DiagnosticsPanel: React.FC<DiagnosticsPanelProps> = ({
           <div>
             <span className="diagnostic-code">[{issue.code}]</span>
             {issue.line !== undefined && (
-              <span className="badge" style={{ marginRight: 6 }}>
+              <span className="badge">
                 linha {issue.line}
               </span>
             )}
             {issue.measure !== undefined && (
-              <span className="badge" style={{ marginRight: 6 }}>
+              <span className="badge">
                 compasso {issue.measure}
               </span>
             )}
             {issue.token && (
-              <span className="badge" style={{ marginRight: 6 }}>
+              <span className="badge">
                 {issue.token}
               </span>
             )}

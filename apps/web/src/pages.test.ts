@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vitest';
+import { validateEpartYaml } from '@epart/core';
+import { filterOptions, filterStudies, formatKey, NO_FILTERS, studySummary } from './library';
+import { parseRoute, routeHref, type Route } from './routes';
+import type { StudyEntry } from './types/studies';
+
+describe('routes', () => {
+  it('survives a round trip through the address bar', () => {
+    const routes: Route[] = [
+      { page: 'library' },
+      { page: 'live-lab' },
+      { page: 'practice', studyId: null },
+      { page: 'practice', studyId: '01-campo-harmonico' },
+      { page: 'practice', studyId: 'pasta/estudo em ré #1' },
+    ];
+    for (const route of routes) expect(parseRoute(routeHref(route))).toEqual(route);
+  });
+
+  it('opens the practice page for empty, unknown or malformed addresses', () => {
+    for (const hash of ['', '#', '#/', '#/nada', '#/praticar/', '#/praticar/%E0%A4%A']) {
+      expect(parseRoute(hash)).toEqual({ page: 'practice', studyId: null });
+    }
+  });
+});
+
+function entry(id: string, title: string, mode: string, instrument: string, key: string): StudyEntry {
+  const rawYaml = [
+    `title: ${title}`,
+    `mode: ${mode}`,
+    `instrument: ${instrument}`,
+    `key: ${key}`,
+    'time: 4/4',
+    'tempo: { default: 80 }',
+    'measures:',
+    '  - chords: "Dm7"',
+  ].join('\n');
+  const filename = `${id}.epart.yaml`;
+  return {
+    id,
+    filename,
+    relativePath: filename,
+    mtimeMs: 0,
+    rawYaml,
+    validation: validateEpartYaml(rawYaml),
+  };
+}
+
+describe('library', () => {
+  const studies = [
+    entry('a', 'Bossa em Dó', 'backing', 'bass_5_beadg', 'C'),
+    entry('b', 'Dedilhado', 'backing', 'acoustic_guitar_6', 'Am'),
+    { ...entry('quebrado', 'x', 'backing', 'bass_5_beadg', 'C'), validation: validateEpartYaml('x') },
+  ];
+  const ids = (filters: Partial<typeof NO_FILTERS>) =>
+    filterStudies(studies, { ...NO_FILTERS, ...filters }).map((s) => s.id);
+
+  it('writes keys in Portuguese and leaves anything else alone', () => {
+    expect(formatKey('C')).toBe('Dó maior');
+    expect(formatKey('F#m')).toBe('Fá♯ menor');
+    expect(formatKey('Bb major')).toBe('Si♭ maior');
+    expect(formatKey('D dorian')).toBe('D dorian');
+  });
+
+  it('searches without caring about accents, case or word order', () => {
+    expect(ids({ query: 'do bossa' })).toEqual(['a']);
+    expect(ids({ query: 'LA MENOR' })).toEqual(['b']);
+    expect(ids({ query: 'quebrado' })).toEqual(['quebrado']);
+    expect(ids({ query: 'inexistente' })).toEqual([]);
+  });
+
+  it('combines filters and keeps broken files out of the specific ones', () => {
+    expect(ids({})).toEqual(['a', 'b', 'quebrado']);
+    expect(ids({ mode: 'backing' })).toEqual(['a', 'b']);
+    expect(ids({ mode: 'study' })).toEqual([]);
+    const label = studies[1].validation.document!.instrumentProfile.label;
+    expect(ids({ instrument: label, key: 'Am' })).toEqual(['b']);
+    expect(ids({ instrument: label, key: 'C' })).toEqual([]);
+    expect(filterOptions(studies).keys).toEqual(['Am', 'C']);
+    expect(studySummary(studies[1].validation.document!)).toBe(`${label} · 80 BPM · Lá menor`);
+  });
+});
