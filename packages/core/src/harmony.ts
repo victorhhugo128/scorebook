@@ -2,6 +2,7 @@ import { Chord, Interval, Note, Scale } from 'tonal';
 import { midiToPitch, resolveInstrument } from './instruments.js';
 import type {
   FretboardHighlight,
+  HarmonicFunctionInfo,
   InstrumentId,
   InstrumentProfile,
   IntervalRole,
@@ -410,4 +411,461 @@ export function generateCompVoicing(
     midi,
     pitch: midiToPitch(midi, preferFlats),
   }));
+}
+
+interface ParsedKeyCenter {
+  tonic: string;
+  chroma: number;
+  isMinor: boolean;
+}
+
+function parseKeyCenter(key?: string): ParsedKeyCenter | null {
+  if (!key || !key.trim()) return null;
+  const match = /^([A-Ga-g][#b]?)\s*(m|min|minor|maj|major)?$/i.exec(key.trim());
+  if (!match) return null;
+  const tonic = match[1][0].toUpperCase() + match[1].slice(1);
+  const chroma = Note.chroma(tonic);
+  if (chroma === undefined) return null;
+  const qual = (match[2] ?? '').toLowerCase();
+  const isMinor = qual === 'm' || qual === 'min' || qual === 'minor';
+  return { tonic, chroma, isMinor };
+}
+
+type ChordQualityKind =
+  | 'maj7'
+  | 'maj'
+  | 'dom7'
+  | 'min7'
+  | 'min'
+  | 'm7b5'
+  | 'dim'
+  | 'aug'
+  | 'sus';
+
+function classifyChordQuality(symbol: string, root: string): { kind: ChordQualityKind; suffix: string } {
+  const normalized = normalizeChordSymbol(symbol);
+  const suffix = normalized.slice(root.length);
+
+  if (/^(m7b5|min7b5)/.test(suffix)) return { kind: 'm7b5', suffix };
+  if (/^(dim|o)/.test(suffix)) return { kind: 'dim', suffix };
+  if (/^(aug|\+)/.test(suffix)) return { kind: 'aug', suffix };
+  if (/^(m|min)(?!aj)/.test(suffix)) {
+    return { kind: /(7|9|11|13)/.test(suffix) ? 'min7' : 'min', suffix };
+  }
+  if (/^(maj|M)/.test(suffix)) {
+    return { kind: /(7|9|13)/.test(suffix) ? 'maj7' : 'maj', suffix };
+  }
+  if (/^(sus|7sus)/.test(suffix)) return { kind: 'sus', suffix };
+  if (/^(7|9|11|13)/.test(suffix)) return { kind: 'dom7', suffix };
+  return { kind: 'maj', suffix };
+}
+
+const CHROMATIC_ROMAN_UPPER = ['I', 'bII', 'II', 'bIII', 'III', 'IV', '#IV', 'V', 'bVI', 'VI', 'bVII', 'VII'];
+const MAJOR_DIATONIC_TARGETS: Record<number, string> = {
+  0: 'I',
+  2: 'ii',
+  4: 'iii',
+  5: 'IV',
+  7: 'V',
+  9: 'vi',
+};
+const MINOR_DIATONIC_TARGETS: Record<number, string> = {
+  0: 'i',
+  3: 'bIII',
+  5: 'iv',
+  7: 'v',
+  8: 'bVI',
+  10: 'bVII',
+};
+
+/**
+ * Analyzes a chord's harmonic role (Roman numeral, functional category, and concise Portuguese
+ * educational description) relative to the song's key and optional upcoming chord.
+ */
+export function analyzeChordFunction(
+  symbol: string,
+  key?: string,
+  nextSymbol?: string,
+): HarmonicFunctionInfo | undefined {
+  const center = parseKeyCenter(key);
+  if (!center) return undefined;
+
+  const chord = resolveChord(symbol);
+  if (!chord.valid) return undefined;
+
+  const rootChroma = Note.chroma(chord.root);
+  if (rootChroma === undefined) return undefined;
+
+  const semitones = (rootChroma - center.chroma + 12) % 12;
+  const { kind } = classifyChordQuality(symbol, chord.root);
+  const isSeventh = kind === 'maj7' || kind === 'dom7' || kind === 'min7' || kind === 'm7b5';
+
+  const nextChord = nextSymbol ? resolveChord(nextSymbol) : undefined;
+  const nextChroma = nextChord?.valid ? Note.chroma(nextChord.root) : undefined;
+  const nextSemi = nextChroma !== undefined ? (nextChroma - center.chroma + 12) % 12 : undefined;
+
+  // Check Tritone Substitution (dominant 7th resolving down by 1 semitone to next chord or to tonic)
+  if (kind === 'dom7' && semitones !== 7) {
+    const resolvesDownHalfToNext =
+      nextChroma !== undefined && (rootChroma - nextChroma + 12) % 12 === 1;
+    if (semitones === 1 && (resolvesDownHalfToNext || nextSemi === 0 || nextSemi === undefined)) {
+      return {
+        roman: 'subV7',
+        category: 'tritone_sub',
+        label: 'Substituto Tritonal',
+        description: `Substitui o V7 compartilhando o mesmo trítono — resolve descendo meio-tom para ${center.tonic}.`,
+        resolvesTo: nextChord?.valid ? nextChord.symbol : center.tonic,
+      };
+    }
+    if (resolvesDownHalfToNext && nextChord && nextSemi !== undefined) {
+      const targetTable = center.isMinor ? MINOR_DIATONIC_TARGETS : MAJOR_DIATONIC_TARGETS;
+      const targetRoman = targetTable[nextSemi];
+      if (targetRoman) {
+        return {
+          roman: `subV7/${targetRoman}`,
+          category: 'tritone_sub',
+          label: 'Substituto Tritonal',
+          description: `Aproximação cromática descendente (trítono) resolvendo em ${nextChord.symbol}.`,
+          resolvesTo: nextChord.symbol,
+        };
+      }
+    }
+  }
+
+  // Check Secondary Dominant (dominant 7th resolving down a 5th = +5 semitones to a diatonic target)
+  if (kind === 'dom7' && semitones !== 7) {
+    const targetSemi = (semitones + 5) % 12;
+    const targetTable = center.isMinor ? MINOR_DIATONIC_TARGETS : MAJOR_DIATONIC_TARGETS;
+    const targetRoman = targetTable[targetSemi];
+    const resolvesToNext = nextSemi !== undefined && nextSemi === targetSemi;
+
+    // For I7 (semitones === 0), treat as Blues Tonic unless explicitly resolving to IVmaj7 / IV in non-blues
+    const isBluesI7 = !center.isMinor && semitones === 0 && (!nextChord || nextChord.symbol.includes('7') && !nextChord.symbol.includes('maj7'));
+    const isBluesIV7 = !center.isMinor && semitones === 5;
+
+    if (targetRoman && targetSemi !== 0 && !isBluesI7 && !isBluesIV7 && (resolvesToNext || [2, 4, 9, 11].includes(semitones))) {
+      return {
+        roman: `V7/${targetRoman}`,
+        category: 'secondary_dominant',
+        label: 'Dominante Secundária',
+        description: resolvesToNext && nextChord
+          ? `Cria tensão dominante direta preparando ${nextChord.symbol} (${targetRoman}).`
+          : `Dominante secundária que prepara o grau ${targetRoman} do tom.`,
+        resolvesTo: resolvesToNext && nextChord ? nextChord.symbol : undefined,
+      };
+    }
+  }
+
+  if (!center.isMinor) {
+    // MAJOR KEY FUNCTIONAL ANALYSIS
+    switch (semitones) {
+      case 0:
+        if (kind === 'dom7') {
+          return {
+            roman: 'I7',
+            category: 'blues',
+            label: 'Tônica Blues',
+            description: 'Tônica com 7ª menor — centro tonal com sonoridade característica de Blues/Funk.',
+          };
+        }
+        if (kind === 'min' || kind === 'min7') {
+          return {
+            roman: isSeventh ? 'Im7' : 'Im',
+            category: 'modal_interchange',
+            label: 'Empréstimo Modal',
+            description: 'Tônica menor emprestada do tom homônimo menor — traz cor dramática.',
+          };
+        }
+        return {
+          roman: kind === 'maj7' ? 'Imaj7' : 'I',
+          category: 'tonic',
+          label: 'Tônica',
+          description: `Centro tonal de ${center.tonic} maior — sensação de repouso e estabilidade.`,
+        };
+
+      case 2:
+        if (kind === 'min' || kind === 'min7') {
+          return {
+            roman: kind === 'min7' ? 'IIm7' : 'IIm',
+            category: 'subdominant',
+            label: 'Subdominante',
+            description: 'Preparação suave — forma a ponte clássica II–V para a dominante.',
+            resolvesTo: nextSemi === 7 && nextChord ? nextChord.symbol : undefined,
+          };
+        }
+        if (kind === 'm7b5') {
+          return {
+            roman: 'IIm7b5',
+            category: 'modal_interchange',
+            label: 'Subdominante (Empréstimo)',
+            description: 'II meio-diminuto emprestado do modo menor — tensão melancólica rumo ao V7.',
+          };
+        }
+        break;
+
+      case 3:
+        if (kind === 'maj' || kind === 'maj7') {
+          return {
+            roman: kind === 'maj7' ? 'bIIImaj7' : 'bIII',
+            category: 'modal_interchange',
+            label: 'Empréstimo Modal',
+            description: 'Acorde emprestado do tom menor paralelo — abre contraste cromático.',
+          };
+        }
+        break;
+
+      case 4:
+        if (kind === 'min' || kind === 'min7') {
+          return {
+            roman: kind === 'min7' ? 'IIIm7' : 'IIIm',
+            category: 'tonic',
+            label: 'Tônica (Anti-relativo)',
+            description: 'Prolonga a estabilidade da tônica com cor suave; costuma ligar I → VI ou IV.',
+          };
+        }
+        break;
+
+      case 5:
+        if (kind === 'dom7') {
+          return {
+            roman: 'IV7',
+            category: 'blues',
+            label: 'Subdominante Blues',
+            description: 'IV grau dominante — movimento clássico de abertura no Blues e Funk.',
+          };
+        }
+        if (kind === 'min' || kind === 'min7') {
+          return {
+            roman: kind === 'min7' ? 'IVm7' : 'IVm',
+            category: 'modal_interchange',
+            label: 'Subdominante Menor',
+            description: 'Empréstimo modal do tom menor — resolução emotiva de volta à tônica.',
+          };
+        }
+        if (kind === 'maj' || kind === 'maj7') {
+          return {
+            roman: kind === 'maj7' ? 'IVmaj7' : 'IV',
+            category: 'subdominant',
+            label: 'Subdominante',
+            description: 'Afastamento principal da tônica — abre o movimento harmônico da frase.',
+          };
+        }
+        break;
+
+      case 7:
+        if (kind === 'dom7' || kind === 'maj' || kind === 'sus') {
+          return {
+            roman: kind === 'dom7' ? 'V7' : kind === 'sus' ? 'V7sus' : 'V',
+            category: 'dominant',
+            label: 'Dominante',
+            description: `Tensão principal do tom — puxa fortemente a resolução para ${center.tonic}.`,
+            resolvesTo: nextSemi === 0 && nextChord ? nextChord.symbol : center.tonic,
+          };
+        }
+        if (kind === 'min' || kind === 'min7') {
+          return {
+            roman: kind === 'min7' ? 'Vm7' : 'Vm',
+            category: 'modal_interchange',
+            label: 'Empréstimo Modal (Mixolídio)',
+            description: 'V menor emprestado do modo mixolídio/menor — prepara o IV ou cria cor modal.',
+          };
+        }
+        break;
+
+      case 8:
+        if (kind === 'maj' || kind === 'maj7') {
+          return {
+            roman: kind === 'maj7' ? 'bVImaj7' : 'bVI',
+            category: 'modal_interchange',
+            label: 'Empréstimo Modal',
+            description: 'Subdominante dramática emprestada do menor — típica de cadências épicas e Neo-Soul.',
+          };
+        }
+        break;
+
+      case 9:
+        if (kind === 'min' || kind === 'min7') {
+          return {
+            roman: kind === 'min7' ? 'VIm7' : 'VIm',
+            category: 'tonic',
+            label: 'Tônica (Relativo Menor)',
+            description: 'Relativo menor do tom — repouso melancólico ou ponte natural para o II/IV.',
+          };
+        }
+        break;
+
+      case 10:
+        if (kind === 'maj' || kind === 'maj7' || kind === 'dom7') {
+          return {
+            roman: kind === 'dom7' ? 'bVII7' : kind === 'maj7' ? 'bVIImaj7' : 'bVII',
+            category: 'modal_interchange',
+            label: 'Empréstimo Modal (Backdoor)',
+            description: 'Acorde mixolídio/menor — resolve suavemente na tônica (cadência backdoor / rock).',
+          };
+        }
+        break;
+
+      case 11:
+        if (kind === 'm7b5' || kind === 'dim') {
+          return {
+            roman: kind === 'm7b5' ? 'VIIm7b5' : 'VII°',
+            category: 'dominant',
+            label: 'Dominante (Sensível)',
+            description: `Contém o trítono do V7 — tensão da sensível puxando para ${center.tonic}.`,
+            resolvesTo: center.tonic,
+          };
+        }
+        break;
+    }
+  } else {
+    // MINOR KEY FUNCTIONAL ANALYSIS
+    switch (semitones) {
+      case 0:
+        if (kind === 'min' || kind === 'min7') {
+          return {
+            roman: kind === 'min7' ? 'Im7' : 'Im',
+            category: 'tonic',
+            label: 'Tônica Menor',
+            description: `Centro tonal de ${center.tonic} menor — repouso e referência do tom.`,
+          };
+        }
+        if (kind === 'maj' || kind === 'maj7') {
+          return {
+            roman: kind === 'maj7' ? 'Imaj7' : 'I',
+            category: 'modal_interchange',
+            label: 'Terça de Picardia',
+            description: 'Resolução luminosa em tônica maior dentro de um contexto menor.',
+          };
+        }
+        break;
+
+      case 2:
+        if (kind === 'm7b5' || kind === 'dim') {
+          return {
+            roman: kind === 'm7b5' ? 'IIm7b5' : 'II°',
+            category: 'subdominant',
+            label: 'Subdominante Menor',
+            description: 'Meio-diminuto — prepara a dominante V7 no II–V–I menor.',
+            resolvesTo: nextSemi === 7 && nextChord ? nextChord.symbol : undefined,
+          };
+        }
+        if (kind === 'min' || kind === 'min7') {
+          return {
+            roman: kind === 'min7' ? 'IIm7' : 'IIm',
+            category: 'modal_interchange',
+            label: 'Subdominante (Dórico)',
+            description: 'II menor com 6ª maior (modo dórico) — muito usado em Funk, Jazz e MPB.',
+          };
+        }
+        break;
+
+      case 3:
+        if (kind === 'maj' || kind === 'maj7') {
+          return {
+            roman: kind === 'maj7' ? 'bIIImaj7' : 'bIII',
+            category: 'tonic',
+            label: 'Tônica (Relativo Maior)',
+            description: 'Relativo maior do tom menor — traz abertura e luminosidade estável.',
+          };
+        }
+        break;
+
+      case 5:
+        if (kind === 'min' || kind === 'min7') {
+          return {
+            roman: kind === 'min7' ? 'IVm7' : 'IVm',
+            category: 'subdominant',
+            label: 'Subdominante Menor',
+            description: 'Afastamento expressivo da tônica menor — prepara o V7 ou retorna ao Im.',
+          };
+        }
+        if (kind === 'dom7' || kind === 'maj' || kind === 'maj7') {
+          return {
+            roman: kind === 'dom7' ? 'IV7' : 'IV',
+            category: 'modal_interchange',
+            label: 'Subdominante Dórica',
+            description: 'IV maior/dominante característico do modo dórico — essencial em Funk e Fusion.',
+          };
+        }
+        break;
+
+      case 7:
+        if (kind === 'dom7' || kind === 'maj') {
+          return {
+            roman: kind === 'dom7' ? 'V7' : 'V',
+            category: 'dominant',
+            label: 'Dominante (Menor Harmônica)',
+            description: `Tensão forte com sensível — cria atração direta para resolver em ${center.tonic}m.`,
+            resolvesTo: `${center.tonic}m`,
+          };
+        }
+        if (kind === 'min' || kind === 'min7') {
+          return {
+            roman: kind === 'min7' ? 'Vm7' : 'Vm',
+            category: 'dominant',
+            label: 'Dominante Modal',
+            description: 'V grau da menor natural — tensão mais suave e aberta que o V7.',
+          };
+        }
+        break;
+
+      case 8:
+        if (kind === 'maj' || kind === 'maj7') {
+          return {
+            roman: kind === 'maj7' ? 'bVImaj7' : 'bVI',
+            category: 'subdominant',
+            label: 'Subdominante (bVI)',
+            description: 'Cor dramática da escala menor — frequentemente desce para V7 ou bVII.',
+          };
+        }
+        break;
+
+      case 10:
+        if (kind === 'dom7' || kind === 'maj' || kind === 'maj7') {
+          return {
+            roman: kind === 'dom7' ? 'bVII7' : 'bVII',
+            category: 'subdominant',
+            label: 'Subtônica (bVII)',
+            description: 'Conduz para o relativo maior (bIII) ou resolve direto no Im com peso modal.',
+          };
+        }
+        break;
+
+      case 11:
+        if (kind === 'dim' || kind === 'm7b5') {
+          return {
+            roman: kind === 'dim' ? 'VII°' : 'VIIm7b5',
+            category: 'dominant',
+            label: 'Dominante (Diminuto)',
+            description: `Acorde da sensível — resolve com força meio-tom acima em ${center.tonic}m.`,
+            resolvesTo: `${center.tonic}m`,
+          };
+        }
+        break;
+    }
+  }
+
+  // Fallback for chromatic / altered / passing chords
+  const romanBase = CHROMATIC_ROMAN_UPPER[semitones];
+  const suffixShort =
+    kind === 'min7'
+      ? 'm7'
+      : kind === 'min'
+        ? 'm'
+        : kind === 'dom7'
+          ? '7'
+          : kind === 'maj7'
+            ? 'maj7'
+            : kind === 'm7b5'
+              ? 'm7b5'
+              : kind === 'dim'
+                ? '°'
+                : '';
+
+  return {
+    roman: `${romanBase}${suffixShort}`,
+    category: 'chromatic',
+    label: 'Passagem / Cromático',
+    description: `Acorde fora do campo diatônico de ${center.tonic}${center.isMinor ? 'm' : ''} — usado como cor ou passagem harmônica.`,
+  };
 }

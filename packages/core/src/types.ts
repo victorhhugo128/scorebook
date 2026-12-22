@@ -83,6 +83,28 @@ export interface VoicingNote {
   midi: number;
 }
 
+export type HarmonicFunctionCategory =
+  | 'tonic'
+  | 'subdominant'
+  | 'dominant'
+  | 'secondary_dominant'
+  | 'modal_interchange'
+  | 'tritone_sub'
+  | 'blues'
+  | 'chromatic';
+
+export interface HarmonicFunctionInfo {
+  /** Roman numeral relative to the key, e.g. "IIm7", "V7", "V7/ii", "subV7", "IV7". */
+  roman: string;
+  category: HarmonicFunctionCategory;
+  /** Human-readable functional role in Portuguese (e.g. "Subdominante", "Dominante"). */
+  label: string;
+  /** Concise educational description explaining the chord's role in the progression. */
+  description: string;
+  /** Next chord symbol when this chord acts as a direct preparation/resolution target. */
+  resolvesTo?: string;
+}
+
 export interface ChordSegment {
   symbol: string;
   scale?: string;
@@ -95,6 +117,7 @@ export interface ChordSegment {
   scaleNotes: string[];
   voicing: VoicingNote[];
   fretboardMap: FretboardHighlight[];
+  harmonicFunction?: HarmonicFunctionInfo;
 }
 
 export interface ResolvedNoteEvent {

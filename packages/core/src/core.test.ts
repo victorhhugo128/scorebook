@@ -2,6 +2,7 @@ import midiPkg from '@tonejs/midi';
 import type { Midi as MidiType } from '@tonejs/midi';
 import { describe, expect, it } from 'vitest';
 import {
+  analyzeChordFunction,
   buildBackingYamlFromChords,
   buildFretboardMap,
   buildPresetBackingYaml,
@@ -323,6 +324,47 @@ describe('importers: chords', () => {
         expect(validation.document?.measures.length).toBeGreaterThanOrEqual(4);
       }
     }
+  });
+});
+
+describe('harmonic function analysis', () => {
+  it('identifies diatonic, secondary dominant, modal interchange, tritone sub, and blues roles', () => {
+    expect(analyzeChordFunction('Cmaj7', 'C', 'Dm7')).toMatchObject({
+      roman: 'Imaj7',
+      category: 'tonic',
+    });
+    expect(analyzeChordFunction('Dm7', 'C', 'G7')).toMatchObject({
+      roman: 'IIm7',
+      category: 'subdominant',
+    });
+    expect(analyzeChordFunction('G7', 'C', 'Cmaj7')).toMatchObject({
+      roman: 'V7',
+      category: 'dominant',
+    });
+    expect(analyzeChordFunction('A7', 'C', 'Dm7')).toMatchObject({
+      roman: 'V7/ii',
+      category: 'secondary_dominant',
+    });
+    expect(analyzeChordFunction('Fm7', 'C', 'Cmaj7')).toMatchObject({
+      roman: 'IVm7',
+      category: 'modal_interchange',
+    });
+    expect(analyzeChordFunction('Db7', 'C', 'Cmaj7')).toMatchObject({
+      roman: 'subV7',
+      category: 'tritone_sub',
+    });
+    expect(analyzeChordFunction('F7', 'C', 'C7')).toMatchObject({
+      roman: 'IV7',
+      category: 'blues',
+    });
+    expect(analyzeChordFunction('Bm7b5', 'Am', 'E7')).toMatchObject({
+      roman: 'IIm7b5',
+      category: 'subdominant',
+    });
+    expect(analyzeChordFunction('E7', 'Am', 'Am7')).toMatchObject({
+      roman: 'V7',
+      category: 'dominant',
+    });
   });
 });
 
