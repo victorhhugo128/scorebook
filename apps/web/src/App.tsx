@@ -216,7 +216,8 @@ export function App() {
         (target.tagName === 'INPUT' ||
           target.tagName === 'TEXTAREA' ||
           target.tagName === 'SELECT' ||
-          target.tagName === 'BUTTON' ||
+          // Space already activates a focused button
+          (target.tagName === 'BUTTON' && e.code === 'Space') ||
           target.isContentEditable)
       ) {
         return;
