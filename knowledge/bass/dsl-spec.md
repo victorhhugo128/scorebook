@@ -16,12 +16,16 @@ tempo:
   max: 130
   ramp_bpm: 5               # opcional (incremento por volta do loop)
 backing:
-  style: bossa              # metronome_only | pop_rock | bossa | funk | jazz_swing | ballad
+  style: bossa              # metronome_only | pop_rock | rock | ballad | bossa | samba | funk | soul_motown
+                            # reggae | jazz_swing | blues_shuffle | slow_blues_6_8
   comp: rhodes              # rhodes | acoustic_guitar | none
   mix: { bass: 0.85, comp: 0.7, drums: 0.6 }
+  count_in: true            # opcional (contagem inicial)
+  fills: true               # opcional (viradas a cada 4 compassos)
 
 measures:
-  - chord: Dm7              # ou múltiplos: "Dm7(2) G7(2)" ou "Dm7 G7"
+  - section: "A"            # opcional (marca o início de uma seção)
+    chord: Dm7              # ou múltiplos: "Dm7(2) G7(2)" ou "Dm7 G7"
     scale: D dorian         # opcional (se omitido, inferido automaticamente); múltiplos separados por "|"
     tip: "Dica didática curta para o compasso."
     notes: "D2/8@A5:1 F2@A8:4 A2@D7:3 C3@G5:1  A2@D7:3 F2@A8:4 E2@A7:3 D2@A5:1"

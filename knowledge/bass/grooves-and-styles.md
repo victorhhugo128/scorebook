@@ -41,5 +41,13 @@ O baixo é a ponte entre harmonia e ritmo. Antes de adicionar notas de passagem,
 - **Foco:** sustentação limpa, conexão melódica entre acordes e dinâmica controlada.
 - **Comp recomendado:** `rhodes` ou `acoustic_guitar`.
 
+### Outros estilos
+- **`rock`** — bumbo dobrado (`1`, `& do 1`, `3`, `& do 3`): tônica em colcheias firmes.
+- **`samba`** — surdo forte nos tempos `2` e `4`: tônica e 5ª com antecipações em semicolcheia.
+- **`soul_motown`** — linhas melódicas e sincopadas com notas do acorde e cromatismos.
+- **`reggae`** — frases graves e curtas, com muito espaço; evite preencher todos os tempos.
+- **`blues_shuffle`** — tônica, 3ª, 5ª e 6ª em semínimas ou colcheias tercinadas (`/8t`).
+- **`slow_blues_6_8`** — use `time: 6/8` (soma `3.0`) e pense em dois pulsos por compasso.
+
 ### `metronome_only` (Estudo Técnico / Leitura)
 - Ideal para drills de velocidade, independência e leitura pura na clave de fá sem distração harmônica.
