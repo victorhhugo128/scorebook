@@ -265,6 +265,6 @@ A separação atual foi desenhada para evoluir sem refatoração do núcleo:
    - Escolher o timbre em `LEAD_SOUNDS` (`AudioEngine.ts`).
    - Para uma família nova, criar `knowledge/<família>/`, carregada pela IA junto com `dsl-spec.md`.
 3. **Painel de IA Embutido (Fase 2 — Visão A):**
-   - `vite-plugin-ai.ts` expõe `POST /api/generate` e `POST /api/edit` no servidor dev e monta o prompt com os guias do instrumento; `ai/provider.ts` é o único arquivo que conhece o serviço de IA usado; fala o protocolo *chat completions* e é configurado por `AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL` e `AI_EFFORT`, lidos do `.env` da raiz por `vite.config.ts`.
+   - `vite-plugin-ai.ts` expõe `POST /api/generate` e `POST /api/edit` no servidor dev e monta o prompt com os guias do instrumento; `ai/provider.ts` é o único arquivo que conhece o serviço de IA usado; fala o protocolo *chat completions* e é configurado por `AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL` e `AI_EFFORT`, lidos do `.env` da raiz por `vite.config.ts`. As duas rotas aceitam `effort` (níveis em `ai/effort.ts`), que tem prioridade sobre `AI_EFFORT`.
    - `ai/study-generator.ts` executa `validateEpartYaml()` em loop de autocorreção (até 3 tentativas), sem depender da rede. Erros precisam ser corrigidos; avisos de ergonomia também voltam para a IA, mas não invalidam o resultado.
    - `ai/study-editor.ts` responde sobre um estudo existente e, com compassos selecionados, pede só esses compassos e os encaixa com `replaceMeasures`.

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AiEffort } from '../ai/effort';
 import { describeProviderError, openConversation, type ProviderEnv } from '../ai/provider';
 
 const line = (content: string, finish: string | null = null) =>
@@ -19,7 +20,8 @@ function streamed(text: string): Response {
 
 const fetchMock = vi.fn<typeof fetch>();
 let env: ProviderEnv;
-const open = () => openConversation('sistema', { env, signal: new AbortController().signal });
+const open = (effort?: AiEffort) =>
+  openConversation('sistema', { env, effort, signal: new AbortController().signal });
 const describeFailure = () =>
   open()('oi').then(
     () => 'sem erro',
@@ -63,14 +65,16 @@ describe('AI provider', () => {
   });
 
   it('limits the thinking effort, but only sends it elsewhere on request', async () => {
-    const effortSent = async () => {
+    const effortSent = async (chosen?: AiEffort) => {
       fetchMock.mockResolvedValueOnce(streamed(line('ok', 'stop')));
-      await open()('oi');
+      await open(chosen)('oi');
       return JSON.parse(String(fetchMock.mock.lastCall?.[1]?.body)).reasoning_effort;
     };
     expect(await effortSent()).toBeUndefined();
+    expect(await effortSent('max')).toBe('max');
     env.AI_EFFORT = 'high';
     expect(await effortSent()).toBe('high');
+    expect(await effortSent('none')).toBe('none');
     env.AI_EFFORT = '';
     env.AI_BASE_URL = '';
     expect(await effortSent()).toBe('low');

@@ -10,6 +10,7 @@ import { StudyChat } from './components/StudyChat';
 import { StudyGenerator } from './components/StudyGenerator';
 import { TopBar } from './components/TopBar';
 import { TransportBar } from './components/TransportBar';
+import { useAiEffort } from './hooks/useAiEffort';
 import { usePlayback } from './hooks/usePlayback';
 import { useStudies } from './hooks/useStudies';
 import {
@@ -66,6 +67,7 @@ export function App() {
   const [lab, setLab] = useState(createInitialLiveLabState);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [scaffolding, setScaffolding] = useState<ScaffoldingSettings>(loadScaffolding);
+  const [aiEffort, setAiEffort] = useAiEffort();
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [confirmDeleteSelected, setConfirmDeleteSelected] = useState(false);
@@ -373,7 +375,13 @@ export function App() {
   );
 
   const studyChat = import.meta.env.DEV && selectedEntry && (
-    <StudyChat entry={selectedEntry} selection={selectedMeasures} onUpdate={updateStudy} />
+    <StudyChat
+      entry={selectedEntry}
+      selection={selectedMeasures}
+      effort={aiEffort}
+      onEffortChange={setAiEffort}
+      onUpdate={updateStudy}
+    />
   );
 
   return (
@@ -410,6 +418,8 @@ export function App() {
         >
           {import.meta.env.DEV && (
             <StudyGenerator
+              effort={aiEffort}
+              onEffortChange={setAiEffort}
               onSave={(title, yaml) => saveStudy(uniqueStudyTitle(title), yaml)}
               onCreated={(filename) => {
                 loopAnchorRef.current = null;

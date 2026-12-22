@@ -15,6 +15,7 @@ import {
   sanitizeHistory,
   type MeasureRange,
 } from './ai/study-editor';
+import { isAiEffort, type AiEffort } from './ai/effort';
 import type { ProviderEnv } from './ai/provider';
 import { readJsonBody } from './vite-plugin-studies';
 
@@ -97,18 +98,25 @@ function readRange(value: unknown): MeasureRange | undefined {
   return { start: start!, end: end! };
 }
 
+function readEffort(value: unknown): AiEffort | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (!isAiEffort(value)) throw new BadRequestError('Nível de esforço inválido.');
+  return value;
+}
+
 /** Dev-only routes that write and edit studies with AI; the credential never reaches the browser. */
 export function aiPlugin(options: { knowledgeDir: string; env: ProviderEnv }): Plugin {
   const { env } = options;
   const generate: JsonHandler = async (body, provider, signal) => {
     const request = readRequestText(body.request);
+    const effort = readEffort(body.effort);
     const instrument = INSTRUMENT_LIST.find(({ id }) => id === body.instrument)?.id;
     if (!instrument) throw new BadRequestError('Escolha um instrumento.');
     const system = buildSystemPrompt(loadGuides(options.knowledgeDir, instrument));
     const { yaml, title, attempts } = await generateStudy(
       request,
       instrument,
-      provider.openConversation(system, { env, signal }),
+      provider.openConversation(system, { env, signal, effort }),
     );
     return { yaml, title, attempts };
   };
@@ -116,6 +124,7 @@ export function aiPlugin(options: { knowledgeDir: string; env: ProviderEnv }): P
   const edit: JsonHandler = async (body, provider, signal) => {
     const request = readRequestText(body.request);
     const range = readRange(body.range);
+    const effort = readEffort(body.effort);
     const yaml = typeof body.yaml === 'string' ? body.yaml : '';
     const { document } = validateEpartYaml(yaml);
     const measures = document?.measures.length ?? 0;
@@ -134,6 +143,7 @@ export function aiPlugin(options: { knowledgeDir: string; env: ProviderEnv }): P
       provider.openConversation(system, {
         env,
         signal,
+        effort,
         history: sanitizeHistory(body.history),
       }),
     );

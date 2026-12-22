@@ -1399,6 +1399,7 @@ select {
 
 .study-chat-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -1419,6 +1420,16 @@ select {
   gap: 6px;
   font-size: 11px;
   color: var(--epart-ui-text-secondary);
+}
+
+.effort-select {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.study-generator-form .effort-select .builder-select {
+  flex: 1;
+  min-width: 0;
 }
 
 .harmonic-function-banner {

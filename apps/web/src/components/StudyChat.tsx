@@ -1,11 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
+import type { AiEffort } from '../../ai/effort';
 import type { UpdateStudyResponse } from '../hooks/useStudies';
 import type { StudyEntry } from '../types/studies';
+import { EffortSelect } from './EffortSelect';
 
 export interface StudyChatProps {
   entry: StudyEntry;
   /** Measures picked on the score (0-based, inclusive); null when the loop covers the whole piece. */
   selection: { start: number; end: number } | null;
+  effort: AiEffort | null;
+  onEffortChange: (effort: AiEffort | null) => void;
   onUpdate: (
     relativePath: string,
     yaml: string,
@@ -35,7 +39,13 @@ function rangeLabel({ start, end }: { start: number; end: number }): string {
 }
 
 /** Chat about the open study; changes are written to its file and can be undone. */
-export const StudyChat: React.FC<StudyChatProps> = ({ entry, selection, onUpdate }) => {
+export const StudyChat: React.FC<StudyChatProps> = ({
+  entry,
+  selection,
+  effort,
+  onEffortChange,
+  onUpdate,
+}) => {
   const [conversations, setConversations] = useState<Record<string, ChatMessage[]>>({});
   const [draft, setDraft] = useState('');
   const [onlySelection, setOnlySelection] = useState(true);
@@ -78,6 +88,7 @@ export const StudyChat: React.FC<StudyChatProps> = ({ entry, selection, onUpdate
           yaml: before,
           request: text,
           range,
+          effort,
           history: messages.map(({ role, text: content }) => ({ role, text: content })),
         }),
         signal: abort.signal,
@@ -179,6 +190,11 @@ export const StudyChat: React.FC<StudyChatProps> = ({ entry, selection, onUpdate
               Vale para o estudo todo. Clique em um compasso da partitura para alterar só ele.
             </span>
           )}
+          <EffortSelect
+            value={effort}
+            disabled={pending !== null}
+            onChange={onEffortChange}
+          />
           {pending ? (
             <button type="button" className="btn btn-sm" onClick={() => abortRef.current?.abort()}>
               Cancelar

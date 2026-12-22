@@ -1,8 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { INSTRUMENT_LIST, type InstrumentId } from '@epart/core';
+import type { AiEffort } from '../../ai/effort';
 import type { SaveStudyResponse } from '../hooks/useStudies';
+import { EffortSelect } from './EffortSelect';
 
 export interface StudyGeneratorProps {
+  effort: AiEffort | null;
+  onEffortChange: (effort: AiEffort | null) => void;
   onSave: (title: string, yaml: string) => Promise<SaveStudyResponse>;
   /** Called with the filename once the study is in studies/. */
   onCreated: (filename: string) => void;
@@ -16,7 +20,12 @@ interface GenerateResponse {
 }
 
 /** Sidebar form that asks the AI, through the local server, for a new study. */
-export const StudyGenerator: React.FC<StudyGeneratorProps> = ({ onSave, onCreated }) => {
+export const StudyGenerator: React.FC<StudyGeneratorProps> = ({
+  effort,
+  onEffortChange,
+  onSave,
+  onCreated,
+}) => {
   const [request, setRequest] = useState('');
   const [instrument, setInstrument] = useState<InstrumentId>('bass_5_beadg');
   const [error, setError] = useState<string | null>(null);
@@ -35,7 +44,7 @@ export const StudyGenerator: React.FC<StudyGeneratorProps> = ({ onSave, onCreate
       const res = await fetch('/api/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ request, instrument }),
+        body: JSON.stringify({ request, instrument, effort }),
         signal: abort.signal,
       });
       const data = (await res.json()) as GenerateResponse;
@@ -90,6 +99,7 @@ export const StudyGenerator: React.FC<StudyGeneratorProps> = ({ onSave, onCreate
             </option>
           ))}
         </select>
+        <EffortSelect value={effort} disabled={busy} onChange={onEffortChange} />
         {busy ? (
           <button type="button" className="btn btn-sm" onClick={() => abortRef.current?.abort()}>
             Gerando… Cancelar

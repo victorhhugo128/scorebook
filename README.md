@@ -149,7 +149,9 @@ O padrão é a DeepSeek. Qualquer serviço compatível com o protocolo *chat com
 | `AI_API_KEY` | — | Chave do serviço (obrigatória) |
 | `AI_BASE_URL` | `https://api.deepseek.com` | Endereço da API, sem `/chat/completions` |
 | `AI_MODEL` | `deepseek-flash` | Modelo usado |
-| `AI_EFFORT` | `low` (só na DeepSeek) | Quanto o modelo pensa antes de responder; `high` demora minutos |
+| `AI_EFFORT` | `low` (só na DeepSeek) | Esforço usado quando a interface está em **Padrão**: `none`, `low`, `high` ou `max` |
+
+O campo **Esforço da IA**, no gerador e na conversa, define quanto o modelo pensa antes de responder. Quanto maior, mais demorado; em `high` pode levar minutos. A escolha vale para os dois e fica salva no navegador.
 
 ### Usar a CLI `epart`
 
