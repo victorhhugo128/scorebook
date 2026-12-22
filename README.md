@@ -60,6 +60,9 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
   - Rolagem automática: a página acompanha a música e mostra a próxima linha no último compasso da atual.
   - Cursor de reprodução sincronizado em tempo real e seleção de loop `A → B` clicando no primeiro e no último compasso do trecho (`Shift` + clique muda o fim).
   - Em `mode: backing`, exibe grade de acordes (*chord chart*) interativa com marcação de tempos ao vivo.
+- **Exportar PDF:**
+  - Na página Praticar, **Exportar PDF** monta o estudo inteiro em folhas A4, com fundo branco em qualquer tema, e abre a impressão do navegador. Escolha **Salvar como PDF** no destino.
+  - Sai o que estiver ligado em `Partitura`, `Tablatura` e no menu `Exibir`, com a dica de cada compasso. Sem notas escritas, sai a grade de acordes. O braço não é impresso.
 - **Braço Interativo do Baixo (SVG 2 camadas):**
   - 4 ou 5 cordas (`G` no topo → `B`/`E` embaixo), casas `0–20` com marcações de escala.
   - **Camada de fundo:** mapa do acorde/escala do compasso atual colorido por função harmônica, com filtro por região do braço (`Todas`, `Auto`, `0–5`, `4–9`, `7–12`, `12–17`) e seletor de rótulo (`Auto` / `Grau` / `Nota`).

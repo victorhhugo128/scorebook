@@ -267,6 +267,7 @@ Componentes em `src/components/`:
 | `FretboardView.tsx` | SVG responsivo de 4 a 6 cordas (`0–20` casas) com camada de fundo (mapa harmônico colorido por grau + filtro de região) e camada de frente (nota ativa + dedilhado). |
 | `ScoreView.tsx` | Renderização VexFlow SVG da pauta (clave de fá, de sol ou sistema duplo do piano) + tablatura alinhada, armadura de clave, acidentes por compasso, quiálteras, ligaduras, overlays didáticos. A divisão em linhas fica em `src/score-layout.ts`. |
 | `ChordChart.tsx` | Grade de acordes (*chord chart*) interativa, usada no modo `backing` ou com partitura e tablatura desligadas. |
+| `PrintSheet.tsx` | Folha A4 do **Exportar PDF**: monta o estudo inteiro fora da tela, com `PRINT_THEME`, e chama `window.print()`. Reusa os compassos do `ScoreView` e o `ChordChart`; margens e numeração ficam em `@page`, no `global.css`. |
 | `TransportBar.tsx` | Play/Pause/Stop, posição, BPM e loop sempre visíveis; painéis `Treino` (*count-in*, subdivisão, rampa de BPM, ritmo), `Mixer` (3 canais com *Mute*) e atalhos de teclado. |
 | `DiagnosticsPanel.tsx` | Exibe erros bloqueantes e avisos ergonômicos com código, linha, compasso, token e sugestão de correção. |
 

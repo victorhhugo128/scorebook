@@ -27,6 +27,8 @@ export interface StudyHeaderProps {
   /** Undefined when there is no local server to talk to the AI. */
   onToggleChat?: () => void;
   chatOpen: boolean;
+  /** Undefined when the study has errors and there is no score to export. */
+  onExportPdf?: () => void;
   /** Undefined when there is no local server to delete files. */
   onDelete?: () => Promise<void>;
   deleting: boolean;
@@ -61,6 +63,7 @@ export const StudyHeader: React.FC<StudyHeaderProps> = ({
   onOpenList,
   onToggleChat,
   chatOpen,
+  onExportPdf,
   onDelete,
   deleting,
 }) => {
@@ -108,6 +111,17 @@ export const StudyHeader: React.FC<StudyHeaderProps> = ({
           favorite={favorite}
           onToggle={onToggleFavorite}
         />
+        {onExportPdf && (
+          <button
+            type="button"
+            className="btn"
+            onClick={onExportPdf}
+            title="Abre a impressão do navegador: escolha “Salvar como PDF”"
+          >
+            <Icon name="save" />
+            Exportar PDF
+          </button>
+        )}
         {onToggleChat && (
           <button
             type="button"

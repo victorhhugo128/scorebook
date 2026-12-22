@@ -744,6 +744,18 @@ export const NORD_FROST_THEME: ThemeTokens = {
   },
 };
 
+/** Colors of the exported PDF, whatever the theme on screen: no paper tint and firmer lines. */
+export const PRINT_THEME: ThemeTokens = {
+  ...LIGHT_PAPER_THEME,
+  ui: { ...LIGHT_PAPER_THEME.ui, bg: '#FFFFFF' },
+  score: {
+    ...LIGHT_PAPER_THEME.score,
+    bg: '#FFFFFF',
+    staffLine: '#6B7079',
+    tabString: '#8E939B',
+  },
+};
+
 export const THEMES: Record<ThemeId, ThemeTokens> = {
   'vaporwave-dark': VAPORWAVE_DARK_THEME,
   'jazz-club': JAZZ_CLUB_THEME,
@@ -770,15 +782,8 @@ function toKebab(key: string): string {
   return key.replace(/([A-Z])/g, '-$1').toLowerCase();
 }
 
-/**
- * Injects every design token from the active theme into `:root` as CSS Custom Properties
- * (`--epart-<section>-<token>`). Zero hardcoded colors anywhere in CSS or components.
- */
-export function applyThemeToDocument(theme: ThemeTokens): void {
-  const root = document.documentElement;
-  root.dataset.theme = theme.id;
-  root.style.colorScheme = theme.mode;
-
+/** Every design token of a theme as CSS Custom Properties (`--epart-<section>-<token>`). */
+export function themeVariables(theme: ThemeTokens): Record<string, string> {
   const sections: Array<[string, object]> = [
     ['ui', theme.ui],
     ['score', theme.score],
@@ -787,9 +792,22 @@ export function applyThemeToDocument(theme: ThemeTokens): void {
     ['function', theme.functions],
   ];
 
-  for (const [prefix, values] of sections) {
-    for (const [key, value] of Object.entries(values)) {
-      root.style.setProperty(`--epart-${prefix}-${toKebab(key)}`, String(value));
-    }
+  return Object.fromEntries(
+    sections.flatMap(([prefix, values]) =>
+      Object.entries(values).map(([key, value]) => [
+        `--epart-${prefix}-${toKebab(key)}`,
+        String(value),
+      ]),
+    ),
+  );
+}
+
+/** Puts the active theme in `:root`. Zero hardcoded colors anywhere in CSS or components. */
+export function applyThemeToDocument(theme: ThemeTokens): void {
+  const root = document.documentElement;
+  root.dataset.theme = theme.id;
+  root.style.colorScheme = theme.mode;
+  for (const [name, value] of Object.entries(themeVariables(theme))) {
+    root.style.setProperty(name, value);
   }
 }

@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { EpartDocument } from '@epart/core';
 import { DiagnosticsPanel } from './components/DiagnosticsPanel';
 import { FretboardView } from './components/FretboardView';
 import { KeyboardView } from './components/KeyboardView';
 import { LibraryPage } from './components/LibraryPage';
 import { LiveLab } from './components/LiveLab';
+import { PrintSheet, type PrintJob } from './components/PrintSheet';
 import { ScoreView } from './components/ScoreView';
 import { StudyChat } from './components/StudyChat';
 import { StudyDrawer } from './components/StudyDrawer';
@@ -89,6 +91,7 @@ export function App() {
   const [aiEffort, setAiEffort] = useAiEffort();
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
+  const [printJob, setPrintJob] = useState<PrintJob | null>(null);
   const practice = usePractice();
   const favorites = useMemo(() => favoriteIds(practice), [practice]);
   /** Study to go back to if its deletion is undone. */
@@ -96,6 +99,7 @@ export function App() {
   const labRestartRef = useRef<boolean>(false);
   const hasLocalServer = import.meta.env.DEV;
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
+  const closePrint = useCallback(() => setPrintJob(null), []);
 
   const isLabMode = route.page === 'live-lab';
   const isLibrary = route.page === 'library';
@@ -257,6 +261,12 @@ export function App() {
     else if (reopenIdRef.current === deleted.id && route.page === 'practice') {
       navigate({ page: 'practice', studyId: deleted.id }, { replace: true });
     }
+  };
+
+  const handleExportPdf = (document: EpartDocument) => {
+    // The print dialog freezes the page, and the music with it
+    pause();
+    setPrintJob({ id: Date.now(), document, scaffolding });
   };
 
   const handleToggleFavorite = (studyId: string) =>
@@ -495,6 +505,7 @@ export function App() {
                     onOpenList={() => setDrawerOpen(true)}
                     chatOpen={chatOpen}
                     onToggleChat={hasLocalServer ? () => setChatOpen((v) => !v) : undefined}
+                    onExportPdf={activeDocument ? () => handleExportPdf(activeDocument) : undefined}
                     onDelete={hasLocalServer ? () => handleDeleteStudy(selectedEntry) : undefined}
                     deleting={deletingId === selectedEntry.id}
                   />
@@ -557,6 +568,8 @@ export function App() {
           extraShortcuts={isLabMode ? LAB_SHORTCUTS : undefined}
         />
       )}
+
+      {printJob && <PrintSheet key={printJob.id} job={printJob} onDone={closePrint} />}
     </div>
   );
 }
