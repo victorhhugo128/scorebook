@@ -33,6 +33,11 @@ export interface SaveStudyResponse {
   error?: string;
 }
 
+export interface UpdateStudyResponse {
+  ok: boolean;
+  error?: string;
+}
+
 export interface UseStudiesReturn {
   studies: StudyEntry[];
   updatedAt: number;
@@ -43,6 +48,12 @@ export interface UseStudiesReturn {
     entry: Pick<StudyEntry, 'id' | 'relativePath' | 'filename'>,
   ) => Promise<DeleteStudyResponse>;
   saveStudy: (title: string, yaml: string) => Promise<SaveStudyResponse>;
+  /** Rewrites a study, unless its file no longer matches `expectedYaml`. */
+  updateStudy: (
+    relativePath: string,
+    yaml: string,
+    expectedYaml: string,
+  ) => Promise<UpdateStudyResponse>;
 }
 
 export function useStudies(): UseStudiesReturn {
@@ -144,6 +155,29 @@ export function useStudies(): UseStudiesReturn {
     [fetchStudies],
   );
 
+  const updateStudy = useCallback(
+    async (
+      relativePath: string,
+      yaml: string,
+      expectedYaml: string,
+    ): Promise<UpdateStudyResponse> => {
+      try {
+        const res = await fetch('/api/studies', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ relativePath, yaml, expectedYaml }),
+        });
+        const data = (await res.json()) as UpdateStudyResponse;
+        if (!data.ok) return { ok: false, error: data.error ?? 'Não foi possível salvar.' };
+        await fetchStudies(`Alterado: ${relativePath}`);
+        return { ok: true };
+      } catch {
+        return { ok: false, error: 'O servidor local não respondeu.' };
+      }
+    },
+    [fetchStudies],
+  );
+
   useEffect(() => {
     void fetchStudies();
   }, [fetchStudies]);
@@ -172,5 +206,6 @@ export function useStudies(): UseStudiesReturn {
     refresh: () => fetchStudies('Recarregado'),
     deleteStudy,
     saveStudy,
+    updateStudy,
   };
 }

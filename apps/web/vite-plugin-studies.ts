@@ -142,6 +142,39 @@ export function deleteStudyFile(
   };
 }
 
+export type UpdateStudyResult = { ok: true; targetPath: string } | { ok: false; status: number; error: string };
+
+/**
+ * Rewrites an existing study, only if the file still holds the text the change was based on,
+ * so an edit made meanwhile in another program is never lost.
+ */
+export function updateStudyFile(
+  studiesDir: string,
+  idOrRelativePath: string,
+  yaml: string,
+  expectedYaml: string,
+): UpdateStudyResult {
+  const targetPath = resolveStudyFilePath(studiesDir, idOrRelativePath);
+  if (!targetPath) return { ok: false, status: 400, error: 'Caminho de estudo inválido.' };
+  if (!fs.existsSync(targetPath) || !fs.lstatSync(targetPath).isFile()) {
+    return { ok: false, status: 404, error: 'Estudo não encontrado na pasta studies/.' };
+  }
+
+  const current = fs.readFileSync(targetPath, 'utf-8');
+  const normalize = (text: string) => text.replace(/\r\n/g, '\n');
+  if (normalize(current) !== normalize(expectedYaml)) {
+    return {
+      ok: false,
+      status: 409,
+      error: 'O arquivo mudou enquanto isso. Nada foi salvo; tente de novo.',
+    };
+  }
+
+  const next = normalize(yaml);
+  fs.writeFileSync(targetPath, current.includes('\r\n') ? next.replace(/\n/g, '\r\n') : next, 'utf-8');
+  return { ok: true, targetPath };
+}
+
 export function readJsonBody(req: IncomingMessage, maxBytes = 256 * 1024): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
@@ -397,6 +430,35 @@ export function studiesPlugin(options: { studiesDir: string }): Plugin {
                   error: err instanceof Error ? err.message : String(err),
                 }),
               );
+            }
+          })();
+          return;
+        }
+
+        if (req.method === 'PUT') {
+          void (async () => {
+            const reply = (status: number, body: unknown) => {
+              res.statusCode = status;
+              res.setHeader('Content-Type', 'application/json; charset=utf-8');
+              res.end(JSON.stringify(body));
+            };
+            try {
+              const { relativePath, yaml, expectedYaml } = await readJsonBody(req);
+              if (
+                typeof relativePath !== 'string' ||
+                typeof yaml !== 'string' ||
+                typeof expectedYaml !== 'string' ||
+                !yaml.trim()
+              ) {
+                return reply(400, { ok: false, error: 'Pedido de alteração incompleto.' });
+              }
+              // Not validated here: undoing a fix must be able to restore a study with errors
+              const result = updateStudyFile(studiesDir, relativePath, yaml, expectedYaml);
+              if (!result.ok) return reply(result.status, { ok: false, error: result.error });
+              notifyChange('change', result.targetPath);
+              reply(200, { ok: true });
+            } catch (err) {
+              reply(500, { ok: false, error: err instanceof Error ? err.message : String(err) });
             }
           })();
           return;

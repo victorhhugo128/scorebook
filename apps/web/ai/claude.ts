@@ -1,13 +1,21 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { StudyGenerationError, type SendMessage } from './study-generator';
+import type { ChatTurn } from './study-editor';
 
 const MODEL = 'claude-opus-5-6';
 
 /** Opens a conversation that keeps its history, so corrections build on the previous reply. */
-export function openClaudeConversation(system: string, signal: AbortSignal): SendMessage {
+export function openClaudeConversation(
+  system: string,
+  signal: AbortSignal,
+  history: readonly ChatTurn[] = [],
+): SendMessage {
   // Credentials come from the environment or from an `ant auth login` profile
   const client = new Anthropic();
-  const messages: Anthropic.Beta.BetaMessageParam[] = [];
+  const messages: Anthropic.Beta.BetaMessageParam[] = history.map(({ role, text }) => ({
+    role,
+    content: text,
+  }));
 
   return async (text) => {
     messages.push({ role: 'user', content: text });

@@ -5,6 +5,7 @@ import { FretboardView } from './components/FretboardView';
 import { LiveLab } from './components/LiveLab';
 import { ScoreView } from './components/ScoreView';
 import { Sidebar } from './components/Sidebar';
+import { StudyChat } from './components/StudyChat';
 import { StudyGenerator } from './components/StudyGenerator';
 import { TopBar } from './components/TopBar';
 import { TransportBar } from './components/TransportBar';
@@ -58,7 +59,7 @@ const COMP_LABELS: Record<string, string> = {
 };
 
 export function App() {
-  const { studies, lastChangeLabel, saveStudy, deleteStudy } = useStudies();
+  const { studies, lastChangeLabel, saveStudy, updateStudy, deleteStudy } = useStudies();
   const [selectedId, setSelectedId] = useState<string | null>(() => studies[0]?.id ?? null);
   const [workspaceMode, setWorkspaceMode] = useState<'library' | 'live-lab'>('library');
   const [lab, setLab] = useState(createInitialLiveLabState);
@@ -318,6 +319,14 @@ export function App() {
   const activeMeasure = activeDocument?.measures[playback.snapshot.currentMeasureIndex];
   const activeChord = playback.snapshot.activeChord ?? activeMeasure?.chords[0];
 
+  const { loop } = playback;
+  const selectedMeasures =
+    activeDocument &&
+    loop.enabled &&
+    (loop.startMeasure > 0 || loop.endMeasure < activeDocument.measures.length - 1)
+      ? { start: loop.startMeasure, end: loop.endMeasure }
+      : null;
+
   const practiceViews = activeDocument && (
     <>
       {scaffolding.showFretboard && (
@@ -348,6 +357,10 @@ export function App() {
         onResetLoop={handleResetLoop}
       />
     </>
+  );
+
+  const studyChat = import.meta.env.DEV && selectedEntry && (
+    <StudyChat entry={selectedEntry} selection={selectedMeasures} onUpdate={updateStudy} />
   );
 
   return (
@@ -493,6 +506,8 @@ export function App() {
                 </section>
               )}
 
+              {!activeDocument && studyChat}
+
               {activeDocument && (
                 <>
                   <section className="study-header-card">
@@ -562,6 +577,8 @@ export function App() {
                     )}
                   </section>
 
+                  {studyChat}
+
                   {scaffolding.showChordsAndTips && activeMeasure?.tip && (
                     <div className="active-tip-banner">
                       <span className="active-tip-tag">
@@ -572,33 +589,7 @@ export function App() {
                     </div>
                   )}
 
-                  {scaffolding.showFretboard && (
-                    <FretboardView
-                      instrument={activeDocument.instrumentProfile}
-                      activeChord={activeChord}
-                      nextChord={playback.snapshot.nextChord}
-                      isApproachingNextChord={playback.snapshot.isApproachingNextChord}
-                      documentKey={activeDocument.key}
-                      activeEvent={playback.snapshot.activeEvent}
-                      nextEvent={playback.snapshot.nextEvent}
-                      activeMeasure={activeMeasure}
-                      scaffolding={scaffolding}
-                    />
-                  )}
-
-                  <ScoreView
-                    document={activeDocument}
-                    scaffolding={scaffolding}
-                    activeMeasureIndex={playback.snapshot.currentMeasureIndex}
-                    activeBeat={playback.snapshot.currentBeat}
-                    activeEventId={playback.snapshot.activeEventId}
-                    isPlaying={playback.snapshot.status === 'playing'}
-                    loopEnabled={playback.loop.enabled}
-                    loopStart={playback.loop.startMeasure}
-                    loopEnd={playback.loop.endMeasure}
-                    onMeasureClick={handleMeasureClick}
-                    onResetLoop={handleResetLoop}
-                  />
+                  {practiceViews}
                 </>
               )}
             </>

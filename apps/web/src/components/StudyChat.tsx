@@ -1,0 +1,200 @@
+import React, { useEffect, useRef, useState } from 'react';
+import type { UpdateStudyResponse } from '../hooks/useStudies';
+import type { StudyEntry } from '../types/studies';
+
+export interface StudyChatProps {
+  entry: StudyEntry;
+  /** Measures picked on the score (0-based, inclusive); null when the loop covers the whole piece. */
+  selection: { start: number; end: number } | null;
+  onUpdate: (
+    relativePath: string,
+    yaml: string,
+    expectedYaml: string,
+  ) => Promise<UpdateStudyResponse>;
+}
+
+interface ChatMessage {
+  role: 'user' | 'assistant';
+  text: string;
+  change?: { before: string; after: string };
+}
+
+interface EditResponse {
+  ok: boolean;
+  reply?: string;
+  yaml?: string;
+  error?: string;
+}
+
+function sameText(a: string, b: string): boolean {
+  return a.replace(/\r\n/g, '\n') === b.replace(/\r\n/g, '\n');
+}
+
+function rangeLabel({ start, end }: { start: number; end: number }): string {
+  return start === end ? `compasso ${start + 1}` : `compassos ${start + 1} a ${end + 1}`;
+}
+
+/** Chat about the open study; changes are written to its file and can be undone. */
+export const StudyChat: React.FC<StudyChatProps> = ({ entry, selection, onUpdate }) => {
+  const [conversations, setConversations] = useState<Record<string, ChatMessage[]>>({});
+  const [draft, setDraft] = useState('');
+  const [onlySelection, setOnlySelection] = useState(true);
+  const [pending, setPending] = useState<{ id: string; text: string } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const logRef = useRef<HTMLDivElement | null>(null);
+
+  const messages = conversations[entry.id] ?? [];
+  const pendingHere = pending?.id === entry.id;
+  const range = selection && onlySelection ? selection : null;
+
+  useEffect(() => () => abortRef.current?.abort(), []);
+  useEffect(() => setError(null), [entry.id]);
+  useEffect(() => {
+    const log = logRef.current;
+    if (log) log.scrollTop = log.scrollHeight;
+  }, [messages.length, pendingHere]);
+
+  const send = async () => {
+    const text = draft.trim();
+    if (pending || !text) return;
+    const { id, relativePath, rawYaml: before } = entry;
+    const abort = new AbortController();
+    abortRef.current = abort;
+    setPending({ id, text });
+    setDraft('');
+    setError(null);
+
+    const fail = (message: string | null) => {
+      setError(message);
+      // Give the text back, unless the player has already started another message
+      setDraft((current) => current || text);
+    };
+    try {
+      const res = await fetch('/api/edit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          yaml: before,
+          request: text,
+          range,
+          history: messages.map(({ role, text: content }) => ({ role, text: content })),
+        }),
+        signal: abort.signal,
+      });
+      const data = (await res.json()) as EditResponse;
+      if (!data.ok || !data.reply) return fail(data.error ?? 'A IA não respondeu.');
+
+      let change: ChatMessage['change'];
+      if (data.yaml && !sameText(data.yaml, before)) {
+        const saved = await onUpdate(relativePath, data.yaml, before);
+        if (!saved.ok) return fail(saved.error ?? 'Não foi possível salvar a alteração.');
+        change = { before, after: data.yaml };
+      }
+      const reply = data.reply;
+      setConversations((all) => ({
+        ...all,
+        [id]: [
+          ...(all[id] ?? []),
+          { role: 'user', text: range ? `${text} (${rangeLabel(range)})` : text },
+          { role: 'assistant', text: reply, change },
+        ],
+      }));
+    } catch {
+      fail(abort.signal.aborted ? null : 'O servidor local não respondeu.');
+    } finally {
+      setPending(null);
+    }
+  };
+
+  const undo = async ({ before, after }: { before: string; after: string }) => {
+    const saved = await onUpdate(entry.relativePath, before, after);
+    setError(saved.ok ? null : (saved.error ?? 'Não foi possível desfazer.'));
+  };
+
+  return (
+    <details className="study-chat">
+      <summary>Conversar com a IA sobre este estudo</summary>
+
+      {(messages.length > 0 || pendingHere) && (
+        <div className="study-chat-log" ref={logRef} aria-live="polite">
+          {messages.map((message, idx) => (
+            <div key={idx} className={`study-chat-message is-${message.role}`}>
+              {message.text}
+              {message.change && sameText(message.change.after, entry.rawYaml) && (
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  disabled={pending !== null}
+                  onClick={() => void undo(message.change!)}
+                >
+                  Desfazer alteração
+                </button>
+              )}
+            </div>
+          ))}
+          {pendingHere && (
+            <>
+              <div className="study-chat-message is-user">{pending.text}</div>
+              <div className="study-chat-message is-assistant">Pensando…</div>
+            </>
+          )}
+        </div>
+      )}
+
+      <form
+        className="study-chat-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void send();
+        }}
+      >
+        <textarea
+          className="builder-textarea"
+          rows={2}
+          maxLength={2000}
+          aria-label="Mensagem para a IA"
+          placeholder="Ex.: deixe mais fácil, com menos saltos de corda"
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              void send();
+            }
+          }}
+        />
+        <div className="study-chat-actions">
+          {selection ? (
+            <label className="study-chat-scope">
+              <input
+                type="checkbox"
+                checked={onlySelection}
+                onChange={(e) => setOnlySelection(e.target.checked)}
+              />
+              Alterar só {rangeLabel(selection)}
+            </label>
+          ) : (
+            <span className="study-chat-scope">
+              Vale para o estudo todo. Clique em um compasso da partitura para alterar só ele.
+            </span>
+          )}
+          {pending ? (
+            <button type="button" className="btn btn-sm" onClick={() => abortRef.current?.abort()}>
+              Cancelar
+            </button>
+          ) : (
+            <button type="submit" className="btn btn-sm btn-primary" disabled={!draft.trim()}>
+              Enviar
+            </button>
+          )}
+        </div>
+        {error && (
+          <div className="builder-inline-error" role="alert">
+            {error}
+          </div>
+        )}
+      </form>
+    </details>
+  );
+};

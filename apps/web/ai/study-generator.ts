@@ -36,9 +36,18 @@ export function buildStudyRequest(request: string, instrument: InstrumentId): st
   return `Instrumento: ${instrument}\n\nPedido do aluno:\n${request}`;
 }
 
+const YAML_BLOCK = /```(?:ya?ml)?[^\S\n]*\n([\s\S]*?)```/i;
+
+/** Splits a reply into its YAML block, when there is one, and the text around it. */
+export function splitReply(reply: string): { yaml?: string; text: string } {
+  const block = YAML_BLOCK.exec(reply);
+  if (!block) return { text: reply.trim() };
+  const text = `${reply.slice(0, block.index)}${reply.slice(block.index + block[0].length)}`;
+  return { yaml: `${block[1].trim()}\n`, text: text.trim() };
+}
+
 export function extractYaml(reply: string): string {
-  const fenced = /```(?:ya?ml)?[^\S\n]*\n([\s\S]*?)```/i.exec(reply);
-  return `${(fenced?.[1] ?? reply).trim()}\n`;
+  return splitReply(reply).yaml ?? `${reply.trim()}\n`;
 }
 
 function describeIssue(issue: ValidationIssue): string {
@@ -87,9 +96,9 @@ export async function converseUntilValid<T>(
       if (best && (best.warnings === 0 || !improved || attempts === MAX_ATTEMPTS)) {
         return { result: best.result, attempts };
       }
-      message = `O resultado é válido, mas o validador achou passagens desconfortáveis de tocar. Ajuste só essas passagens, sem mudar a ideia musical, e devolva o YAML completo de novo:\n${warnings.join('\n')}`;
+      message = `O resultado é válido, mas o validador achou passagens desconfortáveis de tocar. Ajuste só essas passagens, sem mudar a ideia musical, e devolva o bloco YAML inteiro de novo:\n${warnings.join('\n')}`;
     } else {
-      message = `O validador encontrou problemas. Corrija todos e devolva o YAML completo:\n${problems.join('\n')}`;
+      message = `O validador encontrou problemas. Corrija todos e devolva o bloco YAML inteiro de novo:\n${problems.join('\n')}`;
     }
   }
 
