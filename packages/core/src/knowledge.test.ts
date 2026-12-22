@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { inferProgressionScales } from './chord-scales.js';
+import { resolveChord } from './harmony.js';
 import type { InstrumentId } from './types.js';
 import { validateEpartYaml } from './validator.js';
 
@@ -43,5 +45,24 @@ describe('knowledge base examples', () => {
       read('piano/instrument.md').replace(/\r\n/g, '\n'),
     )![1];
     expect(validateEpartYaml(sample)).toMatchObject({ valid: true, warnings: [] });
+  });
+
+  it('has only valid chords in the harmony guide, and tensions that match the engine', () => {
+    const text = read('harmony.md');
+    const examples = [...text.matchAll(/`([A-G][^`]*)`/g)].map((m) => m[1]);
+    expect(examples.length).toBeGreaterThan(20);
+    for (const example of examples) {
+      for (const chord of example.split(' ')) {
+        expect(resolveChord(chord).valid, `${chord} in "${example}"`).toBe(true);
+      }
+    }
+    const scaleOf = (progression: string, key: string) => {
+      expect(text).toContain(`\`${progression}\``);
+      return inferProgressionScales(progression.split(' '), key)[0];
+    };
+    expect(scaleOf('G7(13) Cmaj7', 'C')).toBe('G mixolydian');
+    expect(scaleOf('G7(b9/b13) Cm7', 'Cm')).toBe('G phrygian dominant');
+    expect(scaleOf('G7(#5) Cmaj7', 'C')).toBe('G whole tone');
+    expect(scaleOf('Db7(#11) Cmaj7', 'C')).toBe('Db lydian dominant');
   });
 });

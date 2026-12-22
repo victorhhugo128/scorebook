@@ -83,6 +83,7 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
 ### 4. Base de Conhecimento Modular (`knowledge/`)
 Guias curtos e acionáveis consultados por agentes de IA antes de gerar ou adaptar estudos:
 - [dsl-spec.md](knowledge/dsl-spec.md) — referência rápida da sintaxe `.epart.yaml`, comum a todos os instrumentos.
+- [harmony.md](knowledge/harmony.md) — harmonia funcional: tensões, preparações, diminutos, empréstimo modal, linhas e marchas; também comum a todos.
 
 **Contrabaixo**
 - [instrument.md](knowledge/bass/instrument.md) — afinações, mapeamento do braço, ergonomia e uso estratégico da corda `B`.
