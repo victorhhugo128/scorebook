@@ -134,6 +134,8 @@ export class AudioEngine {
   private scheduledEndStopTime: number | null = null;
   private loopIteration = 1;
   private loopWrapPending = false;
+  /** Last automatic tempo step, undone when the pass that triggered it is replayed. */
+  private lastRampStep: { from: number; to: number } | null = null;
   private spans: ScheduledMeasureSpan[] = [];
 
   // Last paused/stopped position for display & resume
@@ -428,14 +430,24 @@ export class AudioEngine {
   public pause(): void {
     if (this.status !== 'playing') return;
     const span = this.findCurrentSpan();
-    if (span && span.doc !== this.doc) {
-      // The sounding measure belongs to a replaced document: resume from the upcoming one
+    const closesLoop = Boolean(span && span.loopIteration < this.loopIteration);
+    if (span && (span.doc !== this.doc || (closesLoop && !this.loopWrapPending))) {
+      // Listeners were already told about the new pass (and may have replaced the document),
+      // so resume from its first measure
       this.idleMeasureIndex = this.getUpcomingMeasureIndex(span);
       this.idleBeat = 0;
     } else {
       const snap = this.getSnapshot();
       this.idleMeasureIndex = snap.currentMeasureIndex;
       this.idleBeat = snap.currentBeat;
+      if (span && closesLoop) {
+        // This measure will be replayed and will close the loop again: undo the first count
+        this.loopIteration = span.loopIteration;
+        if (this.lastRampStep && this.bpm === this.lastRampStep.to) {
+          this.bpm = this.lastRampStep.from;
+          this.onBpmChange?.(this.bpm);
+        }
+      }
     }
     this.clearScheduler();
     this.stopActiveVoices();
@@ -588,9 +600,11 @@ export class AudioEngine {
           this.loopIteration += 1;
 
           // Apply BPM ramp on loop wrap
+          this.lastRampStep = null;
           if (this.ramp.enabled && this.ramp.stepBpm > 0 && this.bpm < this.ramp.targetBpm) {
             const nextBpm = Math.min(this.ramp.targetBpm, this.bpm + this.ramp.stepBpm);
             if (nextBpm !== this.bpm) {
+              this.lastRampStep = { from: this.bpm, to: nextBpm };
               this.bpm = nextBpm;
               this.onBpmChange?.(nextBpm);
             }

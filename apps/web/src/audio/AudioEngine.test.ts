@@ -142,6 +142,42 @@ describe('AudioEngine transport', () => {
     expect(upcomingVoices().length).toBeGreaterThan(0);
   });
 
+  it('counts a pass once when paused and resumed on its last measure', () => {
+    const wraps: number[] = [];
+    const engine = createEngine({ onLoopWrap: (iteration) => wraps.push(iteration) });
+    engine.setRamp({ enabled: true, stepBpm: 5, targetBpm: 120 });
+    engine.play();
+    advanceTo(5);
+    engine.pause();
+    expect(engine.getSnapshot()).toMatchObject({
+      currentMeasureIndex: 1,
+      loopIteration: 1,
+      currentBpm: 60,
+    });
+
+    engine.play();
+    advanceTo(9.5);
+    expect(engine.getSnapshot()).toMatchObject({
+      currentMeasureIndex: 0,
+      loopIteration: 2,
+      currentBpm: 65,
+    });
+    expect(wraps).toEqual([2]);
+  });
+
+  it('resumes from the next pass when it was already announced', () => {
+    const wraps: number[] = [];
+    const engine = createEngine({ onLoopWrap: (iteration) => wraps.push(iteration) });
+    engine.play();
+    advanceTo(7.8);
+    expect(wraps).toEqual([2]);
+    engine.pause();
+    expect(engine.getSnapshot()).toMatchObject({ currentMeasureIndex: 0, loopIteration: 2 });
+    engine.play();
+    advanceTo(10);
+    expect(wraps).toEqual([2]);
+  });
+
   it('silences the count-in on stop', () => {
     const engine = createEngine();
     engine.setCountIn(true);
