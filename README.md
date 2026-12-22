@@ -59,7 +59,7 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
   - **Camada de frente:** destaca a casa exata tocada no instante + dedo da mão esquerda.
 - **Sistema de Temas via Design Tokens:**
   - Zero cores *hardcoded* nos componentes, SVG do braço ou VexFlow.
-  - Presets prontos: **`vaporwave-dark`** (padrão) e **`light-paper`** (estilo partitura impressa), com troca instantânea no topo e persistência em `localStorage`.
+  - 8 temas prontos: cinco escuros (**Vaporwave Dark**, o padrão, Jazz Club, Studio Slate, Bossa Forest e Midnight Ocean) e três claros (Light Paper, Real Book Vintage e Nord Frost), com troca instantânea no topo e persistência em `localStorage`.
 - **Motor de Áudio & Ferramentas de Prática:**
   - Scheduler Web Audio com *lookahead* preciso e sincronização visual via `requestAnimationFrame`.
   - Timbres SoundFont via `smplr` (baixo, guitarra, violão, piano e Rhodes) com **fallback sintetizado offline** automático (baixo com fundamental firme até `B0`, Rhodes/Violão e bateria sintetizada).

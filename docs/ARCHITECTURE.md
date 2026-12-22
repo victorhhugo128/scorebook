@@ -189,7 +189,7 @@ Endpoints expostos durante `npm run dev`:
   - `score` (fundo da pauta, linhas, cabeças de nota, cursor, destaque ativo, loop, tablatura, cifras)
   - `fretboard` (madeira, pestana, trastes, marcações, cordas, sombreamento de região)
   - `intervals` (cores semânticas por grau harmônico: `root`, `third`, `fifth`, `seventh`, `scale`, `outside`, `active`).
-- **`themes.ts`**: implementa os presets `vaporwave-dark` (paleta neon de alto contraste) e `light-paper` (estética de partitura impressa).
+- **`themes.ts`**: define os 8 temas; `vaporwave-dark` (paleta neon de alto contraste) é o padrão.
 - **`ThemeProvider.tsx`**:
   - Persiste a escolha em `localStorage`.
   - Injeta todos os tokens como CSS Custom Properties (`--epart-ui-*`, `--epart-score-*`, `--epart-fret-*`, `--epart-interval-*`) no elemento `:root`.
