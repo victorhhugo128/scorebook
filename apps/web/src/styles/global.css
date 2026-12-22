@@ -1328,6 +1328,21 @@ select {
   justify-content: center;
 }
 
+/* AI study generator */
+.study-generator summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--epart-ui-text-primary);
+}
+
+.study-generator-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
 /* Harmonic Function Banner */
 .inline-control-label {
   display: inline-flex;

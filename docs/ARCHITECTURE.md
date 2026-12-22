@@ -257,6 +257,6 @@ A separação atual foi desenhada para evoluir sem refatoração do núcleo:
    - Criar `knowledge/<instrumento>/` seguindo a mesma estrutura modular de `knowledge/bass/`.
    - Adaptar `FretboardView` (ou adicionar um visualizador específico, como teclado para piano) consumindo o mesmo `EpartDocument`.
 3. **Painel de IA Embutido (Fase 2 — Visão A):**
-   - Expor uma rota de API (backend leve ou proxy) que monta o prompt carregando sob demanda os arquivos relevantes de `knowledge/bass/`.
-   - Executar `validateEpartYaml()` do `@epart/core` em loop de autocorreção antes de devolver o `.epart.yaml` pronto ao frontend ou salvar em `studies/`.
-   - Suportar edição localizada por compasso reutilizando o mesmo formato YAML e recarregamento instantâneo do estúdio.
+   - **Pronto:** `vite-plugin-ai.ts` expõe `POST /api/generate` no servidor dev e monta o prompt com `knowledge/bass/`; `ai/claude.ts` fala com a API.
+   - **Pronto:** `ai/study-generator.ts` executa `validateEpartYaml()` em loop de autocorreção (até 3 tentativas), sem depender da rede; o painel `StudyGenerator.tsx` salva e abre o resultado.
+   - **A fazer:** suportar edição localizada por compasso reutilizando o mesmo formato YAML e recarregamento instantâneo do estúdio.

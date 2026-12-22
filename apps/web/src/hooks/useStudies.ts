@@ -131,7 +131,8 @@ export function useStudies(): UseStudiesReturn {
             error: `${data.error ?? 'Não foi possível salvar em studies/.'}${detail ? ` (${detail})` : ''}`,
           };
         }
-        void fetchStudies(`Salvo: ${data.filename}`);
+        // Wait, so callers can select the new study right away
+        await fetchStudies(`Salvo: ${data.filename}`);
         return { ok: true, filename: data.filename };
       } catch {
         return {

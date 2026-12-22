@@ -10,6 +10,8 @@ export interface SidebarProps {
   canDelete?: boolean;
   deletingId?: string | null;
   onDelete?: (entry: StudyEntry) => void | Promise<void>;
+  /** Extra tool shown above the list. */
+  children?: React.ReactNode;
 }
 
 type ModeFilter = 'all' | 'study' | 'backing';
@@ -43,6 +45,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   canDelete = false,
   deletingId = null,
   onDelete,
+  children,
 }) => {
   const [filter, setFilter] = useState<ModeFilter>('all');
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
@@ -78,6 +81,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         >
           Toque Livre
         </button>
+        {children}
         <div className="sidebar-title-row">
           <span className="sidebar-title">Estudos (studies/)</span>
           <span className="sidebar-count">{filtered.length}/{studies.length}</span>

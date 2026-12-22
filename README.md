@@ -69,6 +69,10 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
   - Motor de harmonia funcional: sorteia progressões consagradas com peso maior para as mais comuns, separadas em diatônico, intermediário e jazz, ajustadas pelo estilo e pela conexão com o acorde anterior. O vocabulário e os pesos ficam em `packages/core/src/importers/harmony-vocabulary.ts`.
   - Ao fechar o loop pode repetir, trazer uma nova progressão, subir um semitom ou andar em ciclo de 4ªs, a cada 1, 2 ou 4 voltas.
 
+- **Gerar estudo com IA (servidor dev):**
+  - Descreva o estudo na barra lateral; o Claude escreve o `.epart.yaml` com base em `knowledge/bass/`, o validador devolve os erros para correção (até 3 tentativas) e o resultado é salvo em `studies/` e aberto.
+  - A chamada parte do servidor local, então a credencial nunca chega ao navegador. O uso é cobrado na sua conta da API da Anthropic.
+
 ### 4. Base de Conhecimento Modular (`knowledge/bass/`)
 Guias curtos e acionáveis consultados por agentes de IA antes de gerar ou adaptar estudos:
 - [instrument.md](knowledge/bass/instrument.md) — afinações, mapeamento do braço, ergonomia e uso estratégico da corda `B`.
@@ -112,6 +116,12 @@ Abra o endereço exibido pelo Vite (por padrão **`http://localhost:5173`**).
 - Qualquer edição em `studies/*.epart.yaml` recarrega a partitura e o braço automaticamente sem precisar atualizar a página.
 - Clique em **`Toque Livre`** para improvisar sobre progressões geradas na hora e salvar as que quiser guardar.
 - Pressione **`Espaço`** para iniciar/pausar a reprodução.
+
+Para gerar estudos com IA, autentique-se antes de iniciar o servidor:
+
+```bash
+ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
+```
 
 ### Usar a CLI `epart`
 
@@ -204,4 +214,4 @@ e-partitura/
 ## Roadmap
 
 - **Fase 1 (Concluída):** Núcleo musical (`@epart/core`), CLI (`@epart/cli`), importadores de cifra/MIDI, base de conhecimento `knowledge/bass/`, Estúdio Web com hot-reload, VexFlow, braço SVG interativo, sistema de temas, motor de áudio/mixer/rampa de BPM e Toque Livre (`LiveLab`).
-- **Fase 2 (Planejada):** Painel/chat de IA embutido diretamente no navegador reutilizando `knowledge/bass/` e `validateEpartYaml()` em loop fechado, edição localizada por compasso e expansão para outros instrumentos (guitarra, violão, piano).
+- **Fase 2 (Em andamento):** Geração de estudos com IA no navegador, com `knowledge/bass/` e `validateEpartYaml()` em loop fechado (pronta). Próximos passos: chat, edição localizada por compasso e expansão para outros instrumentos (guitarra, violão, piano).

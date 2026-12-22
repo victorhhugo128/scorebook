@@ -5,6 +5,7 @@ import { FretboardView } from './components/FretboardView';
 import { LiveLab } from './components/LiveLab';
 import { ScoreView } from './components/ScoreView';
 import { Sidebar } from './components/Sidebar';
+import { StudyGenerator } from './components/StudyGenerator';
 import { TopBar } from './components/TopBar';
 import { TransportBar } from './components/TransportBar';
 import { usePlayback } from './hooks/usePlayback';
@@ -152,11 +153,14 @@ export function App() {
     [isLabMode, lab.current, lab.sound, playback.bpm, playback.countIn, playback.fillsEnabled],
   );
 
-  const handleLabSave = (name: string) => {
-    const title = uniqueTitle(
+  const uniqueStudyTitle = (name: string) =>
+    uniqueTitle(
       name,
       studies.map((s) => s.validation.document?.title ?? ''),
     );
+
+  const handleLabSave = (name: string) => {
+    const title = uniqueStudyTitle(name);
     return saveStudy(title, labExport(title));
   };
 
@@ -377,7 +381,18 @@ export function App() {
           canDelete={canDeleteStudies}
           deletingId={deletingId}
           onDelete={handleDeleteStudy}
-        />
+        >
+          {import.meta.env.DEV && (
+            <StudyGenerator
+              onSave={(title, yaml) => saveStudy(uniqueStudyTitle(title), yaml)}
+              onCreated={(filename) => {
+                loopAnchorRef.current = null;
+                setWorkspaceMode('library');
+                setSelectedId(filename.replace(/\.epart\.yaml$/i, ''));
+              }}
+            />
+          )}
+        </Sidebar>
 
         <main className="workspace-main">
           {deleteError && (
