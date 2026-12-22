@@ -478,7 +478,15 @@ function generateDrumHitsForMeasure(
     appendPhraseFill(rawHits, style, time);
   }
 
-  return rawHits
+  // A fill may land on a beat the groove already plays: keep only the loudest hit
+  const loudest = new Map<string, PatternHit>();
+  for (const hit of rawHits) {
+    const slot = `${hit.voice}@${hit.beat.toFixed(4)}`;
+    const previous = loudest.get(slot);
+    if (!previous || hit.velocity > previous.velocity) loudest.set(slot, hit);
+  }
+
+  return Array.from(loudest.values())
     .filter((h) => h.beat >= -EPSILON && h.beat < maxBeats - EPSILON)
     .sort((a, b) => a.beat - b.beat)
     .map((h) => ({

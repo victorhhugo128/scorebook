@@ -414,6 +414,17 @@ describe('backing styles, rhythm training, progression generator, and guide bass
     }
   });
 
+  it('never doubles a drum hit when a fill lands on the groove', () => {
+    for (const style of BACKING_STYLE_LIST) {
+      for (const time of ['4/4', '3/4', '6/8']) {
+        const { yaml } = buildBackingYamlFromChords('| C7 | F7 | C7 | G7 |', { style: style.id, time });
+        const { drums } = generateBackingEvents(validateEpartYaml(yaml).document!, { fills: true });
+        const slots = drums.map((d) => `${d.measureIndex}/${d.beat}/${d.voice}`);
+        expect(new Set(slots).size, `${style.id} ${time}`).toBe(slots.length);
+      }
+    }
+  });
+
   it('procedurally generates valid progressions across modes, complexities, and extended bar counts', () => {
     const modes = ['major', 'minor', 'blues', 'dorian'] as const;
     const barCounts = [4, 8, 12, 16, 24] as const;
