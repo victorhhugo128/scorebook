@@ -1718,6 +1718,87 @@ kbd {
   }
 }
 
+/* Exported PDF: laid out off screen, then it takes the place of the app on paper */
+.print-sheet {
+  position: fixed;
+  top: 0;
+  left: -10000px;
+  background: var(--epart-ui-bg);
+  color: var(--epart-ui-text-primary);
+  print-color-adjust: exact;
+  -webkit-print-color-adjust: exact;
+}
+
+.print-header {
+  margin-bottom: 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--epart-ui-border-strong);
+}
+
+.print-row {
+  margin-bottom: 20px;
+  break-inside: avoid;
+}
+
+.print-row-measures {
+  display: flex;
+  align-items: flex-start;
+}
+
+.print-tip {
+  padding: 2px 12px 0 8px;
+  color: var(--epart-score-tip-text);
+}
+
+.print-sheet .backing-chart-grid.is-realbook-4col {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.print-sheet .backing-measure-cell {
+  break-inside: avoid;
+}
+
+.print-sheet .backing-section-divider {
+  break-after: avoid;
+}
+
+.print-sheet .backing-beats-bar {
+  display: none;
+}
+
+@page {
+  size: A4;
+  margin: 12mm;
+
+  /* An empty box keeps the browser from printing the date and the page title there */
+  @top-center {
+    content: '';
+  }
+
+  @bottom-right {
+    content: counter(page) ' / ' counter(pages);
+    font: 9pt sans-serif;
+    color: black;
+  }
+}
+
+@media print {
+  html:has(.print-sheet),
+  body:has(> .print-sheet) {
+    height: auto;
+    background: none;
+    color-scheme: light !important;
+  }
+
+  body:has(> .print-sheet) > :not(.print-sheet) {
+    display: none;
+  }
+
+  .print-sheet {
+    position: static;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;

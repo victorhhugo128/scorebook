@@ -30,7 +30,9 @@ import {
 } from '@epart/core';
 import { useFollowPlayhead } from '../hooks/useFollowPlayhead';
 import { getHarmonicFunctionColor, getIntervalColor, useTheme, type ThemeTokens } from '../theme';
+import { layoutScoreRows, showsAsChart } from '../score-layout';
 import type { ScaffoldingSettings } from '../types/studies';
+import { ChordChart } from './ChordChart';
 import { Icon } from './Icon';
 
 export interface ScoreViewProps {
@@ -199,39 +201,38 @@ interface SingleMeasureSvgProps {
   measure: ResolvedMeasure;
   isFirstInRow: boolean;
   isLastInRow: boolean;
-  isFirstOverall: boolean;
-  isLastOverall: boolean;
   measureWidth: number;
   scaffolding: ScaffoldingSettings;
   theme: ThemeTokens;
-  isCurrentMeasure: boolean;
-  isPlaying: boolean;
-  activeBeat: number;
-  activeEventId: string | null;
-  activeLeftEventId: string | null;
-  inLoop: boolean;
-  onMeasureClick: (measureIndex: number, shiftKey: boolean) => void;
+  /** The props below only matter on screen; on paper nothing is playing. */
+  isCurrentMeasure?: boolean;
+  isPlaying?: boolean;
+  activeBeat?: number;
+  activeEventId?: string | null;
+  activeLeftEventId?: string | null;
+  inLoop?: boolean;
+  onMeasureClick?: (measureIndex: number, shiftKey: boolean) => void;
 }
 
-const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
+export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
   ({
     document,
     measure,
     isFirstInRow,
     isLastInRow,
-    isFirstOverall,
-    isLastOverall,
     measureWidth,
     scaffolding,
     theme,
-    isCurrentMeasure,
-    isPlaying,
-    activeBeat,
-    activeEventId,
-    activeLeftEventId,
-    inLoop,
+    isCurrentMeasure = false,
+    isPlaying = false,
+    activeBeat = 0,
+    activeEventId = null,
+    activeLeftEventId = null,
+    inLoop = false,
     onMeasureClick,
   }) => {
+    const isFirstOverall = measure.index === 0;
+    const isLastOverall = measure.index === document.measures.length - 1;
     const containerRef = useRef<HTMLDivElement | null>(null);
     const [meta, setMeta] = useState<MeasureRenderMeta | null>(null);
 
@@ -863,7 +864,7 @@ const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
         }`}
         data-measure={measure.index}
         style={{ width: measureWidth }}
-        onClick={(e) => onMeasureClick(measure.index, e.shiftKey)}
+        onClick={(e) => onMeasureClick?.(measure.index, e.shiftKey)}
         title={
           measure.tip
             ? `Compasso ${measure.number}: ${measure.tip}`
@@ -990,25 +991,10 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
     end: loopEnd,
   });
 
-  const hasWrittenNotes = useMemo(
-    () => document.measures.some((m) => m.events.length > 0),
-    [document],
+  const rows = useMemo(
+    () => layoutScoreRows(document, viewportWidth),
+    [document, viewportWidth],
   );
-
-  // Compute responsive measures per row for VexFlow mode
-  const measuresPerRow = useMemo(() => {
-    const maxEvents = Math.max(4, ...document.measures.map((m) => Math.max(m.events.length, m.leftEvents?.length ?? 0)));
-    const minMeasureWidth = maxEvents >= 12 ? 360 : maxEvents >= 8 ? 270 : 220;
-    return Math.max(1, Math.min(4, Math.floor(viewportWidth / minMeasureWidth)));
-  }, [document.measures, viewportWidth]);
-
-  const rows = useMemo(() => {
-    const result: ResolvedMeasure[][] = [];
-    for (let i = 0; i < document.measures.length; i += measuresPerRow) {
-      result.push(document.measures.slice(i, i + measuresPerRow));
-    }
-    return result;
-  }, [document.measures, measuresPerRow]);
 
   const isPartialLoop =
     loopEnabled && (loopStart > 0 || loopEnd < document.measures.length - 1);
@@ -1016,7 +1002,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
   const inSelection = (index: number) =>
     isPartialLoop && index >= loopStart && index <= loopEnd;
 
-  const asChart = !hasWrittenNotes || (!scaffolding.showScore && !showTab);
+  const asChart = showsAsChart(document, scaffolding);
   const activeMeasure = document.measures[activeMeasureIndex];
   // The chart already shows each tip inside its measure
   const tip = !asChart && scaffolding.showChordsAndTips ? activeMeasure?.tip : undefined;
@@ -1068,150 +1054,49 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
 
       <div className="score-viewport" ref={containerRef}>
         {asChart ? (
-          <div
-            className={`backing-chart-grid${
-              document.measures.length >= 8 ? ' is-realbook-4col' : ''
-            }`}
-          >
-            {document.measures.map((measure) => {
-              const isCurrent = measure.index === activeMeasureIndex;
-              const inLoop = inSelection(measure.index);
-              const beatCount = document.time.numerator;
-              const activeBeatSlot = isCurrent
-                ? Math.floor(activeBeat / document.time.beatUnitQuarter)
-                : -1;
-
-              return (
-                <React.Fragment key={measure.index}>
-                  {measure.section && (
-                    <div className="backing-section-divider">
-                      <span className="backing-section-tag">{measure.section}</span>
-                    </div>
-                  )}
-                  <div
-                    data-measure={measure.index}
-                    className={`backing-measure-cell${inLoop ? ' in-loop' : ''}${
-                      isCurrent ? ' is-current' : ''
-                    }`}
-                    onClick={(e) => onMeasureClick(measure.index, e.shiftKey)}
-                  >
-                    <div className="score-measure-num" title={`Compasso ${measure.number}`}>
-                      {measure.number}
-                    </div>
-
-                    <div className="backing-chord-row">
-                      {measure.chords.length > 0 ? (
-                        measure.chords.map((seg, idx) => {
-                          const segActive =
-                            isCurrent &&
-                            activeBeat >= seg.startBeat - 1e-4 &&
-                            activeBeat < seg.startBeat + seg.durationBeats - 1e-4;
-                          const fn = seg.harmonicFunction;
-                          const fnColor = fn
-                            ? getHarmonicFunctionColor(theme, fn.category)
-                            : undefined;
-                          return (
-                            <div key={idx} className="backing-chord-item">
-                              <div className="backing-chord-headline">
-                                <div
-                                  className={`backing-chord-symbol${
-                                    segActive ? ' active-chord' : ''
-                                  }`}
-                                >
-                                  {seg.symbol}
-                                </div>
-                                {scaffolding.showHarmonicFunction && fn && fnColor && (
-                                  <span
-                                    className="roman-numeral"
-                                    style={{ color: fnColor }}
-                                    title={`${fn.roman} · ${fn.label}: ${fn.description}`}
-                                  >
-                                    {fn.roman}
-                                  </span>
-                                )}
-                              </div>
-                              {scaffolding.showHarmonicFunction && fn && (
-                                <div className="backing-scale-label">{fn.label}</div>
-                              )}
-                              {scaffolding.showChordsAndTips && seg.scale && (
-                                <div className="backing-scale-label">{seg.scale}</div>
-                              )}
-                            </div>
-                          );
-                        })
-                      ) : (
-                        <div className="backing-chord-symbol">—</div>
-                      )}
-                    </div>
-
-                    <div
-                      className="backing-beats-bar"
-                      style={{ gridTemplateColumns: `repeat(${beatCount}, 1fr)` }}
-                    >
-                      {Array.from({ length: beatCount }, (_, bIdx) => (
-                        <div
-                          key={bIdx}
-                          className={`backing-beat-pip${
-                            isCurrent && isPlaying && activeBeatSlot === bIdx ? ' active' : ''
-                          }`}
-                        />
-                      ))}
-                    </div>
-
-                    {scaffolding.showChordsAndTips && measure.tip && (
-                      <div className="backing-tip">{measure.tip}</div>
-                    )}
-                  </div>
-                </React.Fragment>
-              );
-            })}
-          </div>
+          <ChordChart
+            document={document}
+            scaffolding={scaffolding}
+            theme={theme}
+            activeMeasureIndex={activeMeasureIndex}
+            activeBeat={activeBeat}
+            isPlaying={isPlaying}
+            inSelection={inSelection}
+            onMeasureClick={onMeasureClick}
+          />
         ) : (
           <div className="score-measures-grid" style={{ zoom: viewport.scale }}>
-            {rows.map((row, rowIdx) => {
-              const firstBonus = 58;
-              const baseWidth = Math.floor(
-                (viewportWidth - (row.length > 1 ? firstBonus : 0)) / row.length,
-              );
-              return (
-                <div
-                  key={rowIdx}
-                  style={{
-                    display: 'flex',
-                    width: '100%',
-                    alignItems: 'flex-start',
-                    marginBottom: 8,
-                  }}
-                >
-                  {row.map((measure, colIdx) => {
-                    const isFirstInRow = colIdx === 0;
-                    const width =
-                      row.length > 1 && isFirstInRow ? baseWidth + firstBonus : baseWidth;
-                    return (
-                      <SingleMeasureSvg
-                        key={measure.index}
-                        document={document}
-                        measure={measure}
-                        isFirstInRow={isFirstInRow}
-                        isLastInRow={colIdx === row.length - 1}
-                        isFirstOverall={measure.index === 0}
-                        isLastOverall={measure.index === document.measures.length - 1}
-                        measureWidth={Math.max(180, width)}
-                        scaffolding={scaffolding}
-                        theme={theme}
-                        isCurrentMeasure={measure.index === activeMeasureIndex}
-                        isPlaying={isPlaying}
-                        activeBeat={activeBeat}
-                        activeEventId={activeEventId}
-                        activeLeftEventId={activeLeftEventId}
-                        inLoop={inSelection(measure.index)}
-                        onMeasureClick={onMeasureClick}
-                      />
-                    );
-                  })}
-                </div>
-              );
-            })}
+            {rows.map((row, rowIdx) => (
+              <div
+                key={rowIdx}
+                style={{
+                  display: 'flex',
+                  width: '100%',
+                  alignItems: 'flex-start',
+                  marginBottom: 8,
+                }}
+              >
+                {row.map(({ measure, width }, colIdx) => (
+                  <SingleMeasureSvg
+                    key={measure.index}
+                    document={document}
+                    measure={measure}
+                    isFirstInRow={colIdx === 0}
+                    isLastInRow={colIdx === row.length - 1}
+                    measureWidth={width}
+                    scaffolding={scaffolding}
+                    theme={theme}
+                    isCurrentMeasure={measure.index === activeMeasureIndex}
+                    isPlaying={isPlaying}
+                    activeBeat={activeBeat}
+                    activeEventId={activeEventId}
+                    activeLeftEventId={activeLeftEventId}
+                    inLoop={inSelection(measure.index)}
+                    onMeasureClick={onMeasureClick}
+                  />
+                ))}
+              </div>
+            ))}
           </div>
         )}
       </div>
