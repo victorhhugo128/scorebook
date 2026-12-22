@@ -1,6 +1,6 @@
 # e-partitura
 
-> Estúdio web didático de partituras, tablatura, braço interativo e prática musical — projetado desde a base para que inteligências artificiais gerem, validem e adaptem estudos de contrabaixo (4 e 5 cordas) com precisão musical e ergonômica.
+> Estúdio web didático de partituras, tablatura, braço interativo e prática musical — projetado desde a base para que inteligências artificiais gerem, validem e adaptem estudos de contrabaixo, guitarra, violão e piano com precisão musical e ergonômica.
 
 ---
 
@@ -9,8 +9,8 @@
 O **e-partitura** combina três pilares em um único monorepo TypeScript:
 
 1. **Formato `.epart.yaml` (DSL otimizada para IA) + Validador Determinístico (`@epart/core`)** — sintaxe compacta em altura real (*concert pitch*) com herança rítmica, modos *pitch-first* e *posição-first*, cálculo automático de teoria/intervalos/voicings e validação musical e ergonômica.
-2. **Fluxo Agente-First no Terminal (`@epart/cli` + `knowledge/bass/`)** — comandos para validar estudos, importar cifras, inspecionar arquivos MIDI e consultar estatísticas, apoiados por uma base de conhecimento modular de contrabaixo de 4 e 5 cordas.
-3. **Estúdio Web Interativo (`@epart/web`)** — leitor com *hot-reload* automático sobre a pasta `studies/`, partitura na clave de fá (`8vb`) + tablatura via VexFlow, braço interativo SVG de 4/5 cordas, motor de áudio Web Audio com SoundFonts + fallback sintetizado, mixer de 3 canais, ferramentas de treino e **Toque Livre** (laboratório de progressões e criação de backing tracks).
+2. **Fluxo Agente-First no Terminal (`@epart/cli` + `knowledge/`)** — comandos para validar estudos, importar cifras, inspecionar arquivos MIDI e consultar estatísticas, apoiados por uma base de conhecimento modular por instrumento.
+3. **Estúdio Web Interativo (`@epart/web`)** — leitor com *hot-reload* automático sobre a pasta `studies/`, partitura + tablatura via VexFlow, braço interativo SVG de 4 a 6 cordas, teclado de piano, motor de áudio Web Audio com SoundFonts + fallback sintetizado, mixer de 3 canais, ferramentas de treino e **Toque Livre** (laboratório de progressões e criação de backing tracks).
 
 ---
 
@@ -20,7 +20,10 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
 - **Instrumentos nativos:**
   - `bass_5_beadg` — Contrabaixo 5 cordas (`B0, E1, A1, D2, G2`, 24 casas, clave de fá `8vb`).
   - `bass_4_eadg` — Contrabaixo 4 cordas (`E1, A1, D2, G2`, 24 casas, clave de fá `8vb`).
+  - `electric_guitar_6` / `acoustic_guitar_6` — Guitarra (22 casas) e violão (19 casas), `E2, A2, D3, G3, B3, E4`, clave de sol `8vb`; a 1ª corda é `e` minúsculo.
+  - `piano_88` — Piano, com `notes` (mão direita, clave de sol) e `left` (mão esquerda, clave de fá).
 - **Notação compacta de eventos:**
+  - **Acordes:** `C3/4@A3:3+E3@D2:2+G3@G0` (notas simultâneas unidas por `+`).
   - **Pitch-first:** `D2/8@A5:1` (valida coerência física entre nota e casa; sugere posição caso `@corda+casa` seja omitido).
   - **Posição-first (drills técnicos):** `@B5/16:1 @B7:3 @B6:2 @B8:4` (deriva o pitch real automaticamente para áudio e partitura).
   - Suporte a pausas (`r`), *ghost notes* (`x`), herança de duração (*carry-over*), pontuações (`.`), tercinas (`t`), ligaduras (`_`) e técnicas (`[h]`, `[p]`, `[/]`, `[\]`, `[S]`, `[P]`, `[.]`).
@@ -32,7 +35,7 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
   - Geração de *voicings* para a cama harmônica confinados à região média (`C3–G4`) com *voice leading* suave, sem invadir os graves do baixo.
 - **Validador Musical & Ergonômico:**
   - **Erros bloqueantes:** sintaxe YAML/token inválida, fechamento rítmico divergente da fórmula de compasso, corda/casa inexistente no instrumento, divergência `pitch ↔ @corda+casa` (com sugestão de correção) e cifra/escala inválida.
-  - **Avisos ergonômicos:** abertura excessiva (> 4 casas em passagens rápidas), saltos bruscos (> 7 casas em semicolcheias sem slide) e dedilhado inconsistente.
+  - **Avisos ergonômicos:** abertura excessiva (> 4 casas em passagens rápidas), saltos bruscos (> 7 casas em semicolcheias sem slide) dedilhado inconsistente e acordes largos demais para uma mão.
 - **Padrões de acompanhamento determinísticos:** `metronome_only`, `pop_rock`, `bossa`, `funk`, `jazz_swing` e `ballad`.
 
 ### 2. CLI `epart` e Importadores (`@epart/cli`)
@@ -44,7 +47,7 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
 ### 3. Estúdio Web (`@epart/web`)
 - **Hot-Reload em tempo real sobre `studies/`:** salvar, criar ou remover qualquer `.epart.yaml` em `studies/` atualiza o navegador instantaneamente, exibindo inclusive erros/avisos de validação na tela (`DiagnosticsPanel`).
 - **Scaffolding Progressivo (camadas ligáveis/desligáveis com persistência):**
-  - Painéis: `Partitura` (Clave de Fá `8vb`), `Tablatura` (4 ou 5 cordas) e `Braço` interativo.
+  - Painéis: `Partitura` (Clave de Fá `8vb`), `Tablatura` e `Braço` interativo (teclado, no piano).
   - Overlays didáticos: `Nomes` das notas, `Graus` / intervalos (`R`, `b3`, `3`, `5`, `b7`, `7`), `Dedilhado` (`1–4`) e `Cifras/Dicas` por compasso.
 - **Partitura & Tablatura (VexFlow SVG):**
   - Transposição visual automática `+1 oitava` (`8vb`) para contrabaixo.
@@ -59,8 +62,8 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
   - Presets prontos: **`vaporwave-dark`** (padrão) e **`light-paper`** (estilo partitura impressa), com troca instantânea no topo e persistência em `localStorage`.
 - **Motor de Áudio & Ferramentas de Prática:**
   - Scheduler Web Audio com *lookahead* preciso e sincronização visual via `requestAnimationFrame`.
-  - Timbres SoundFont via `smplr` (`electric_bass_finger`, `electric_piano_1`, `acoustic_guitar_nylon`) com **fallback sintetizado offline** automático (baixo com fundamental firme até `B0`, Rhodes/Violão e bateria sintetizada).
-  - **Mixer 3 canais:** volume + *Mute* independentes para **Baixo**, **Harmonia** (Rhodes/Violão) e **Ritmo** (bateria/metrônomo).
+  - Timbres SoundFont via `smplr` (baixo, guitarra, violão, piano e Rhodes) com **fallback sintetizado offline** automático (baixo com fundamental firme até `B0`, Rhodes/Violão e bateria sintetizada).
+  - **Mixer 3 canais:** volume + *Mute* independentes para **Instrumento**, **Harmonia** (Rhodes/Violão) e **Ritmo** (bateria/metrônomo).
   - **Ferramentas de treino:** atalho `Espaço` (Play/Pause), controle de BPM (40%–150%), **Contagem inicial (*count-in*)** de 1 compasso, **Loop de compassos** e **Rampa de BPM** (`+N BPM` automático a cada volta do loop até o alvo).
 - **Toque Livre (`LiveLab` — laboratório ao vivo):**
   - Não depende de estudo ou track selecionada: a progressão existe só em memória até você clicar em **Salvar**, que grava em `studies/` o que está tocando (acordes, tom, estilo, BPM atual, count-in e viradas), sem sobrescrever arquivos existentes.
@@ -70,16 +73,30 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
   - Ao fechar o loop pode repetir, trazer uma nova progressão, subir um semitom ou andar em ciclo de 4ªs, a cada 1, 2 ou 4 voltas.
 
 - **Gerar estudo com IA (servidor dev):**
-  - Descreva o estudo na barra lateral; o Claude escreve o `.epart.yaml` com base em `knowledge/bass/`, o validador devolve os erros para correção (até 3 tentativas) e o resultado é salvo em `studies/` e aberto.
+  - Descreva o estudo na barra lateral; o Claude escreve o `.epart.yaml` com base nos guias do instrumento escolhido, o validador devolve erros e avisos de ergonomia para correção (até 3 tentativas) e o resultado é salvo em `studies/` e aberto.
   - A chamada parte do servidor local, então a credencial nunca chega ao navegador. O uso é cobrado na sua conta da API da Anthropic.
 
-### 4. Base de Conhecimento Modular (`knowledge/bass/`)
+- **Conversar com a IA sobre um estudo (servidor dev):**
+  - Tire dúvidas ou peça mudanças no estudo aberto. Selecione compassos na partitura para alterar só eles; o resto do arquivo fica intacto.
+  - Cada alteração é validada, gravada no arquivo e pode ser desfeita na conversa. Se o arquivo mudar enquanto a IA responde, nada é sobrescrito.
+
+### 4. Base de Conhecimento Modular (`knowledge/`)
 Guias curtos e acionáveis consultados por agentes de IA antes de gerar ou adaptar estudos:
+- [dsl-spec.md](knowledge/dsl-spec.md) — referência rápida da sintaxe `.epart.yaml`, comum a todos os instrumentos.
+
+**Contrabaixo**
 - [instrument.md](knowledge/bass/instrument.md) — afinações, mapeamento do braço, ergonomia e uso estratégico da corda `B`.
 - [harmony-and-shapes.md](knowledge/bass/harmony-and-shapes.md) — campos harmônicos, tríades/tétrades, escalas e conexões por região.
 - [technique-drills.md](knowledge/bass/technique-drills.md) — independência, saltos de cordas, mão direita, abafamento e rampa de velocidade.
 - [grooves-and-styles.md](knowledge/bass/grooves-and-styles.md) — vocabulário de Pop/Rock, Funk, Bossa/MPB, Jazz e Ballad.
-- [dsl-spec.md](knowledge/bass/dsl-spec.md) — referência rápida da sintaxe `.epart.yaml`.
+
+**Guitarra e violão**
+- [instrument.md](knowledge/guitar/instrument.md) — afinação, mapa do braço e ergonomia.
+- [chords-and-techniques.md](knowledge/guitar/chords-and-techniques.md) — acordes abertos, pestanas, tétrades, dedilhado e levadas.
+
+**Piano**
+- [instrument.md](knowledge/piano/instrument.md) — escrita a duas mãos, registros e dedilhado.
+- [harmony-and-patterns.md](knowledge/piano/harmony-and-patterns.md) — condução de vozes, tétrades e padrões da mão esquerda.
 
 ---
 
@@ -177,6 +194,9 @@ npm run preview -w @epart/web
 | `05-walking-blues-f-4cordas.epart.yaml` | `study` | 4 cordas (`EADG`) | Walking bass sobre blues de 12 compassos em Fá |
 | `06-funk-em-ghost-notes.epart.yaml` | `study` | 5 cordas (`BEADG`) | Groove de funk com *ghost notes*, *staccato* e *hammer-ons* |
 | `07-pop-tonica-quinta-oitava-4cordas.epart.yaml` | `study` | 4 cordas (`EADG`) | Forma tônica–5ª–oitava em `I–V–vi–IV` |
+| `08-guitarra-ii-v-i-em-fa.epart.yaml` | `study` | Guitarra | `II–V–I` com tétrades compactas |
+| `09-violao-dedilhado-c-am-f-g.epart.yaml` | `study` | Violão | Dedilhado sobre acordes abertos |
+| `10-piano-melodia-e-acordes-em-c.epart.yaml` | `study` | Piano | Melodia e acordes a duas mãos |
 
 ---
 
@@ -192,7 +212,10 @@ e-partitura/
 │   ├── SPEC.md                   # Especificação de produto, DSL e visão de longo prazo
 │   └── IMPLEMENTATION_PLAN.md    # Plano incremental de implementação (Fase 1)
 ├── knowledge/
-│   └── bass/                     # Base de conhecimento modular para IA (4 e 5 cordas)
+│   ├── dsl-spec.md               # Sintaxe comum a todos os instrumentos
+│   ├── bass/                     # Guias de contrabaixo
+│   ├── guitar/                   # Guias de guitarra e violão
+│   └── piano/                    # Guias de piano
 ├── studies/                      # Estudos .epart.yaml observados com hot-reload
 ├── packages/
 │   ├── core/                     # @epart/core — DSL, teoria, validador, backing, importadores
@@ -214,4 +237,4 @@ e-partitura/
 ## Roadmap
 
 - **Fase 1 (Concluída):** Núcleo musical (`@epart/core`), CLI (`@epart/cli`), importadores de cifra/MIDI, base de conhecimento `knowledge/bass/`, Estúdio Web com hot-reload, VexFlow, braço SVG interativo, sistema de temas, motor de áudio/mixer/rampa de BPM e Toque Livre (`LiveLab`).
-- **Fase 2 (Em andamento):** Geração de estudos com IA no navegador, com `knowledge/bass/` e `validateEpartYaml()` em loop fechado (pronta). Próximos passos: chat, edição localizada por compasso e expansão para outros instrumentos (guitarra, violão, piano).
+- **Fase 2 (Concluída):** Geração de estudos com IA, chat e edição por compasso no navegador, com o validador em loop fechado; guitarra, violão e piano.

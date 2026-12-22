@@ -154,7 +154,7 @@ Para evitar que a IA gere linhas genéricas "pensadas como piano", o projeto man
 - **`harmony-and-shapes.md`** — Campos harmônicos (maior, menor natural/harmônica/melódica), desenhos de tríades e tétrades em 4 e 5 cordas, digitações de escalas e modos em 1 e 2 oitavas, conexões entre acordes por região (*voice leading* no braço).
 - **`technique-drills.md`** — Estruturas de exercícios para independência dos dedos (permutações 1-2-3-4), saltos de cordas, alternância de mão direita, abafamento (*muting* de cordas soltas, crítico em 5 cordas), velocidade progressiva e precisão rítmica.
 - **`grooves-and-styles.md`** — Vocabulário geral para estudos musicais variados (Rock/Pop, Funk/Soul, Bossa/MPB, Jazz/Walking Bass, Ballad) e relação do baixo com o bumbo da bateria.
-- **`dsl-spec.md`** — Referência condensada da sintaxe `.epart.yaml` + exemplos canônicos já validados.
+- **`../dsl-spec.md`** (comum a todos os instrumentos) — Referência condensada da sintaxe `.epart.yaml` + exemplos canônicos já validados.
 
 > A estrutura `knowledge/<instrumento>/` permite adicionar novos instrumentos (violão, guitarra, piano) no futuro sem alterar o núcleo do sistema.
 

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { BACKING_STYLE_LIST } from '@epart/core';
 import { DiagnosticsPanel } from './components/DiagnosticsPanel';
 import { FretboardView } from './components/FretboardView';
+import { KeyboardView } from './components/KeyboardView';
 import { LiveLab } from './components/LiveLab';
 import { ScoreView } from './components/ScoreView';
 import { Sidebar } from './components/Sidebar';
@@ -329,7 +330,18 @@ export function App() {
 
   const practiceViews = activeDocument && (
     <>
-      {scaffolding.showFretboard && (
+      {scaffolding.showFretboard && activeDocument.instrumentProfile.family === 'piano' && (
+        <KeyboardView
+          instrument={activeDocument.instrumentProfile}
+          activeChord={activeChord}
+          nextChord={playback.snapshot.nextChord}
+          activeEvent={playback.snapshot.activeEvent}
+          activeLeftEvent={playback.snapshot.activeLeftEvent}
+          nextEvent={playback.snapshot.nextEvent}
+          scaffolding={scaffolding}
+        />
+      )}
+      {scaffolding.showFretboard && activeDocument.instrumentProfile.family !== 'piano' && (
         <FretboardView
           instrument={activeDocument.instrumentProfile}
           activeChord={activeChord}
@@ -349,6 +361,7 @@ export function App() {
         activeMeasureIndex={playback.snapshot.currentMeasureIndex}
         activeBeat={playback.snapshot.currentBeat}
         activeEventId={playback.snapshot.activeEventId}
+        activeLeftEventId={playback.snapshot.activeLeftEvent?.id ?? null}
         isPlaying={playback.snapshot.status === 'playing'}
         loopEnabled={playback.loop.enabled}
         loopStart={playback.loop.startMeasure}
@@ -514,7 +527,7 @@ export function App() {
                     <div>
                       <h1 className="study-header-title">{activeDocument.title}</h1>
                       <div className="study-meta-row">
-                        <span className="meta-chip">{activeDocument.instrumentProfile.name}</span>
+                        <span className="meta-chip">{activeDocument.instrumentProfile.label}</span>
                         <span className="meta-chip">
                           {activeDocument.mode === 'backing' ? 'Modo Backing' : 'Modo Estudo'}
                         </span>

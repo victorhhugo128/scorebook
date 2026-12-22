@@ -87,6 +87,7 @@ export const TransportBar: React.FC<TransportBarProps> = ({
   const pct = Math.round((bpm / defaultBpm) * 100);
   const effectiveBpm = Math.round(bpm * timeScale);
   const measureCount = document?.measures.length ?? 1;
+  const leadName = document?.instrumentProfile.family === 'bass' ? 'Baixo' : (document?.instrumentProfile.label ?? 'Instrumento');
   const compName = document ? COMP_LABEL[document.backing.comp] ?? 'Harmonia' : 'Harmonia';
 
   const isPlaying = snapshot.status === 'playing';
@@ -368,7 +369,7 @@ export const TransportBar: React.FC<TransportBarProps> = ({
       <div className="transport-section">
         <div className="mixer-group">
           <div className="mixer-channel">
-            <span className="mixer-channel-name">Baixo</span>
+            <span className="mixer-channel-name">{leadName}</span>
             <input
               type="range"
               className="mixer-slider"
@@ -382,13 +383,13 @@ export const TransportBar: React.FC<TransportBarProps> = ({
                   muteBass: false,
                 })
               }
-              aria-label="Volume do Baixo"
+              aria-label={`Volume: ${leadName}`}
             />
             <button
               type="button"
               className={`btn btn-sm${mixer.muteBass ? ' btn-muted' : ''}`}
               onClick={() => onMixerChange({ ...mixer, muteBass: !mixer.muteBass })}
-              title="Mutar / Desmutar Baixo (Atalho M)"
+              title={`Mutar / Desmutar ${leadName} (Atalho M)`}
             >
               {mixer.muteBass ? 'Mudo' : 'M'}
             </button>
@@ -453,7 +454,7 @@ export const TransportBar: React.FC<TransportBarProps> = ({
 
         <span
           className="shortcuts-hint"
-          title="Atalhos de teclado: Espaço (Play/Pause) · R (Parar) · H (½×) · D (2×) · C (Count-in) · L (Loop) · M (Mutar Baixo) · [ / ] (-5 / +5 BPM)"
+          title="Atalhos de teclado: Espaço (Play/Pause) · R (Parar) · H (½×) · D (2×) · C (Count-in) · L (Loop) · M (Mutar Instrumento) · [ / ] (-5 / +5 BPM)"
         >
           ⌨ Atalhos
         </span>

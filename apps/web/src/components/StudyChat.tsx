@@ -172,7 +172,7 @@ export const StudyChat: React.FC<StudyChatProps> = ({ entry, selection, onUpdate
                 checked={onlySelection}
                 onChange={(e) => setOnlySelection(e.target.checked)}
               />
-              Alterar só {rangeLabel(selection)}
+              Alterar só {selection.start === selection.end ? 'o' : 'os'} {rangeLabel(selection)}
             </label>
           ) : (
             <span className="study-chat-scope">

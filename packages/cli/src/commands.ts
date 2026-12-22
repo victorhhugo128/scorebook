@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   buildBackingYamlFromChords,
+  eventTones,
   formatMidiInspectionSummary,
   inspectMidiBuffer,
   midiToPitch,
@@ -317,8 +318,7 @@ export function runInfoCommand(
     if (m.chords.length > 0) {
       chordSequence.push(m.chords.map((c) => c.symbol).join(' '));
     }
-    for (const ev of m.events) {
-      if (ev.kind !== 'note') continue;
+    for (const ev of [...m.events, ...(m.leftEvents ?? [])].flatMap(eventTones)) {
       noteCount++;
       if (ev.midi !== undefined) {
         if (ev.midi < minMidi) minMidi = ev.midi;

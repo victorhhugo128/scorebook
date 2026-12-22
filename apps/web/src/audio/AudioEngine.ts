@@ -1,5 +1,6 @@
 import { Soundfont } from 'smplr';
 import {
+  eventTones,
   generateBackingEvents,
   generateGuideBassEvents,
   type BackingTrackEvents,
@@ -7,6 +8,7 @@ import {
   type CompInstrument,
   type EpartDocument,
   type GuideBassMode,
+  type InstrumentId,
   type ResolvedNoteEvent,
   type RhythmTrainingMode,
   type TimeScaleMultiplier,
@@ -44,6 +46,8 @@ export interface PlaybackSnapshot {
   currentBeat: number;
   activeEventId: string | null;
   activeEvent: ResolvedNoteEvent | null;
+  /** What the left hand is playing, on two-staff instruments. */
+  activeLeftEvent: ResolvedNoteEvent | null;
   nextEvent: ResolvedNoteEvent | null;
   activeChord?: ChordSegment;
   nextChord?: ChordSegment;
@@ -71,6 +75,21 @@ interface ScheduledMeasureSpan {
   loopIteration: number;
 }
 
+/** Sound of the player's own instrument. */
+const LEAD_SOUNDS: Record<InstrumentId, { name: string; volume: number }> = {
+  bass_5_beadg: { name: 'electric_bass_finger', volume: 115 },
+  bass_4_eadg: { name: 'electric_bass_finger', volume: 115 },
+  electric_guitar_6: { name: 'electric_guitar_clean', volume: 100 },
+  acoustic_guitar_6: { name: 'acoustic_guitar_nylon', volume: 105 },
+  piano_88: { name: 'acoustic_grand_piano', volume: 105 },
+};
+
+function soundingMidis(event: ResolvedNoteEvent): number[] {
+  return eventTones(event)
+    .flatMap((tone) => (tone.midi === undefined ? [] : [tone.midi]))
+    .sort((a, b) => a - b);
+}
+
 function midiToFreq(midi: number): number {
   return 440 * Math.pow(2, (midi - 69) / 12);
 }
@@ -95,10 +114,10 @@ export class AudioEngine {
   private noiseBuffer: AudioBuffer | null = null;
   private drumSynth: DrumSynth | null = null;
 
-  private bassSf: Soundfont | null = null;
+  /** Lead instrument sounds by name, loaded the first time a study needs them. */
+  private leadSounds = new Map<string, { sf: Soundfont; ready: boolean }>();
   private rhodesSf: Soundfont | null = null;
   private guitarSf: Soundfont | null = null;
-  private bassSfReady = false;
   private rhodesSfReady = false;
   private guitarSfReady = false;
   private soundfontStatus: PlaybackSnapshot['soundfontStatus'] = 'idle';
@@ -156,7 +175,22 @@ export class AudioEngine {
     this.onLoopWrap = callbacks?.onLoopWrap;
   }
 
+  /** Loads the sound of the open study's instrument; a synthesizer covers for it meanwhile. */
+  private loadLeadSound(): Promise<void> {
+    if (!this.ctx || !this.bassGain || !this.doc) return Promise.resolve();
+    const { name, volume } = LEAD_SOUNDS[this.doc.instrument];
+    if (this.leadSounds.has(name)) return Promise.resolve();
+    const sf = new Soundfont(this.ctx, { instrument: name, destination: this.bassGain, volume });
+    const sound = { sf, ready: false };
+    this.leadSounds.set(name, sound);
+    return sf.load.then(() => {
+      sound.ready = true;
+    });
+  }
+
   private rebuildDerivedTracks(): void {
+    // Offline or blocked: the synthesizer keeps playing
+    void this.loadLeadSound().catch(() => undefined);
     if (!this.doc) {
       this.backingEvents = { drums: [], comp: [] };
       this.guideBassEvents = new Map();
@@ -333,17 +367,9 @@ export class AudioEngine {
     this.soundfontStatus = 'loading';
 
     const ctx = this.ctx;
-    const bassOut = this.bassGain;
     const compOut = this.compGain;
 
     try {
-      const bass = new Soundfont(ctx, {
-        instrument: 'electric_bass_finger',
-        destination: bassOut,
-        volume: 115,
-      });
-      this.bassSf = bass;
-
       const rhodes = new Soundfont(ctx, {
         instrument: 'electric_piano_1',
         destination: compOut,
@@ -359,17 +385,15 @@ export class AudioEngine {
       this.guitarSf = guitar;
 
       Promise.allSettled([
-        bass.load.then(() => {
-          this.bassSfReady = true;
-        }),
+        this.loadLeadSound(),
         rhodes.load.then(() => {
           this.rhodesSfReady = true;
         }),
         guitar.load.then(() => {
           this.guitarSfReady = true;
         }),
-      ]).then(() => {
-        if (this.bassSfReady || this.rhodesSfReady || this.guitarSfReady) {
+      ]).then(([lead]) => {
+        if (lead.status === 'fulfilled' || this.rhodesSfReady || this.guitarSfReady) {
           this.soundfontStatus = 'ready';
         } else {
           this.soundfontStatus = 'fallback';
@@ -510,7 +534,7 @@ export class AudioEngine {
     this.renewVoiceBuses();
     this.drumSynth?.silence();
     try {
-      this.bassSf?.stop();
+      this.leadSounds.forEach(({ sf }) => sf.stop());
       this.rhodesSf?.stop();
       this.guitarSf?.stop();
     } catch {
@@ -651,41 +675,9 @@ export class AudioEngine {
     const measure = this.doc.measures[measureIndex];
     if (!measure) return;
 
-    // 1. Written bass events OR Guide Bass events in Backing Mode
-    const events = this.getMeasureBassEvents(measureIndex);
-    let skipUntilIdx = -1;
-    for (let i = 0; i < events.length; i++) {
-      if (i <= skipUntilIdx) continue;
-      const ev = events[i];
-      const hitTime = measureStartTime + ev.startBeat * secPerQuarter;
-
-      if (ev.kind === 'ghost') {
-        this.triggerGhostNote(hitTime, 0.55);
-        continue;
-      }
-
-      if (ev.kind !== 'note' || ev.midi === undefined) continue;
-
-      let totalBeats = ev.durationBeats;
-      let cursor = i;
-      while (
-        events[cursor].tie &&
-        cursor + 1 < events.length &&
-        events[cursor + 1].kind === 'note' &&
-        events[cursor + 1].midi === ev.midi
-      ) {
-        cursor += 1;
-        totalBeats += events[cursor].durationBeats;
-      }
-      skipUntilIdx = cursor;
-
-      const isStaccato = ev.techniques.includes('.');
-      const durFactor = isStaccato ? 0.45 : 0.92;
-      const durationSec = Math.max(0.06, totalBeats * secPerQuarter * durFactor);
-      const velocity = ev.techniques.includes('S') || ev.techniques.includes('P') ? 0.95 : 0.84;
-
-      this.triggerBassNote(ev.midi, hitTime, durationSec, velocity);
-    }
+    // 1. Written notes (both hands on keyboards) OR Guide Bass events in Backing Mode
+    this.scheduleVoice(this.getMeasureBassEvents(measureIndex), measureStartTime, secPerQuarter);
+    this.scheduleVoice(measure.leftEvents ?? [], measureStartTime, secPerQuarter);
 
     // 2. Cohesive DrumSynth hits
     if (this.drumSynth) {
@@ -716,22 +708,85 @@ export class AudioEngine {
     }
   }
 
-  private triggerBassNote(midi: number, time: number, durationSec: number, velocity: number): void {
-    if (!this.ctx || !this.bassVoices) return;
+  private scheduleVoice(
+    events: ResolvedNoteEvent[],
+    measureStartTime: number,
+    secPerQuarter: number,
+  ): void {
+    let skipUntilIdx = -1;
+    for (let i = 0; i < events.length; i++) {
+      if (i <= skipUntilIdx) continue;
+      const ev = events[i];
+      const hitTime = measureStartTime + ev.startBeat * secPerQuarter;
 
-    if (this.bassSf && this.bassSfReady) {
+      if (ev.kind === 'ghost') {
+        this.triggerGhostNote(hitTime, 0.55);
+        continue;
+      }
+
+      const midis = soundingMidis(ev);
+      if (midis.length === 0) continue;
+
+      let totalBeats = ev.durationBeats;
+      let cursor = i;
+      while (
+        events[cursor].tie &&
+        cursor + 1 < events.length &&
+        soundingMidis(events[cursor + 1]).join() === midis.join()
+      ) {
+        cursor += 1;
+        totalBeats += events[cursor].durationBeats;
+      }
+      skipUntilIdx = cursor;
+
+      const isStaccato = ev.techniques.includes('.');
+      const durFactor = isStaccato ? 0.45 : 0.92;
+      const durationSec = Math.max(0.06, totalBeats * secPerQuarter * durFactor);
+      const velocity = ev.techniques.includes('S') || ev.techniques.includes('P') ? 0.95 : 0.84;
+
+      this.triggerLeadNotes(midis, hitTime, durationSec, velocity);
+    }
+  }
+
+  /** Plays a note or chord on the study's own instrument. */
+  private triggerLeadNotes(
+    midis: number[],
+    time: number,
+    durationSec: number,
+    velocity: number,
+  ): void {
+    if (!this.doc || !this.bassVoices) return;
+    const { family } = this.doc.instrumentProfile;
+    // Chords share the headroom of a single note
+    const noteVelocity = velocity / Math.pow(midis.length, 0.25);
+    const strumSec = family === 'guitar' ? 0.012 : 0;
+
+    const sound = this.leadSounds.get(LEAD_SOUNDS[this.doc.instrument].name);
+    if (sound?.ready) {
       try {
-        this.bassSf.start({
-          note: midi,
-          time,
-          duration: durationSec,
-          velocity: Math.round(velocity * 120),
-        });
+        midis.forEach((note, idx) =>
+          sound.sf.start({
+            note,
+            time: time + idx * strumSec,
+            duration: durationSec,
+            velocity: Math.round(noteVelocity * 120),
+          }),
+        );
         return;
       } catch {
         // fall through to synth
       }
     }
+
+    if (family === 'bass') {
+      midis.forEach((midi) => this.synthBassNote(midi, time, durationSec, noteVelocity));
+    } else {
+      this.synthChord(midis, family === 'guitar', time, durationSec, velocity * 1.6, this.bassVoices);
+    }
+  }
+
+  private synthBassNote(midi: number, time: number, durationSec: number, velocity: number): void {
+    if (!this.ctx || !this.bassVoices) return;
 
     const ctx = this.ctx;
     const freq = midiToFreq(midi);
@@ -831,7 +886,18 @@ export class AudioEngine {
         // fall through to synth
       }
     }
+    this.synthChord(midis, isGuitar, time, durationSec, velocity, output);
+  }
 
+  private synthChord(
+    midis: number[],
+    isGuitar: boolean,
+    time: number,
+    durationSec: number,
+    velocity: number,
+    output: GainNode,
+  ): void {
+    if (!this.ctx) return;
     const ctx = this.ctx;
     const perNoteGain = (0.32 / Math.sqrt(midis.length)) * velocity;
 
@@ -932,6 +998,7 @@ export class AudioEngine {
         currentBeat: 0,
         activeEventId: null,
         activeEvent: null,
+        activeLeftEvent: null,
         nextEvent: null,
         activeChord: undefined,
         nextChord: undefined,
@@ -969,6 +1036,8 @@ export class AudioEngine {
         currentBeat: this.idleBeat,
         activeEventId: activeEvent?.id ?? null,
         activeEvent,
+        activeLeftEvent:
+          this.status === 'paused' ? findActiveEvent(measure?.leftEvents ?? [], this.idleBeat) : null,
         nextEvent,
         activeChord,
         nextChord,
@@ -1005,6 +1074,7 @@ export class AudioEngine {
         currentBeat: 0,
         activeEventId: null,
         activeEvent: null,
+        activeLeftEvent: null,
         nextEvent,
         activeChord,
         nextChord: this.findUpcomingChord(mIdx, activeChord),
@@ -1044,6 +1114,7 @@ export class AudioEngine {
         currentBeat: 0,
         activeEventId: null,
         activeEvent: null,
+        activeLeftEvent: null,
         nextEvent,
         activeChord,
         nextChord: this.findUpcomingChord(span.measureIndex, activeChord),
@@ -1094,6 +1165,10 @@ export class AudioEngine {
       currentBeat: beatInMeasure,
       activeEventId: activeEvent?.id ?? null,
       activeEvent,
+      activeLeftEvent: findActiveEvent(
+        span.doc.measures[span.measureIndex]?.leftEvents ?? [],
+        beatInMeasure,
+      ),
       nextEvent,
       activeChord,
       nextChord,
@@ -1108,7 +1183,7 @@ export class AudioEngine {
 }
 
 function isPlayableNote(ev: ResolvedNoteEvent): boolean {
-  return ev.kind === 'note' && Boolean(ev.position);
+  return ev.kind === 'note' && ev.midi !== undefined;
 }
 
 /**

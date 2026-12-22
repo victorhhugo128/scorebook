@@ -17,18 +17,21 @@ import {
   hasString,
   midiToPitch,
   pitchToMidi,
+  suggestChordPositions,
   suggestPosition,
   toDisplayPitch,
 } from './instruments.js';
 import { parseNoteTokens } from './token-parser.js';
+import { INSTRUMENT_IDS } from './types.js';
 import type {
   BackingStyle,
   ChordSegment,
   CompInstrument,
   EpartDocument,
-  InstrumentId,
+  RawNoteToken,
   ResolvedMeasure,
   ResolvedNoteEvent,
+  ResolvedTone,
   StudyMode,
   TimeSignature,
   ValidationIssue,
@@ -90,12 +93,13 @@ const MeasureSchema = z.object({
   scale: z.string().optional(),
   tip: z.string().optional(),
   notes: z.string().optional(),
+  left: z.string().optional(),
 });
 
 export const EpartRawSchema = z.object({
   title: z.string().min(1, 'title is required'),
   mode: z.enum(['study', 'backing']).default('study'),
-  instrument: z.enum(['bass_5_beadg', 'bass_4_eadg']).default('bass_5_beadg'),
+  instrument: z.enum(INSTRUMENT_IDS).default('bass_5_beadg'),
   key: z.string().min(1).optional(),
   time: z
     .string()
@@ -201,7 +205,7 @@ export function parseEpartYaml(yamlText: string): InternalParseOutcome {
   }
 
   const measureLines = extractMeasureLineNumbers(yamlText);
-  const instrumentProfile = getInstrument(raw.instrument as InstrumentId);
+  const instrumentProfile = getInstrument(raw.instrument);
   const mode: StudyMode = raw.mode;
   const defaultStyle: BackingStyle =
     raw.backing?.style ?? (mode === 'backing' ? 'pop_rock' : 'metronome_only');
@@ -226,6 +230,249 @@ export function parseEpartYaml(yamlText: string): InternalParseOutcome {
   let lastVoicing: VoicingNote[] | undefined;
 
   const resolvedMeasures: ResolvedMeasure[] = [];
+
+  /** Resolves one line of notes (a hand, on keyboards) and checks that it fills the measure. */
+  const resolveVoice = (
+    notesRaw: string,
+    voice: {
+      measureIndex: number;
+      line: number | undefined;
+      chords: ChordSegment[];
+      isLeft: boolean;
+    },
+  ): { events: ResolvedNoteEvent[]; beats: number } => {
+    const { measureIndex, line, chords, isLeft } = voice;
+    const measureNumber = measureIndex + 1;
+    const where = `Measure ${measureNumber}${isLeft ? ' (left hand)' : ''}`;
+    const isFretted = instrumentProfile.strings.length > 0;
+    const events: ResolvedNoteEvent[] = [];
+    let beats = 0;
+
+    const parsed = parseNoteTokens(notesRaw, undefined, instrumentProfile.maxFinger);
+    for (const tokErr of parsed.errors) {
+      errors.push({
+        severity: 'error',
+        code: 'TOKEN_SYNTAX',
+        measure: measureNumber,
+        line,
+        token: tokErr.token,
+        tokenIndex: tokErr.tokenIndex,
+        message: `${where}: ${tokErr.message}`,
+      });
+    }
+
+    parsed.tokens.forEach((tok, tokenIdx) => {
+      const eventStart = beats;
+      beats += tok.duration.beats;
+
+      const report = (code: string, message: string, suggestion?: string) =>
+        errors.push({
+          severity: 'error',
+          code,
+          measure: measureNumber,
+          line,
+          token: tok.raw,
+          tokenIndex: tok.index,
+          message: `${where}: ${message}`,
+          ...(suggestion ? { suggestion } : {}),
+        });
+
+      // Find active chord segment at this beat
+      const activeChord = findActiveChordSegment(chords, eventStart);
+      const chordInfo = activeChord && resolveChord(activeChord.symbol);
+
+      /** Drops positions that do not exist on the instrument, reporting them. */
+      const checkPosition = (position: RawNoteToken['position']): RawNoteToken['position'] => {
+        if (!position) return undefined;
+        if (!isFretted) {
+          report(
+            'UNSUPPORTED_ON_INSTRUMENT',
+            `${instrumentProfile.id} has no strings; write only the pitch, without "@".`,
+          );
+          return undefined;
+        }
+        // `@e5` means the E string on instruments without a high `e`
+        const string =
+          position.string === 'e' && !hasString(instrumentProfile, 'e') ? 'E' : position.string;
+        if (!hasString(instrumentProfile, string)) {
+          const available = instrumentProfile.strings.map((s) => s.name).join(', ');
+          report(
+            'INVALID_STRING',
+            `string "${string}" does not exist on ${instrumentProfile.id} (available strings: ${available}).`,
+          );
+          return undefined;
+        }
+        if (position.fret < 0 || position.fret > instrumentProfile.frets) {
+          report(
+            'INVALID_FRET',
+            `fret ${position.fret} out of range (0-${instrumentProfile.frets}) in token "${tok.raw}".`,
+          );
+          return undefined;
+        }
+        return { string, fret: position.fret };
+      };
+
+      const base = {
+        id: `m${measureNumber}-${isLeft ? 'l' : 'e'}${tokenIdx}`,
+        measureIndex,
+        eventIndex: tokenIdx,
+        kind: tok.kind,
+        raw: tok.raw,
+        startBeat: eventStart,
+        durationBeats: tok.duration.beats,
+        duration: tok.duration,
+        techniques: tok.techniques,
+        tie: tok.tie,
+        chordSymbol: activeChord?.symbol,
+      };
+
+      if (!isFretted && (tok.kind === 'ghost' || tok.techniques.some((t) => t !== '.'))) {
+        report(
+          'UNSUPPORTED_ON_INSTRUMENT',
+          `ghost notes and string techniques do not exist on ${instrumentProfile.id}; only [.] is available.`,
+        );
+      }
+
+      if (tok.kind !== 'note') {
+        events.push({
+          ...base,
+          position: checkPosition(tok.position),
+          positionSuggested: false,
+          finger: tok.finger,
+        });
+        return;
+      }
+
+      const tones = [tok, ...tok.chordNotes].map((note): ResolvedTone => {
+        const position = checkPosition(note.position);
+        const preferFlats =
+          preferFlatsKey ||
+          Boolean(note.pitch?.includes('b')) ||
+          Boolean(activeChord?.root.includes('b'));
+        const tone: ResolvedTone = { pitch: note.pitch, position, finger: note.finger };
+
+        if (!note.pitch) {
+          // Position-first mode: derive concert pitch automatically
+          if (position) {
+            tone.midi = fretToMidi(instrumentProfile, position.string, position.fret);
+            tone.pitch = midiToPitch(tone.midi, preferFlats);
+          }
+          return tone;
+        }
+
+        const pitchMidi = pitchToMidi(note.pitch);
+        if (pitchMidi === null) {
+          report('INVALID_PITCH', `invalid pitch "${note.pitch}" in token "${tok.raw}".`);
+          return tone;
+        }
+        // An invalid position was already reported; leave the note unresolved
+        if (note.position && !position) return tone;
+        tone.midi = pitchMidi;
+
+        if (position) {
+          const fretMidi = fretToMidi(instrumentProfile, position.string, position.fret);
+          if (pitchMidi !== fretMidi) {
+            const at = `@${position.string}${position.fret}`;
+            const actualPitchAtFret = midiToPitch(fretMidi, preferFlats);
+            const posSuggestions = findPositionsForPitch(instrumentProfile, pitchMidi)
+              .map((p) => `${note.pitch}@${p.string}${p.fret}`)
+              .join(' / ');
+            report(
+              'PITCH_FRET_MISMATCH',
+              `pitch ${note.pitch} (MIDI ${pitchMidi}) does not match ${at} (${actualPitchAtFret}, MIDI ${fretMidi}).`,
+              posSuggestions
+                ? `Use ${actualPitchAtFret}${at} (for that fret) or ${posSuggestions} (for ${note.pitch}).`
+                : `Use ${actualPitchAtFret}${at} (${note.pitch} is out of range on ${instrumentProfile.id}).`,
+            );
+          }
+        } else if (
+          pitchMidi < instrumentProfile.range.low ||
+          pitchMidi > instrumentProfile.range.high
+        ) {
+          report(
+            'PITCH_OUT_OF_RANGE',
+            `pitch ${note.pitch} is out of playable range for ${instrumentProfile.id}.`,
+          );
+          tone.midi = undefined;
+        }
+        return tone;
+      });
+
+      // Suggest ergonomic positions for pitches written without one
+      let positionSuggested = false;
+      if (isFretted && tones.every((t) => t.midi !== undefined)) {
+        const written = tones.flatMap((t) => (t.position ? [t.position.string] : []));
+        if (new Set(written).size < written.length) {
+          report('CHORD_UNPLAYABLE', `chord "${tok.raw}" uses the same string twice.`);
+        } else if (written.length < tones.length) {
+          const single = tones.length === 1;
+          const suggested = single
+            ? suggestPosition(instrumentProfile, tones[0].midi!, anchorFret)
+            : null;
+          const positions = single
+            ? suggested && [{ string: suggested.string, fret: suggested.fret }]
+            : suggestChordPositions(
+                instrumentProfile,
+                tones.map((t) => ({ midi: t.midi!, position: t.position })),
+                anchorFret,
+              );
+          if (positions) {
+            tones.forEach((tone, idx) => {
+              tone.position = positions[idx];
+            });
+            positionSuggested = true;
+          } else {
+            report(
+              'CHORD_UNPLAYABLE',
+              `chord "${tok.raw}" does not fit on the neck with one note per string.`,
+            );
+          }
+        }
+      }
+
+      const fretted = tones.flatMap((t) => (t.position && t.position.fret > 0 ? [t.position.fret] : []));
+      if (fretted.length > 0) anchorFret = Math.min(...fretted);
+
+      // Compute harmonic degree & role relative to active chord
+      for (const tone of tones) {
+        if (!tone.pitch) continue;
+        tone.displayPitch = toDisplayPitch(instrumentProfile, tone.pitch);
+        if (activeChord && chordInfo) {
+          const { degree, role } = classifyNoteRole(
+            tone.pitch,
+            activeChord.root,
+            activeChord.chordNotes,
+            chordInfo.intervals,
+            activeChord.scaleNotes,
+          );
+          tone.degree = degree;
+          tone.role = role;
+        }
+      }
+
+      const [first, ...others] = tones;
+      events.push({
+        ...base,
+        ...first,
+        ...(others.length > 0 ? { chordNotes: others } : {}),
+        positionSuggested,
+      });
+    });
+
+    // Check rhythmic closure only if all tokens parsed without syntax errors
+    if (parsed.errors.length === 0 && Math.abs(beats - timeSig.quarterBeats) > EPSILON) {
+      const direction = beats > timeSig.quarterBeats ? 'exceeds' : 'is shorter than';
+      errors.push({
+        severity: 'error',
+        code: 'MEASURE_DURATION_MISMATCH',
+        measure: measureNumber,
+        line,
+        message: `${where}: note durations sum to ${roundBeats(beats)} quarter beats, which ${direction} ${timeSig.raw} (${roundBeats(timeSig.quarterBeats)} quarter beats).`,
+      });
+    }
+
+    return { events, beats };
+  };
 
   for (let mIdx = 0; mIdx < raw.measures.length; mIdx++) {
     const mRaw = raw.measures[mIdx];
@@ -383,222 +630,28 @@ export function parseEpartYaml(yamlText: string): InternalParseOutcome {
     }
 
     // 2. Parse and resolve note events
-    const events: ResolvedNoteEvent[] = [];
+    let events: ResolvedNoteEvent[] = [];
     let beatCursor = 0;
+    let leftEvents: ResolvedNoteEvent[] | undefined;
+
+    if (mRaw.left?.trim()) {
+      if (instrumentProfile.clef === 'grand') {
+        leftEvents = resolveVoice(mRaw.left, { measureIndex: mIdx, line, chords, isLeft: true }).events;
+      } else {
+        errors.push({
+          severity: 'error',
+          code: 'UNSUPPORTED_ON_INSTRUMENT',
+          measure: measureNumber,
+          line,
+          message: `Measure ${measureNumber}: "left" (left hand) is only available on piano, not on ${instrumentProfile.id}.`,
+        });
+      }
+    }
 
     if (mRaw.notes && mRaw.notes.trim()) {
-      const tokenRes = parseNoteTokens(mRaw.notes);
-      for (const tokErr of tokenRes.errors) {
-        errors.push({
-          severity: 'error',
-          code: 'TOKEN_SYNTAX',
-          measure: measureNumber,
-          line,
-          token: tokErr.token,
-          tokenIndex: tokErr.tokenIndex,
-          message: `Measure ${measureNumber}: ${tokErr.message}`,
-        });
-      }
-
-      for (let tIdx = 0; tIdx < tokenRes.tokens.length; tIdx++) {
-        const tok = tokenRes.tokens[tIdx];
-        const eventStart = beatCursor;
-        beatCursor += tok.duration.beats;
-
-        // Find active chord segment at this beat
-        const activeChord = findActiveChordSegment(chords, eventStart);
-        const preferFlats =
-          preferFlatsKey ||
-          Boolean(tok.pitch && tok.pitch.includes('b')) ||
-          Boolean(activeChord && activeChord.root.includes('b'));
-
-        // Validate position bounds if present
-        let positionValid = true;
-        if (tok.position) {
-          if (!hasString(instrumentProfile, tok.position.string)) {
-            positionValid = false;
-            const available = instrumentProfile.strings.map((s) => s.name).join(', ');
-            errors.push({
-              severity: 'error',
-              code: 'INVALID_STRING',
-              measure: measureNumber,
-              line,
-              token: tok.raw,
-              tokenIndex: tok.index,
-              message: `Measure ${measureNumber}: string "${tok.position.string}" does not exist on ${instrumentProfile.id} (available strings: ${available}).`,
-            });
-          } else if (tok.position.fret < 0 || tok.position.fret > instrumentProfile.frets) {
-            positionValid = false;
-            errors.push({
-              severity: 'error',
-              code: 'INVALID_FRET',
-              measure: measureNumber,
-              line,
-              token: tok.raw,
-              tokenIndex: tok.index,
-              message: `Measure ${measureNumber}: fret ${tok.position.fret} out of range (0-${instrumentProfile.frets}) in token "${tok.raw}".`,
-            });
-          }
-        }
-
-        if (tok.kind === 'rest' || tok.kind === 'ghost') {
-          events.push({
-            id: `m${measureNumber}-e${tIdx}`,
-            measureIndex: mIdx,
-            eventIndex: tIdx,
-            kind: tok.kind,
-            raw: tok.raw,
-            startBeat: eventStart,
-            durationBeats: tok.duration.beats,
-            duration: tok.duration,
-            position: positionValid ? tok.position : undefined,
-            positionSuggested: false,
-            finger: tok.finger,
-            techniques: tok.techniques,
-            tie: tok.tie,
-            chordSymbol: activeChord?.symbol,
-          });
-          continue;
-        }
-
-        // Resolve pitch <-> position
-        let resolvedPitch = tok.pitch;
-        let resolvedMidi: number | undefined;
-        let resolvedPosition = positionValid ? tok.position : undefined;
-        let positionSuggested = false;
-
-        if (tok.pitch && tok.position && positionValid) {
-          const pitchMidi = pitchToMidi(tok.pitch);
-          const fretMidi = fretToMidi(instrumentProfile, tok.position.string, tok.position.fret);
-
-          if (pitchMidi === null) {
-            errors.push({
-              severity: 'error',
-              code: 'INVALID_PITCH',
-              measure: measureNumber,
-              line,
-              token: tok.raw,
-              tokenIndex: tok.index,
-              message: `Measure ${measureNumber}: invalid pitch "${tok.pitch}" in token "${tok.raw}".`,
-            });
-          } else if (pitchMidi !== fretMidi) {
-            const actualPitchAtFret = midiToPitch(fretMidi, preferFlats);
-            const validPositions = findPositionsForPitch(instrumentProfile, pitchMidi);
-            const posSuggestions = validPositions
-              .map((p) => `${tok.pitch}@${p.string}${p.fret}`)
-              .join(' / ');
-            const suggestion = posSuggestions
-              ? `Use ${actualPitchAtFret}@${tok.position.string}${tok.position.fret} (for that fret) or ${posSuggestions} (for ${tok.pitch}).`
-              : `Use ${actualPitchAtFret}@${tok.position.string}${tok.position.fret} (${tok.pitch} is out of range on ${instrumentProfile.id}).`;
-
-            errors.push({
-              severity: 'error',
-              code: 'PITCH_FRET_MISMATCH',
-              measure: measureNumber,
-              line,
-              token: tok.raw,
-              tokenIndex: tok.index,
-              message: `Measure ${measureNumber}: pitch ${tok.pitch} (MIDI ${pitchMidi}) does not match @${tok.position.string}${tok.position.fret} (${actualPitchAtFret}, MIDI ${fretMidi}).`,
-              suggestion,
-            });
-            resolvedMidi = pitchMidi;
-          } else {
-            resolvedMidi = pitchMidi;
-          }
-        } else if (tok.position && positionValid && !tok.pitch) {
-          // Position-first mode: derive concert pitch automatically
-          resolvedMidi = fretToMidi(instrumentProfile, tok.position.string, tok.position.fret);
-          resolvedPitch = midiToPitch(resolvedMidi, preferFlats);
-        } else if (tok.pitch && !tok.position) {
-          // Pitch-first without explicit position: suggest ergonomic position
-          const pitchMidi = pitchToMidi(tok.pitch);
-          if (pitchMidi === null) {
-            errors.push({
-              severity: 'error',
-              code: 'INVALID_PITCH',
-              measure: measureNumber,
-              line,
-              token: tok.raw,
-              tokenIndex: tok.index,
-              message: `Measure ${measureNumber}: invalid pitch "${tok.pitch}" in token "${tok.raw}".`,
-            });
-          } else {
-            resolvedMidi = pitchMidi;
-            const suggested = suggestPosition(instrumentProfile, pitchMidi, anchorFret);
-            if (!suggested) {
-              errors.push({
-                severity: 'error',
-                code: 'PITCH_OUT_OF_RANGE',
-                measure: measureNumber,
-                line,
-                token: tok.raw,
-                tokenIndex: tok.index,
-                message: `Measure ${measureNumber}: pitch ${tok.pitch} is out of playable range for ${instrumentProfile.id}.`,
-              });
-            } else {
-              resolvedPosition = { string: suggested.string, fret: suggested.fret };
-              positionSuggested = true;
-            }
-          }
-        }
-
-        if (resolvedPosition && resolvedPosition.fret > 0) {
-          anchorFret = resolvedPosition.fret;
-        }
-
-        // Compute harmonic degree & role relative to active chord
-        let degree: string | undefined;
-        let role: ResolvedNoteEvent['role'];
-        if (resolvedPitch && activeChord) {
-          const chordInfo = resolveChord(activeChord.symbol);
-          const classified = classifyNoteRole(
-            resolvedPitch,
-            activeChord.root,
-            activeChord.chordNotes,
-            chordInfo.intervals,
-            activeChord.scaleNotes,
-          );
-          degree = classified.degree;
-          role = classified.role;
-        }
-
-        events.push({
-          id: `m${measureNumber}-e${tIdx}`,
-          measureIndex: mIdx,
-          eventIndex: tIdx,
-          kind: 'note',
-          raw: tok.raw,
-          startBeat: eventStart,
-          durationBeats: tok.duration.beats,
-          duration: tok.duration,
-          pitch: resolvedPitch,
-          midi: resolvedMidi,
-          displayPitch: resolvedPitch
-            ? toDisplayPitch(instrumentProfile, resolvedPitch)
-            : undefined,
-          position: resolvedPosition,
-          positionSuggested,
-          finger: tok.finger,
-          techniques: tok.techniques,
-          tie: tok.tie,
-          chordSymbol: activeChord?.symbol,
-          degree,
-          role,
-        });
-      }
-
-      // Check rhythmic closure only if all tokens parsed without syntax errors
-      if (tokenRes.errors.length === 0 && Math.abs(beatCursor - timeSig.quarterBeats) > EPSILON) {
-        const diff = beatCursor - timeSig.quarterBeats;
-        const direction = diff > 0 ? 'exceeds' : 'is shorter than';
-        errors.push({
-          severity: 'error',
-          code: 'MEASURE_DURATION_MISMATCH',
-          measure: measureNumber,
-          line,
-          message: `Measure ${measureNumber}: note durations sum to ${roundBeats(beatCursor)} quarter beats, which ${direction} ${timeSig.raw} (${roundBeats(timeSig.quarterBeats)} quarter beats).`,
-        });
-      }
+      const voice = resolveVoice(mRaw.notes, { measureIndex: mIdx, line, chords, isLeft: false });
+      events = voice.events;
+      beatCursor = voice.beats;
     } else if (mode === 'study') {
       errors.push({
         severity: 'error',
@@ -619,6 +672,7 @@ export function parseEpartYaml(yamlText: string): InternalParseOutcome {
       notesRaw: mRaw.notes,
       chords,
       events,
+      ...(leftEvents ? { leftEvents } : {}),
       totalQuarterBeats: roundBeats(beatCursor),
       line,
     });
@@ -642,7 +696,7 @@ export function parseEpartYaml(yamlText: string): InternalParseOutcome {
   const document: EpartDocument = {
     title: raw.title,
     mode,
-    instrument: raw.instrument as InstrumentId,
+    instrument: raw.instrument,
     instrumentProfile,
     key: raw.key,
     time: timeSig,

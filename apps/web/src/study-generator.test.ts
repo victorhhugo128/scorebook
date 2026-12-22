@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { INSTRUMENT_LIST, type InstrumentId } from '@epart/core';
 import {
   buildSystemPrompt,
   extractYaml,
@@ -82,8 +83,14 @@ describe('study generator', () => {
     expect(extractYaml('title: A')).toBe('title: A\n');
   });
 
-  it('teaches the DSL through the knowledge base', () => {
-    const guides = loadGuides(path.resolve(__dirname, '../../../knowledge/bass'));
-    expect(buildSystemPrompt(guides)).toContain('Especificação Compacta da DSL');
+  it('teaches the DSL and only the chosen instrument', () => {
+    const load = (id: InstrumentId) =>
+      buildSystemPrompt(loadGuides(path.resolve(__dirname, '../../../knowledge'), id));
+    for (const { id } of INSTRUMENT_LIST) {
+      expect(load(id)).toContain('Especificação Compacta da DSL');
+    }
+    expect(load('piano_88')).toContain('Mão esquerda');
+    expect(load('piano_88')).not.toContain('BEADG');
+    expect(load('electric_guitar_6')).toContain('pestana');
   });
 });

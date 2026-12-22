@@ -104,6 +104,7 @@ export function usePlayback(
     currentBeat: 0,
     activeEventId: null,
     activeEvent: null,
+    activeLeftEvent: null,
     nextEvent: null,
     activeChord: undefined,
     nextChord: undefined,

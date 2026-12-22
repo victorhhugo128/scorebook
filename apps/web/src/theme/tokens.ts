@@ -112,6 +112,9 @@ export interface ThemeTokens {
   functions: HarmonicFunctionTokens;
 }
 
+/** Piano keys look the same in every theme. */
+export const PIANO_KEY_COLORS = { white: '#f4f2ec', black: '#1b1b22', border: '#55555f' };
+
 export function getHarmonicFunctionColor(
   theme: ThemeTokens,
   category?: HarmonicFunctionCategory,

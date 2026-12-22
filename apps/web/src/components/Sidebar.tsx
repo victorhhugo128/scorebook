@@ -129,7 +129,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
             const errCount = entry.validation.errors.length;
             const warnCount = entry.validation.warnings.length;
             const isSelected = !liveLabActive && entry.id === selectedId;
-            const stringsCount = doc?.instrumentProfile.strings.length;
             const isConfirming = confirmingId === entry.id;
             const isDeleting = deletingId === entry.id;
             const displayTitle = doc?.title ?? entry.filename;
@@ -162,7 +161,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           {doc.mode === 'backing' ? 'Backing' : 'Estudo'}
                         </span>
                       )}
-                      {stringsCount && <span className="badge">{stringsCount}C</span>}
+                      {doc && <span className="badge">{doc.instrumentProfile.label}</span>}
                       {doc && <span className="badge">{doc.tempo.default} BPM</span>}
                       {doc?.key && <span className="badge">Tom {doc.key}</span>}
                       {errCount > 0 && (

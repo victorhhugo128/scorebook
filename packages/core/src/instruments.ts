@@ -1,13 +1,32 @@
 import { Note } from 'tonal';
-import type { FretPosition, InstrumentId, InstrumentProfile, StringName } from './types.js';
+import type {
+  FretPosition,
+  InstrumentId,
+  InstrumentProfile,
+  ResolvedNoteEvent,
+  ResolvedTone,
+  StringName,
+  StringSpec,
+} from './types.js';
 
 const SHARP_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'] as const;
 const FLAT_NAMES = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'] as const;
 
+const GUITAR_STRINGS: readonly StringSpec[] = [
+  { name: 'E', openPitch: 'E2', openMidi: 40 },
+  { name: 'A', openPitch: 'A2', openMidi: 45 },
+  { name: 'D', openPitch: 'D3', openMidi: 50 },
+  { name: 'G', openPitch: 'G3', openMidi: 55 },
+  { name: 'B', openPitch: 'B3', openMidi: 59 },
+  { name: 'e', openPitch: 'E4', openMidi: 64 },
+];
+
 export const INSTRUMENTS: Record<InstrumentId, InstrumentProfile> = {
   bass_5_beadg: {
     id: 'bass_5_beadg',
+    family: 'bass',
     name: '5-String Bass (BEADG)',
+    label: 'Baixo 5 cordas',
     strings: [
       { name: 'B', openPitch: 'B0', openMidi: 23 },
       { name: 'E', openPitch: 'E1', openMidi: 28 },
@@ -16,12 +35,16 @@ export const INSTRUMENTS: Record<InstrumentId, InstrumentProfile> = {
       { name: 'G', openPitch: 'G2', openMidi: 43 },
     ],
     frets: 24,
+    range: { low: 23, high: 67 },
     clef: 'bass',
+    maxFinger: 4,
     displayOctaveShift: 1,
   },
   bass_4_eadg: {
     id: 'bass_4_eadg',
+    family: 'bass',
     name: '4-String Bass (EADG)',
+    label: 'Baixo 4 cordas',
     strings: [
       { name: 'E', openPitch: 'E1', openMidi: 28 },
       { name: 'A', openPitch: 'A1', openMidi: 33 },
@@ -29,10 +52,55 @@ export const INSTRUMENTS: Record<InstrumentId, InstrumentProfile> = {
       { name: 'G', openPitch: 'G2', openMidi: 43 },
     ],
     frets: 24,
+    range: { low: 28, high: 67 },
     clef: 'bass',
+    maxFinger: 4,
     displayOctaveShift: 1,
   },
+  electric_guitar_6: {
+    id: 'electric_guitar_6',
+    family: 'guitar',
+    name: 'Electric Guitar (EADGBe)',
+    label: 'Guitarra',
+    strings: GUITAR_STRINGS,
+    frets: 22,
+    range: { low: 40, high: 86 },
+    clef: 'treble',
+    maxFinger: 4,
+    displayOctaveShift: 1,
+  },
+  acoustic_guitar_6: {
+    id: 'acoustic_guitar_6',
+    family: 'guitar',
+    name: 'Acoustic Guitar (EADGBe)',
+    label: 'Violão',
+    strings: GUITAR_STRINGS,
+    frets: 19,
+    range: { low: 40, high: 83 },
+    clef: 'treble',
+    maxFinger: 4,
+    displayOctaveShift: 1,
+  },
+  piano_88: {
+    id: 'piano_88',
+    family: 'piano',
+    name: 'Piano (88 keys)',
+    label: 'Piano',
+    strings: [],
+    frets: 0,
+    range: { low: 21, high: 108 },
+    clef: 'grand',
+    maxFinger: 5,
+    displayOctaveShift: 0,
+  },
 };
+
+export const INSTRUMENT_LIST: readonly InstrumentProfile[] = Object.values(INSTRUMENTS);
+
+/** All notes sounding in an event: its own and, for chords, the others. */
+export function eventTones(event: ResolvedNoteEvent): ResolvedTone[] {
+  return event.kind === 'note' ? [event, ...(event.chordNotes ?? [])] : [];
+}
 
 export function getInstrument(id: InstrumentId): InstrumentProfile {
   const profile = INSTRUMENTS[id];
@@ -186,4 +254,42 @@ export function suggestFinger(fret: number, anchorFret = 5): 0 | 1 | 2 | 3 | 4 {
   if (offset === 1) return 2;
   if (offset === 2) return 3;
   return 4;
+}
+
+/**
+ * Places a chord on the neck: one string per note, as compact and as close to `anchorFret` as
+ * possible. Notes with a written position keep it. Returns null when it cannot be played.
+ */
+export function suggestChordPositions(
+  inst: InstrumentId | InstrumentProfile,
+  notes: ReadonlyArray<{ midi: number; position?: { string: StringName; fret: number } }>,
+  anchorFret = 5,
+): Array<{ string: StringName; fret: number }> | null {
+  type Position = { string: StringName; fret: number };
+  const options: Position[][] = notes.map(({ midi, position }) =>
+    position ? [position] : findPositionsForPitch(inst, midi),
+  );
+  let best: Position[] | null = null;
+  let bestScore = Number.POSITIVE_INFINITY;
+
+  const place = (chosen: Position[]): void => {
+    if (chosen.length === options.length) {
+      const fretted = chosen.filter((p) => p.fret > 0).map((p) => p.fret);
+      const low = Math.min(...fretted);
+      const span = fretted.length > 0 ? Math.max(...fretted) - low : 0;
+      const distance = fretted.length > 0 ? Math.abs(low - anchorFret) : 0;
+      // A stretch beyond four frets is worse than any change of position
+      const score = span + distance * 0.5 + Math.max(0, span - 3) * 20;
+      if (score < bestScore) {
+        bestScore = score;
+        best = chosen;
+      }
+      return;
+    }
+    for (const option of options[chosen.length]) {
+      if (!chosen.some((p) => p.string === option.string)) place([...chosen, option]);
+    }
+  };
+  place([]);
+  return best;
 }

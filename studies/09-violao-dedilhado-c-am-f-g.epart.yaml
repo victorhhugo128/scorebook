@@ -1,0 +1,30 @@
+title: "Violão — Dedilhado C, Am, Fmaj7 e G"
+mode: study
+instrument: acoustic_guitar_6
+key: C
+time: 4/4
+tempo: { default: 72, min: 45, max: 110, ramp_bpm: 4 }
+backing:
+  style: metronome_only
+  comp: none
+
+measures:
+  - chord: C
+    tip: "Monte o acorde inteiro antes de tocar e não solte os dedos."
+    notes: "C3/8@A3:3 E3@D2:2 G3@G0 C4@B1:1 E4@e0 C4@B1:1 G3@G0 E3@D2:2"
+
+  - chord: Am
+    tip: "Os dedos 1 e 2 ficam parados; só o 3 muda de corda."
+    notes: "A2/8@A0 E3@D2:2 A3@G2:3 C4@B1:1 E4@e0 C4@B1:1 A3@G2:3 E3@D2:2"
+
+  - chord: Fmaj7
+    tip: "Baixo na 4ª corda; a 1ª corda continua solta."
+    notes: "F3/8@D3:3 A3@G2:2 C4@B1:1 E4@e0 C4@B1:1 A3@G2:2 C4@B1:1 E4@e0"
+
+  - chord: G
+    tip: "O polegar toca a 6ª corda; o anelar, a 1ª."
+    notes: "G2/8@E3:2 D3@D0 G3@G0 B3@B0 G4@e3:3 B3@B0 G3@G0 D3@D0"
+
+  - chord: C
+    tip: "Termine com o acorde cheio, deslizando o polegar pelas cordas."
+    notes: "C3/1@A3:3+E3@D2:2+G3@G0+C4@B1:1+E4@e0"

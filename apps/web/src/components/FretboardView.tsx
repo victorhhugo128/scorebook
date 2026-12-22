@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { eventTones } from '@epart/core';
 import type {
   ChordSegment,
   FretboardHighlight,
@@ -110,9 +111,9 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
       frettedValues.push(nextEvent.position.fret);
     }
     if (activeMeasure) {
-      for (const ev of activeMeasure.events) {
-        if (ev.position && ev.position.fret > 0) {
-          frettedValues.push(ev.position.fret);
+      for (const { position } of activeMeasure.events.flatMap(eventTones)) {
+        if (position && position.fret > 0) {
+          frettedValues.push(position.fret);
         }
       }
     }
@@ -128,7 +129,7 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
   const nutX = 96;
   const neckRight = viewWidth - 22;
   const neckTop = 26;
-  const stringSpacing = numStrings === 5 ? 30 : 35;
+  const stringSpacing = numStrings === 6 ? 27 : numStrings === 5 ? 30 : 35;
   const neckHeight = (numStrings - 1) * stringSpacing + 34;
   const neckBottom = neckTop + neckHeight;
   const viewHeight = neckBottom + 32;
@@ -183,7 +184,16 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
       activePos.string === nextPos.string &&
       activePos.fret === nextPos.fret,
   );
-  const activeStringName = activePos?.string;
+  // The remaining notes of a chord; the first one is drawn from activePos
+  const chordTones = (activeEvent?.chordNotes ?? []).filter(
+    (tone) => tone.position && tone.position.fret <= MAX_DISPLAY_FRET,
+  );
+  const nextChordTones = (nextEvent?.chordNotes ?? []).filter(
+    (tone) => tone.position && tone.position.fret <= MAX_DISPLAY_FRET,
+  );
+  const activeStringNames = new Set(
+    activeEvent ? eventTones(activeEvent).map((tone) => tone.position?.string) : [],
+  );
   const funcInfo = activeChord?.harmonicFunction;
   const funcColor = funcInfo ? getHarmonicFunctionColor(theme, funcInfo.category) : undefined;
   const nextFuncInfo = nextChord?.harmonicFunction;
@@ -193,7 +203,7 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
     <section className="panel-card">
       <div className="panel-card-header">
         <div className="panel-card-title">
-          <span>Braço Interativo ({instrument.name})</span>
+          <span>Braço Interativo ({instrument.label})</span>
           {activeChord && (
             <span className="badge badge-study">
               {activeChord.symbol}
@@ -319,7 +329,7 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
             width="100%"
             style={{ display: 'block', minWidth: 740, maxHeight: 240 }}
             role="img"
-            aria-label={`Braço interativo de ${instrument.name}`}
+            aria-label={`Braço interativo de ${instrument.label}`}
           >
             <defs>
               <linearGradient id="epart-neck-wood" x1="0" y1="0" x2="0" y2="1">
@@ -494,7 +504,7 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
             {stringsTopDown.map((str, idx) => {
               const y = neckTop + 17 + idx * stringSpacing;
               const thickness = 1.4 + idx * 0.72;
-              const isStrActive = activeStringName === str.name;
+              const isStrActive = activeStringNames.has(str.name);
               return (
                 <g key={`string-${str.name}`}>
                   <text
@@ -557,9 +567,10 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
             {/* LAYER 1 (Background): Chord & Scale Shape Map */}
             {backgroundHighlights.map((item) => {
               if (
-                activePos &&
-                activePos.string === item.string &&
-                activePos.fret === item.fret
+                activeEvent &&
+                eventTones(activeEvent).some(
+                  ({ position }) => position?.string === item.string && position.fret === item.fret,
+                )
               ) {
                 return null;
               }
@@ -723,6 +734,72 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
                 })()}
               </g>
             )}
+
+            {/* Other notes of the next chord: rings only, the active chord is drawn above */}
+            {nextChordTones.map(({ position }) => (
+              <circle
+                key={`next-${position!.string}`}
+                cx={getFretCenterX(position!.fret)}
+                cy={getStringY(position!.string)}
+                r={16}
+                fill="none"
+                stroke={theme.ui.warning}
+                strokeWidth={2}
+                strokeDasharray="4 3"
+                opacity={0.92}
+              />
+            ))}
+
+            {/* Other notes of the active chord */}
+            {chordTones.map((tone) => {
+              const cx = getFretCenterX(tone.position!.fret);
+              const cy = getStringY(tone.position!.string);
+              return (
+                <g key={`chord-${tone.position!.string}`} filter="url(#epart-active-glow)">
+                  <circle
+                    cx={cx}
+                    cy={cy}
+                    r={13.5}
+                    fill={theme.intervals.active}
+                    stroke={theme.intervals.activeStroke}
+                    strokeWidth={2.2}
+                  />
+                  <text
+                    x={cx}
+                    y={cy + 4}
+                    textAnchor="middle"
+                    fill={theme.intervals.activeText}
+                    fontFamily="JetBrains Mono, monospace"
+                    fontSize="10.5"
+                    fontWeight="800"
+                  >
+                    {effectiveLabelMode === 'degree' && tone.degree
+                      ? tone.degree
+                      : noteClassOnly(tone.pitch)}
+                  </text>
+                  {scaffolding.showFingering && tone.finger !== undefined && (
+                    <g transform={`translate(${cx + 12}, ${cy - 12})`}>
+                      <circle
+                        r={8}
+                        fill={theme.intervals.root}
+                        stroke={theme.intervals.activeStroke}
+                        strokeWidth={1.4}
+                      />
+                      <text
+                        y={3.2}
+                        textAnchor="middle"
+                        fill={theme.intervals.noteTextLight}
+                        fontFamily="JetBrains Mono, monospace"
+                        fontSize="9"
+                        fontWeight="800"
+                      >
+                        {tone.finger}
+                      </text>
+                    </g>
+                  )}
+                </g>
+              );
+            })}
 
             {/* LAYER 2 (Foreground): Exact Currently Played Note (or Guide Bass note) + Finger */}
             {activePos && activePos.fret <= MAX_DISPLAY_FRET && (

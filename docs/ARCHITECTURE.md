@@ -11,7 +11,7 @@ Este documento descreve a arquitetura técnica do **e-partitura**, detalhando a 
 2. **Altura Real (*Concert Pitch*) como Fonte Única de Verdade:**
    Internamente e na DSL `.epart.yaml`, toda nota é armazenada em sua altura sonora real (`B0 = MIDI 23`, `E1 = MIDI 28`, `A1 = MIDI 33`, `D2 = MIDI 38`, `G2 = MIDI 43`). A transposição de `+1 oitava` (`8vb`) para a clave de fá existe apenas na camada de exibição (`displayPitch` / `ScoreView`), garantindo coerência 1:1 entre MIDI, áudio, braço físico e validador.
 3. **Ciclo Fechado Agente-First:**
-   Agentes de IA consultam guias curtos em `knowledge/bass/`, escrevem `.epart.yaml` em `studies/` e executam `epart validate` (com saída textual ou JSON estruturado) até zerar erros bloqueantes. O estúdio web observa a pasta `studies/` e reflete as alterações imediatamente via HMR.
+   Agentes de IA consultam guias curtos em `knowledge/`, escrevem `.epart.yaml` em `studies/` e executam `epart validate` (com saída textual ou JSON estruturado) até zerar erros bloqueantes. O estúdio web observa a pasta `studies/` e reflete as alterações imediatamente via HMR.
 4. **Zero Cores *Hardcoded* (Design Tokens Tipados):**
    Toda a estética — interface CSS, SVG do braço e elementos SVG desenhados pelo VexFlow — consome um único objeto tipado `ThemeTokens` sincronizado com variáveis CSS (`--epart-*`).
 5. **Áudio Resiliente e Sincronizado:**
@@ -26,7 +26,7 @@ O projeto utiliza **npm workspaces** com TypeScript compartilhado (`tsconfig.bas
 ```mermaid
 flowchart TD
     subgraph Knowledge["Base de Conhecimento & Estudos"]
-        KB["knowledge/bass/*.md"]
+        KB["knowledge/**/*.md"]
         Studies["studies/*.epart.yaml"]
     end
 
@@ -95,14 +95,16 @@ flowchart LR
 - **`types.ts`**
   Define todo o modelo de domínio imutável: `InstrumentId`, `InstrumentProfile`, `ParsedToken`, `ResolvedNoteEvent`, `ChordSegment`, `FretboardHighlight`, `ResolvedMeasure`, `EpartDocument`, `ValidationIssue`, `ValidationResult`, `BackingStyle`, `CompInstrument` e eventos de acompanhamento (`DrumHitEvent`, `CompChordEvent`).
 - **`instruments.ts`**
-  Define os perfis físicos de `bass_5_beadg` (`B0–G2`, 24 casas, `displayOctaveShift: +1`) e `bass_4_eadg` (`E1–G2`, 24 casas). Fornece funções puras de conversão e ergonomia:
+  Define os perfis físicos de `bass_5_beadg` (`B0–G2`, 24 casas, `displayOctaveShift: +1`) e `bass_4_eadg` (`E1–G2`, 24 casas), da guitarra, do violão e do piano (`strings` vazio, `clef: 'grand'`). Fornece funções puras de conversão e ergonomia:
   - `fretToMidi`, `midiToPitch`, `pitchToMidi`, `toDisplayPitch`
   - `findPositionsForPitch` (todas as casas equivalentes no braço)
-  - `suggestPosition` (escolhe automaticamente a posição mais próxima da casa âncora atual quando o token omite `@corda+casa`).
+  - `suggestPosition` (escolhe automaticamente a posição mais próxima da casa âncora atual quando o token omite `@corda+casa`)
+  - `suggestChordPositions` (acomoda um acorde com uma nota por corda, o mais compacto possível)
+  - `eventTones` (todas as notas de um evento; use-a em vez de ler só `event.pitch`).
 - **`token-parser.ts`**
   Implementa o lexer/parser da gramática compacta:
   `[PITCH | @STRING+FRET][/DUR[.]][@STRING+FRET][:FINGER][[TECH]][_]`
-  Mantém estado de *carry-over* de duração dentro do compasso, suporta tercinas (`t`), pontuações (`.`), pausas (`r`), *ghost notes* (`x`) e ligaduras (`_`).
+  Mantém estado de *carry-over* de duração dentro do compasso, suporta tercinas (`t`), pontuações (`.`), pausas (`r`), *ghost notes* (`x`) e ligaduras (`_`). Acordes unem notas com `+`: a primeira é o próprio evento e as demais ficam em `chordNotes`.
 - **`harmony.ts`**
   Integra a biblioteca `tonal` para:
   - `parseChordSpecs` / `resolveChord` / `resolveScale` / `inferScaleForChord` (incluindo múltiplos acordes com duração explícita por compasso como `"Dm7(2) G7(2)"`).
@@ -114,7 +116,9 @@ flowchart LR
 - **`validator.ts`**
   Combina os erros estruturais do parser com validações musicais/físicas e heurísticas ergonômicas:
   - **Erros (`severity: 'error'`):** `YAML_SYNTAX`, `SCHEMA_ERROR`, `TOKEN_SYNTAX`, `INVALID_CHORD`, `INVALID_SCALE`, `INVALID_STRING`, `FRET_OUT_OF_RANGE`, `PITCH_FRET_MISMATCH` (com sugestão de correção calculada), `MEASURE_DURATION_MISMATCH` (soma rítmica ≠ fórmula de compasso).
-  - **Avisos (`severity: 'warning'`):** `ERGONOMIC_STRETCH` (abertura > 4 casas em notas consecutivas rápidas), `ERGONOMIC_JUMP` (salto > 7 casas em semicolcheias sem técnica de slide), `ERGONOMIC_FINGERING` (inconsistência entre dedo e sentido das casas).
+  - **Avisos (`severity: 'warning'`):** `ERGONOMIC_STRETCH` (abertura > 4 casas em notas consecutivas rápidas), `ERGONOMIC_JUMP` (salto > 7 casas em semicolcheias sem técnica de slide), `ERGONOMIC_FINGERING` (inconsistência entre dedo e sentido das casas), `ERGONOMIC_CHORD` (acorde largo demais para uma mão).
+- **`measure-edit.ts`**
+  `replaceMeasures` troca compassos direto no texto do YAML, sem alterar comentários nem formatação do resto do arquivo.
 - **`backing-patterns.ts`**
   Gera eventos determinísticos de bateria (`kick`, `snare`, `rimshot`, `hihat`, `ride`, `click`, `click_accent`) e *comping* harmônico para cada estilo (`metronome_only`, `pop_rock`, `bossa`, `funk`, `jazz_swing`, `ballad`), adaptados à fórmula de compasso (`4/4`, `3/4`, `6/8`, etc.).
 - **`importers/chords.ts`, `importers/presets.ts` e `importers/midi.ts`**
@@ -169,6 +173,8 @@ sequenceDiagram
 Endpoints expostos durante `npm run dev`:
 - **`GET /api/studies`**: lê, valida e retorna todos os `.epart.yaml` ordenados naturalmente.
 - **`POST /api/studies`**: recebe `{ title?, filename?, yaml }`, executa `validateEpartYaml(yaml)` (retorna `400` se inválido), sanitiza o nome do arquivo (`sanitizeStudyFilename`) com verificação estrita de contenção de caminho (`targetPath.startsWith(studiesDir + path.sep)`), grava em `studies/` e dispara `epart:studies-updated`.
+- **`PUT /api/studies`**: recebe `{ relativePath, yaml, expectedYaml }` e regrava o estudo só se o arquivo ainda tiver o conteúdo esperado (senão, `409`).
+- **`POST /api/generate`** e **`POST /api/edit`**: criam e alteram estudos com o Claude (seção 7).
 - **Módulo virtual `virtual:epart-studies`**: pré-carrega os estudos validados também para a build estática de produção (`npm run build`).
 
 ### 5.2. Arquitetura de Temas & Design Tokens (`src/theme/`)
@@ -198,7 +204,7 @@ flowchart LR
     end
 
     Engine --> Scheduler
-    Loop --> BassBus["bassGain (smplr electric_bass_finger | Synth)"]
+    Loop --> BassBus["bassGain (instrumento do estudo via smplr | Synth)"]
     Loop --> CompBus["compGain (smplr rhodes/guitar | Synth)"]
     Loop --> DrumBus["drumsGain (Bateria/Metrônomo Synth)"]
     Loop --> CountInBus["countInGain (Click 1-2-3-4)"]
@@ -230,8 +236,10 @@ Detalhes-chave do `AudioEngine.ts`:
 | `TopBar.tsx` | Toggles instantâneos de *scaffolding* (`Partitura`, `Tablatura`, `Braço`, `Nomes`, `Graus`, `Dedilhado`, `Cifras/Dicas`), indicador de hot-reload, alternância para o Toque Livre e seletor de tema. |
 | `Sidebar.tsx` | Biblioteca de estudos com filtro por modo (`Todos` / `Estudo` / `Backing`), badges de instrumento/BPM/tom/diagnósticos e botão `Toque Livre`. |
 | `LiveLab.tsx` | Toque Livre: laboratório ao vivo, em memória, com presets, cifra livre, salvamento sob demanda em `studies/`, fila da próxima progressão e evolução automática por volta (lógica pura em `src/live-lab.ts`). |
-| `FretboardView.tsx` | SVG responsivo de 4 ou 5 cordas (`0–20` casas) com camada de fundo (mapa harmônico colorido por grau + filtro de região) e camada de frente (nota ativa + dedilhado). |
-| `ScoreView.tsx` | Renderização VexFlow SVG da clave de fá (`8vb`) + tablatura alinhada, armadura de clave, acidentes por compasso, quiálteras, ligaduras, overlays didáticos e *chord chart* interativo no modo `backing`. |
+| `KeyboardView.tsx` | Teclado de 88 teclas com o acorde/escala atual e as notas de cada mão; substitui o braço no piano. |
+| `StudyChat.tsx` | Conversa sobre o estudo aberto, com alteração de compassos selecionados e desfazer. |
+| `FretboardView.tsx` | SVG responsivo de 4 a 6 cordas (`0–20` casas) com camada de fundo (mapa harmônico colorido por grau + filtro de região) e camada de frente (nota ativa + dedilhado). |
+| `ScoreView.tsx` | Renderização VexFlow SVG da pauta (clave de fá, de sol ou sistema duplo do piano) + tablatura alinhada, armadura de clave, acidentes por compasso, quiálteras, ligaduras, overlays didáticos e *chord chart* interativo no modo `backing`. |
 | `TransportBar.tsx` | Play/Pause/Stop, indicador de contagem/compasso/volta, slider e input de BPM, configuração de Rampa de BPM, *count-in*, seletores de loop e mixer de 3 canais com *Mute* individual. |
 | `DiagnosticsPanel.tsx` | Exibe erros bloqueantes e avisos ergonômicos com código, linha, compasso, token e sugestão de correção. |
 
@@ -252,11 +260,11 @@ Configuração central em `vitest.config.ts`, apontando o alias `@epart/core` di
 A separação atual foi desenhada para evoluir sem refatoração do núcleo:
 
 1. **Novos Temas:** basta adicionar uma entrada em `apps/web/src/theme/themes.ts` respeitando `ThemeTokens` e registrá-la em `ThemeId`.
-2. **Novos Instrumentos (Violão, Guitarra, Piano):**
-   - Adicionar novo `InstrumentProfile` em `packages/core/src/instruments.ts`.
-   - Criar `knowledge/<instrumento>/` seguindo a mesma estrutura modular de `knowledge/bass/`.
-   - Adaptar `FretboardView` (ou adicionar um visualizador específico, como teclado para piano) consumindo o mesmo `EpartDocument`.
+2. **Novos Instrumentos:**
+   - Adicionar o id em `INSTRUMENT_IDS` (`types.ts`) e o `InstrumentProfile` em `instruments.ts`; seletores, CLI e validador o reconhecem a partir daí.
+   - Escolher o timbre em `LEAD_SOUNDS` (`AudioEngine.ts`).
+   - Para uma família nova, criar `knowledge/<família>/`, carregada pela IA junto com `dsl-spec.md`.
 3. **Painel de IA Embutido (Fase 2 — Visão A):**
-   - **Pronto:** `vite-plugin-ai.ts` expõe `POST /api/generate` no servidor dev e monta o prompt com `knowledge/bass/`; `ai/claude.ts` fala com a API.
-   - **Pronto:** `ai/study-generator.ts` executa `validateEpartYaml()` em loop de autocorreção (até 3 tentativas), sem depender da rede; o painel `StudyGenerator.tsx` salva e abre o resultado.
-   - **A fazer:** suportar edição localizada por compasso reutilizando o mesmo formato YAML e recarregamento instantâneo do estúdio.
+   - `vite-plugin-ai.ts` expõe `POST /api/generate` e `POST /api/edit` no servidor dev e monta o prompt com os guias do instrumento; `ai/claude.ts` fala com a API.
+   - `ai/study-generator.ts` executa `validateEpartYaml()` em loop de autocorreção (até 3 tentativas), sem depender da rede. Erros precisam ser corrigidos; avisos de ergonomia também voltam para a IA, mas não invalidam o resultado.
+   - `ai/study-editor.ts` responde sobre um estudo existente e, com compassos selecionados, pede só esses compassos e os encaixa com `replaceMeasures`.

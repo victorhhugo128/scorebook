@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import type { InstrumentId } from '@epart/core';
+import { INSTRUMENT_LIST, type InstrumentId } from '@epart/core';
 import type { SaveStudyResponse } from '../hooks/useStudies';
 
 export interface StudyGeneratorProps {
@@ -84,8 +84,11 @@ export const StudyGenerator: React.FC<StudyGeneratorProps> = ({ onSave, onCreate
           disabled={busy}
           onChange={(e) => setInstrument(e.target.value as InstrumentId)}
         >
-          <option value="bass_5_beadg">5 cordas</option>
-          <option value="bass_4_eadg">4 cordas</option>
+          {INSTRUMENT_LIST.map(({ id, label }) => (
+            <option key={id} value={id}>
+              {label}
+            </option>
+          ))}
         </select>
         {busy ? (
           <button type="button" className="btn btn-sm" onClick={() => abortRef.current?.abort()}>

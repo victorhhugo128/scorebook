@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   BACKING_STYLE_LIST,
+  INSTRUMENT_LIST,
   getBackingStyleInfo,
   MUSICAL_KEYS,
   PRESET_CATEGORY_LABELS,
@@ -11,6 +12,7 @@ import {
   type GeneratorComplexity,
   type GeneratorMode,
   type GuideBassMode,
+  type InstrumentId,
   type ProgressionPresetCategory,
   type ProgressionPresetInfo,
 } from '@epart/core';
@@ -425,15 +427,23 @@ export const LiveLab: React.FC<LiveLabProps> = ({
         </div>
 
         <div className="builder-controls-grid">
-          <Segmented
-            label="Instrumento"
-            options={[
-              ['bass_5_beadg', '5 Cordas'],
-              ['bass_4_eadg', '4 Cordas'],
-            ]}
-            value={sound.instrument}
-            onSelect={(instrument) => setSound({ instrument })}
-          />
+          <div className="builder-field">
+            <label className="builder-label" htmlFor="lab-instrument">
+              Instrumento
+            </label>
+            <select
+              id="lab-instrument"
+              className="builder-select"
+              value={sound.instrument}
+              onChange={(e) => setSound({ instrument: e.target.value as InstrumentId })}
+            >
+              {INSTRUMENT_LIST.map(({ id, label }) => (
+                <option key={id} value={id}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </div>
           <div className="builder-field">
             <label className="builder-label" htmlFor="lab-style">
               Estilo &amp; Batida
@@ -487,7 +497,7 @@ export const LiveLab: React.FC<LiveLabProps> = ({
           </div>
           <div className="builder-field">
             <label className="builder-label" htmlFor="lab-guide-bass">
-              Baixo-Guia
+              {sound.instrument.startsWith('bass') ? 'Baixo-Guia' : 'Linha-Guia'}
             </label>
             <select
               id="lab-guide-bass"

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { Command } from 'commander';
-import type { BackingStyle, CompInstrument, InstrumentId } from '@epart/core';
+import { INSTRUMENT_IDS, type BackingStyle, type CompInstrument, type InstrumentId } from '@epart/core';
 import {
   runFromChordsCommand,
   runInfoCommand,
@@ -41,7 +41,7 @@ program
   .description('Converte uma progressão de cifras em um arquivo .epart.yaml (mode: backing)')
   .argument('<progression>', 'Progressão de acordes (ex.: "| Dm7 | G7 | Cmaj7 | A7 |")')
   .option('--key <key>', 'Tonalidade (ex.: C, G, Bb, Am)')
-  .option('--instrument <id>', 'Instrumento (bass_5_beadg | bass_4_eadg)', 'bass_5_beadg')
+  .option('--instrument <id>', `Instrumento (${INSTRUMENT_IDS.join(' | ')})`, 'bass_5_beadg')
   .option(
     '--style <style>',
     'Estilo de acompanhamento (metronome_only | pop_rock | bossa | funk | jazz_swing | ballad)',

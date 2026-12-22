@@ -19,9 +19,11 @@ import {
 } from 'vexflow';
 import {
   analyzeChordFunction,
+  eventTones,
   type DurationDenom,
   type EpartDocument,
   type HarmonicFunctionInfo,
+  type InstrumentProfile,
   type ResolvedMeasure,
   type ResolvedNoteEvent,
 } from '@epart/core';
@@ -34,6 +36,8 @@ export interface ScoreViewProps {
   activeMeasureIndex: number;
   activeBeat: number;
   activeEventId: string | null;
+  /** Left-hand event being played, on two-staff instruments. */
+  activeLeftEventId?: string | null;
   isPlaying: boolean;
   loopEnabled: boolean;
   loopStart: number;
@@ -137,6 +141,46 @@ function formatTechniqueLabel(techniques: ResolvedNoteEvent['techniques']): stri
   return labels.join(' ');
 }
 
+const CLEF_LABELS: Record<InstrumentProfile['clef'], string> = {
+  bass: 'Clave de Fá 8vb',
+  treble: 'Clave de Sol 8vb',
+  grand: 'Claves de Sol e Fá',
+};
+
+/** Middle line of each staff, where rests and ghost notes sit. */
+const CLEF_CENTER = { bass: 'd/3', treble: 'b/4' };
+
+/** Labels of all notes in an event, lowest first and without repeats. */
+function joinToneLabels(labels: Array<string | number | undefined>): string {
+  return [...new Set(labels.filter((label) => label !== undefined && label !== ''))].join(' ');
+}
+
+/** Tones of an event from the lowest to the highest, the order VexFlow needs. */
+function tonesLowToHigh(event: ResolvedNoteEvent) {
+  return eventTones(event).sort((a, b) => (a.midi ?? 0) - (b.midi ?? 0));
+}
+
+/** Complete groups of three equal triplet notes, as event indices. */
+function findTriplets(events: ResolvedNoteEvent[]): number[][] {
+  const groups: number[][] = [];
+  let i = 0;
+  while (i < events.length) {
+    const { triplet, denom } = events[i].duration;
+    const group = [i];
+    while (
+      triplet &&
+      group.length < 3 &&
+      events[i + group.length]?.duration.triplet &&
+      events[i + group.length].duration.denom === denom
+    ) {
+      group.push(i + group.length);
+    }
+    if (group.length === 3) groups.push(group);
+    i += group.length;
+  }
+  return groups;
+}
+
 interface MeasureRenderMeta {
   measureIndex: number;
   width: number;
@@ -158,6 +202,7 @@ interface SingleMeasureSvgProps {
   isPlaying: boolean;
   activeBeat: number;
   activeEventId: string | null;
+  activeLeftEventId: string | null;
   inLoop: boolean;
   onMeasureClick: (measureIndex: number, shiftKey: boolean) => void;
 }
@@ -175,6 +220,7 @@ const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
     isPlaying,
     activeBeat,
     activeEventId,
+    activeLeftEventId,
     inLoop,
     onMeasureClick,
   }) => {
@@ -182,21 +228,27 @@ const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
     const [meta, setMeta] = useState<MeasureRenderMeta | null>(null);
 
     const showScore = scaffolding.showScore;
-    const showTab = scaffolding.showTab;
-    const numStrings = document.instrumentProfile.strings.length;
+    const { clef, displayOctaveShift, strings } = document.instrumentProfile;
+    const numStrings = strings.length;
+    const showTab = scaffolding.showTab && numStrings > 0;
+    const isGrand = clef === 'grand';
+    // Treble parts carry chords and high notes, which need room above the staff
+    const headroom = showScore && clef !== 'bass' ? 20 : 0;
     const vexKeySig = normalizeKeyForVexFlow(document.key);
 
     const svgHeight = useMemo(() => {
       const topPadding = 6;
-      const scoreHeight = showScore ? 108 : 0;
-      const tabHeight = showTab ? (numStrings === 5 ? 92 : 80) : 0;
+      const scoreHeight = showScore ? (isGrand ? 216 : 108) : 0;
+      const tabHeight = showTab ? 28 + numStrings * 13 : 0;
       const overlayExtra =
         (scaffolding.showNoteNames ? 16 : 0) +
         (scaffolding.showDegrees ? 16 : 0) +
         (scaffolding.showFingering ? 14 : 0);
-      return topPadding + scoreHeight + tabHeight + overlayExtra + 18;
+      return topPadding + headroom + scoreHeight + tabHeight + overlayExtra + 18;
     }, [
       showScore,
+      isGrand,
+      headroom,
       showTab,
       numStrings,
       scaffolding.showNoteNames,
@@ -222,30 +274,33 @@ const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
       context.setFillStyle(theme.score.noteFill);
       context.setBackgroundFillStyle(theme.score.bg);
 
-      const topY = 4;
+      const topY = 4 + headroom;
       const scoreY = topY;
       const tabY = showScore ? scoreY + 106 : topY + 14;
 
-      let stave: Stave | null = null;
-      let tabStave: TabStave | null = null;
-
-      if (showScore) {
-        stave = new Stave(0, scoreY, measureWidth);
-        stave.setStyle({
+      const createStave = (y: number, staveClef: 'bass' | 'treble'): Stave => {
+        const created = new Stave(0, y, measureWidth);
+        created.setStyle({
           strokeStyle: theme.score.staffLine,
           fillStyle: theme.score.noteFill,
         });
         if (isFirstInRow) {
-          stave.addClef('bass');
+          created.addClef(staveClef);
           if (vexKeySig) {
-            stave.addKeySignature(vexKeySig);
+            created.addKeySignature(vexKeySig);
           }
         }
         if (isFirstOverall) {
-          stave.addTimeSignature(document.time.raw);
+          created.addTimeSignature(document.time.raw);
         }
-        stave.setContext(context).draw();
-      }
+        created.setContext(context).draw();
+        return created;
+      };
+
+      const mainClef = isGrand ? 'treble' : clef;
+      const stave = showScore ? createStave(scoreY, mainClef) : null;
+      const leftStave = showScore && isGrand ? createStave(scoreY + 106, 'bass') : null;
+      let tabStave: TabStave | null = null;
 
       if (showTab) {
         tabStave = new TabStave(0, tabY, measureWidth, {
@@ -271,6 +326,18 @@ const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
         tabStave.setNoteStartX(alignedStartX);
       }
 
+      if (stave && leftStave) {
+        const startX = Math.max(stave.getNoteStartX(), leftStave.getNoteStartX());
+        stave.setNoteStartX(startX);
+        leftStave.setNoteStartX(startX);
+        if (isFirstInRow) {
+          const connector = new StaveConnector(stave, leftStave);
+          connector.setType('singleLeft');
+          connector.setStyle({ strokeStyle: theme.score.staffLine, fillStyle: theme.score.staffLine });
+          connector.setContext(context).draw();
+        }
+      }
+
       if (stave && tabStave && isFirstInRow) {
         const connector = new StaveConnector(stave, tabStave);
         connector.setType('singleLeft');
@@ -289,10 +356,11 @@ const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
       const keyAccMap = vexKeySig ? KEY_SIGNATURE_ACCIDENTALS[vexKeySig] ?? {} : {};
       const activeAccidentalState = new Map<string, string>();
 
-      const getRequiredAccidental = (displayPitch: string): string | null => {
+      // Accidentals apply per staff
+      const getRequiredAccidental = (displayPitch: string, staff: string): string | null => {
         const parts = parsePitchParts(displayPitch);
         if (!parts) return null;
-        const slot = `${parts.letter}${parts.octave}`;
+        const slot = `${staff}:${parts.letter}${parts.octave}`;
         const current = activeAccidentalState.has(slot)
           ? activeAccidentalState.get(slot)!
           : keyAccMap[parts.letter] ?? '';
@@ -324,95 +392,93 @@ const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
         note.addModifier(ann, 0);
       };
 
+      const getRoleColor = (role: ResolvedNoteEvent['role']): string =>
+        scaffolding.showDegrees && role ? getIntervalColor(theme, role) : theme.score.noteFill;
+
+      /** Degree, note name and finger; chords list theirs from the lowest note up. */
+      const attachScaffolding = (note: StaveNote | TabNote, ev: ResolvedNoteEvent) => {
+        const tones = tonesLowToHigh(ev);
+        const isChord = tones.length > 1;
+        const degree = joinToneLabels(tones.map((t) => t.degree));
+        const names = joinToneLabels(tones.map((t) => pitchClassLabel(t.pitch)));
+        const fingers = isChord
+          ? tones.flatMap((t) => (t.finger === undefined ? [] : [t.finger])).join(' ')
+          : String(ev.finger ?? '');
+        const { BOTTOM, TOP } = Annotation.VerticalJustify;
+        if (scaffolding.showDegrees && degree) {
+          const color = isChord ? theme.score.text : getIntervalColor(theme, ev.role);
+          attachAnnotation(note, degree, color, BOTTOM, isChord ? 9 : 10, '700');
+        }
+        if (scaffolding.showNoteNames && names) {
+          attachAnnotation(note, names, theme.score.text, BOTTOM, isChord ? 9 : 9.5, '600');
+        }
+        if (scaffolding.showFingering && fingers) {
+          attachAnnotation(note, fingers, theme.score.fingerText, TOP, 9.5, '700');
+        }
+      };
+
+      const createStaveNote = (ev: ResolvedNoteEvent, staveClef: 'bass' | 'treble'): StaveNote => {
+        const isRest = ev.kind === 'rest';
+        const tones = tonesLowToHigh(ev).filter((t) => t.displayPitch);
+        let keys = tones.map((t) => toVexKey(t.displayPitch!));
+        if (keys.length === 0) {
+          keys = [ev.kind === 'ghost' ? `${CLEF_CENTER[staveClef]}/x2` : CLEF_CENTER[staveClef]];
+        }
+
+        const sn = new StaveNote({
+          clef: staveClef,
+          keys,
+          duration: durationToVex(ev.duration.denom, ev.duration.dotted, isRest),
+          auto_stem: !isRest,
+        });
+        sn.setAttribute('id', `vf-score-${ev.id}`);
+
+        if (isRest) {
+          sn.setStyle({ fillStyle: theme.score.restFill, strokeStyle: theme.score.restFill });
+        } else {
+          sn.setStyle({ fillStyle: getRoleColor(ev.role), strokeStyle: theme.score.noteStroke });
+          keys.forEach((_, keyIdx) => {
+            const color = getRoleColor(tones[keyIdx]?.role);
+            sn.setKeyStyle(keyIdx, { fillStyle: color, strokeStyle: color });
+          });
+        }
+
+        if (ev.duration.dotted) {
+          Dot.buildAndAttach([sn], { all: true });
+        }
+
+        tones.forEach((tone, keyIdx) => {
+          const neededAcc = getRequiredAccidental(tone.displayPitch!, staveClef);
+          if (!neededAcc) return;
+          const acc = new Accidental(neededAcc);
+          const color = getRoleColor(tone.role);
+          acc.setStyle({ fillStyle: color, strokeStyle: color });
+          sn.addModifier(acc, keyIdx);
+        });
+
+        if (ev.techniques.includes('.')) {
+          const art = new Articulation('a.').setPosition(3);
+          art.setStyle({ fillStyle: theme.score.noteFill, strokeStyle: theme.score.noteFill });
+          sn.addModifier(art, 0);
+        }
+
+        const techLabel = formatTechniqueLabel(ev.techniques);
+        if (techLabel) {
+          attachAnnotation(sn, techLabel, theme.score.chordText, Annotation.VerticalJustify.TOP, 9, '700');
+        }
+        attachScaffolding(sn, ev);
+        return sn;
+      };
+
+      const leftEvents = leftStave ? (measure.leftEvents ?? []) : [];
+      const leftNotes = leftEvents.map((ev) => createStaveNote(ev, 'bass'));
+
       events.forEach((ev, idx) => {
         const isRest = ev.kind === 'rest';
         const isGhost = ev.kind === 'ghost';
-        const vexDur = durationToVex(ev.duration.denom, ev.duration.dotted, isRest);
-        const roleColor =
-          scaffolding.showDegrees && ev.role
-            ? getIntervalColor(theme, ev.role)
-            : theme.score.noteFill;
 
         if (showScore) {
-          let key = 'd/3';
-          if (ev.kind === 'note' && ev.displayPitch) {
-            key = toVexKey(ev.displayPitch);
-          } else if (isGhost) {
-            key = 'd/3/x2';
-          }
-
-          const sn = new StaveNote({
-            clef: 'bass',
-            keys: [key],
-            duration: vexDur,
-            auto_stem: !isRest,
-          });
-          sn.setAttribute('id', `vf-score-${ev.id}`);
-
-          if (isRest) {
-            sn.setStyle({ fillStyle: theme.score.restFill, strokeStyle: theme.score.restFill });
-          } else {
-            sn.setStyle({ fillStyle: roleColor, strokeStyle: theme.score.noteStroke });
-            sn.setKeyStyle(0, { fillStyle: roleColor, strokeStyle: roleColor });
-          }
-
-          if (ev.duration.dotted) {
-            Dot.buildAndAttach([sn], { all: true });
-          }
-
-          if (ev.kind === 'note' && ev.displayPitch) {
-            const neededAcc = getRequiredAccidental(ev.displayPitch);
-            if (neededAcc) {
-              const acc = new Accidental(neededAcc);
-              acc.setStyle({ fillStyle: roleColor, strokeStyle: roleColor });
-              sn.addModifier(acc, 0);
-            }
-          }
-
-          if (ev.techniques.includes('.')) {
-            const art = new Articulation('a.').setPosition(3);
-            art.setStyle({ fillStyle: theme.score.noteFill, strokeStyle: theme.score.noteFill });
-            sn.addModifier(art, 0);
-          }
-
-          const techLabel = formatTechniqueLabel(ev.techniques);
-          if (techLabel) {
-            attachAnnotation(sn, techLabel, theme.score.chordText, Annotation.VerticalJustify.TOP, 9, '700');
-          }
-
-          if (!isRest) {
-            if (scaffolding.showDegrees && ev.degree) {
-              attachAnnotation(
-                sn,
-                ev.degree,
-                getIntervalColor(theme, ev.role),
-                Annotation.VerticalJustify.BOTTOM,
-                10,
-                '700',
-              );
-            }
-            if (scaffolding.showNoteNames && ev.pitch) {
-              attachAnnotation(
-                sn,
-                pitchClassLabel(ev.pitch),
-                theme.score.text,
-                Annotation.VerticalJustify.BOTTOM,
-                9.5,
-                '600',
-              );
-            }
-            if (scaffolding.showFingering && ev.finger !== undefined) {
-              attachAnnotation(
-                sn,
-                String(ev.finger),
-                theme.score.fingerText,
-                Annotation.VerticalJustify.TOP,
-                9.5,
-                '700',
-              );
-            }
-          }
-
+          const sn = createStaveNote(ev, mainClef);
           staveNotes.push(sn);
           eventIndexToStaveNote.set(idx, sn);
         }
@@ -425,12 +491,19 @@ const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
           } else if (isGhost) {
             const strNum = ev.position ? (stringIndexMap.get(ev.position.string) ?? 2) : 2;
             positions = [{ str: strNum, fret: 'X' }];
-          } else if (ev.position) {
-            const strNum = stringIndexMap.get(ev.position.string) ?? 1;
-            positions = [{ str: strNum, fret: ev.position.fret }];
           } else {
-            positions = [{ str: 1, fret: '?' }];
+            positions = eventTones(ev).flatMap(({ position }) =>
+              position
+                ? [{ str: stringIndexMap.get(position.string) ?? 1, fret: position.fret }]
+                : [],
+            );
+            if (positions.length === 0) positions = [{ str: 1, fret: '?' }];
           }
+          const tabColor = isRest
+            ? 'transparent'
+            : ev.chordNotes
+              ? theme.score.noteFill
+              : getRoleColor(ev.role);
 
           const tn = new TabNote({
             positions,
@@ -438,42 +511,11 @@ const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
           });
           tn.setAttribute('id', `vf-tab-${ev.id}`);
           tn.setStyle({
-            fillStyle: isRest ? 'transparent' : roleColor,
-            strokeStyle: isRest ? 'transparent' : roleColor,
+            fillStyle: tabColor,
+            strokeStyle: tabColor,
           });
 
-          if (!showScore && !isRest) {
-            if (scaffolding.showDegrees && ev.degree) {
-              attachAnnotation(
-                tn,
-                ev.degree,
-                getIntervalColor(theme, ev.role),
-                Annotation.VerticalJustify.BOTTOM,
-                10,
-                '700',
-              );
-            }
-            if (scaffolding.showNoteNames && ev.pitch) {
-              attachAnnotation(
-                tn,
-                pitchClassLabel(ev.pitch),
-                theme.score.text,
-                Annotation.VerticalJustify.BOTTOM,
-                9.5,
-                '600',
-              );
-            }
-            if (scaffolding.showFingering && ev.finger !== undefined) {
-              attachAnnotation(
-                tn,
-                String(ev.finger),
-                theme.score.fingerText,
-                Annotation.VerticalJustify.TOP,
-                9.5,
-                '700',
-              );
-            }
-          }
+          if (!showScore) attachScaffolding(tn, ev);
 
           tabNotes.push(tn);
           eventIndexToTabNote.set(idx, tn);
@@ -481,44 +523,16 @@ const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
       });
 
       // Group triplets
-      const scoreTuplets: Tuplet[] = [];
-      const tabTuplets: Tuplet[] = [];
-      let i = 0;
-      while (i < events.length) {
-        if (events[i].duration.triplet) {
-          const denom = events[i].duration.denom;
-          const groupIndices: number[] = [];
-          while (
-            i < events.length &&
-            events[i].duration.triplet &&
-            events[i].duration.denom === denom &&
-            groupIndices.length < 3
-          ) {
-            groupIndices.push(i);
-            i++;
-          }
-          if (groupIndices.length === 3) {
-            if (showScore) {
-              const group = groupIndices
-                .map((gi) => eventIndexToStaveNote.get(gi))
-                .filter((n): n is StaveNote => Boolean(n));
-              if (group.length === 3) {
-                scoreTuplets.push(new Tuplet(group));
-              }
-            }
-            if (showTab) {
-              const group = groupIndices
-                .map((gi) => eventIndexToTabNote.get(gi))
-                .filter((n): n is TabNote => Boolean(n));
-              if (group.length === 3) {
-                tabTuplets.push(new Tuplet(group));
-              }
-            }
-          }
-        } else {
-          i++;
-        }
-      }
+      const triplets = findTriplets(events);
+      const scoreTuplets = showScore
+        ? triplets.map((group) => new Tuplet(group.map((idx) => staveNotes[idx])))
+        : [];
+      const tabTuplets = showTab
+        ? triplets.map((group) => new Tuplet(group.map((idx) => tabNotes[idx])))
+        : [];
+      const leftTuplets = findTriplets(leftEvents).map(
+        (group) => new Tuplet(group.map((idx) => leftNotes[idx])),
+      );
 
       // Format voices together so Score and Tab align vertically
       const voicesToFormat: Voice[] = [];
@@ -547,6 +561,17 @@ const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
         voicesToFormat.push(tabVoice);
       }
 
+      let leftVoice: Voice | null = null;
+      if (leftStave && leftNotes.length > 0) {
+        leftNotes.forEach((sn) => sn.setStave(leftStave));
+        leftVoice = new Voice({
+          num_beats: document.time.numerator,
+          beat_value: document.time.denominator,
+        }).setStrict(false);
+        leftVoice.addTickables(leftNotes);
+        leftVoice.setStave(leftStave);
+      }
+
       const noteStartX =
         stave && tabStave
           ? Math.max(stave.getNoteStartX(), tabStave.getNoteStartX())
@@ -557,9 +582,12 @@ const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
           : (stave ?? tabStave)?.getNoteEndX() ?? measureWidth - 10;
       const formatWidth = Math.max(60, noteEndX - noteStartX - 18);
 
-      if (voicesToFormat.length > 0) {
+      if (voicesToFormat.length > 0 || leftVoice) {
         const formatter = new Formatter();
-        formatter.joinVoices(voicesToFormat).format(voicesToFormat, formatWidth);
+        if (voicesToFormat.length > 0) formatter.joinVoices(voicesToFormat);
+        // Aligned in time with the other staff, but with its own accidentals and dots
+        if (leftVoice) formatter.joinVoices([leftVoice]);
+        formatter.format(leftVoice ? [...voicesToFormat, leftVoice] : voicesToFormat, formatWidth);
 
         // Guarantee pixel-exact horizontal pairing between each StaveNote and its TabNote
         // (even when accidentals, dots, or multi-digit fret widths introduce small shifts)
@@ -578,34 +606,48 @@ const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
         }
       }
 
-      if (stave && scoreVoice) {
-        const beams = Beam.generateBeams(staveNotes, {
+      const tieIndices = (from: ResolvedNoteEvent, to: ResolvedNoteEvent): number[] =>
+        Array.from(
+          { length: Math.max(1, Math.min(eventTones(from).length, eventTones(to).length)) },
+          (_, toneIdx) => toneIdx,
+        );
+
+      const drawStaveVoice = (
+        voice: Voice,
+        target: Stave,
+        notes: StaveNote[],
+        voiceEvents: ResolvedNoteEvent[],
+        tuplets: Tuplet[],
+      ) => {
+        const beams = Beam.generateBeams(notes, {
           maintain_stem_directions: false,
         });
         beams.forEach((b) =>
           b.setStyle({ fillStyle: theme.score.noteStroke, strokeStyle: theme.score.noteStroke }),
         );
-        scoreVoice.draw(context, stave);
+        voice.draw(context, target);
         beams.forEach((b) => b.setContext(context).draw());
-        scoreTuplets.forEach((t) => t.setContext(context).draw());
+        tuplets.forEach((t) => t.setContext(context).draw());
 
-        // Ties
-        for (let idx = 0; idx < events.length - 1; idx++) {
-          if (events[idx].tie) {
-            const firstNote = eventIndexToStaveNote.get(idx);
-            const nextNote = eventIndexToStaveNote.get(idx + 1);
-            if (firstNote && nextNote) {
-              const tie = new StaveTie({
-                first_note: firstNote,
-                last_note: nextNote,
-                first_indices: [0],
-                last_indices: [0],
-              });
-              tie.setStyle({ strokeStyle: theme.score.noteStroke, fillStyle: theme.score.noteStroke });
-              tie.setContext(context).draw();
-            }
-          }
+        for (let idx = 0; idx < voiceEvents.length - 1; idx++) {
+          if (!voiceEvents[idx].tie) continue;
+          const indices = tieIndices(voiceEvents[idx], voiceEvents[idx + 1]);
+          const tie = new StaveTie({
+            first_note: notes[idx],
+            last_note: notes[idx + 1],
+            first_indices: indices,
+            last_indices: indices,
+          });
+          tie.setStyle({ strokeStyle: theme.score.noteStroke, fillStyle: theme.score.noteStroke });
+          tie.setContext(context).draw();
         }
+      };
+
+      if (stave && scoreVoice) {
+        drawStaveVoice(scoreVoice, stave, staveNotes, events, scoreTuplets);
+      }
+      if (leftStave && leftVoice) {
+        drawStaveVoice(leftVoice, leftStave, leftNotes, leftEvents, leftTuplets);
       }
 
       if (tabStave && tabVoice) {
@@ -617,11 +659,12 @@ const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
             const firstNote = eventIndexToTabNote.get(idx);
             const nextNote = eventIndexToTabNote.get(idx + 1);
             if (firstNote && nextNote) {
+              const indices = tieIndices(events[idx], events[idx + 1]);
               const tie = new TabTie({
                 first_note: firstNote,
                 last_note: nextNote,
-                first_indices: [0],
-                last_indices: [0],
+                first_indices: indices,
+                last_indices: indices,
               });
               tie.setStyle({ strokeStyle: theme.score.tabText, fillStyle: theme.score.tabText });
               tie.setContext(context).draw();
@@ -681,13 +724,21 @@ const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
           if (tabNode) tabNode.setAttribute('data-event-id', ev.id);
         });
 
+        leftEvents.forEach((ev, idx) => {
+          const sn = leftNotes[idx];
+          eventPositions[ev.id] = sn.getAbsoluteX() + sn.getGlyphWidth() / 2;
+          svgEl
+            .querySelector(`#vf-vf-score-${ev.id}, #vf-score-${ev.id}`)
+            ?.setAttribute('data-event-id', ev.id);
+        });
+
         const svgNs = 'http://www.w3.org/2000/svg';
 
-        // 8vb indicator under bass clef on first measure of row
-        if (showScore && isFirstInRow) {
+        // 8vb indicator under the clef on first measure of row
+        if (showScore && isFirstInRow && displayOctaveShift === 1) {
           const octText = window.document.createElementNS(svgNs, 'text');
           octText.setAttribute('x', '14');
-          octText.setAttribute('y', String(scoreY + 95));
+          octText.setAttribute('y', String(scoreY + (clef === 'bass' ? 95 : 106)));
           octText.setAttribute('fill', theme.score.measureNumber);
           octText.setAttribute('font-family', 'JetBrains Mono, monospace');
           octText.setAttribute('font-size', '9');
@@ -716,6 +767,10 @@ const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
       showScore,
       showTab,
       numStrings,
+      clef,
+      isGrand,
+      headroom,
+      displayOctaveShift,
       vexKeySig,
       scaffolding.showNoteNames,
       scaffolding.showDegrees,
@@ -736,25 +791,29 @@ const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
         (el as SVGElement).style.filter = '';
       });
 
-      if (!activeEventId || !isCurrentMeasure) return;
+      if (!isCurrentMeasure) return;
 
-      const targets = svgEl.querySelectorAll(`[data-event-id="${activeEventId}"]`);
-      targets.forEach((el) => {
-        el.setAttribute('data-epart-active', 'true');
-        (el as SVGElement).style.filter = `drop-shadow(0 0 6px ${theme.score.activeNote})`;
-      });
-    }, [activeEventId, isCurrentMeasure, theme.score.activeNote]);
+      for (const id of [activeEventId, activeLeftEventId]) {
+        if (!id) continue;
+        svgEl.querySelectorAll(`[data-event-id="${id}"]`).forEach((el) => {
+          el.setAttribute('data-epart-active', 'true');
+          (el as SVGElement).style.filter = `drop-shadow(0 0 6px ${theme.score.activeNote})`;
+        });
+      }
+    }, [activeEventId, activeLeftEventId, isCurrentMeasure, theme.score.activeNote]);
 
     // Compute smooth cursor X inside the measure
     const cursorX = useMemo(() => {
       if (!meta || !isCurrentMeasure) return null;
-      if (activeEventId && meta.eventPositions[activeEventId] !== undefined) {
-        return meta.eventPositions[activeEventId];
-      }
+      // With two hands, the cursor follows the one that played last
+      const activeX = [activeEventId, activeLeftEventId].flatMap((id) =>
+        id && meta.eventPositions[id] !== undefined ? [meta.eventPositions[id]] : [],
+      );
+      if (activeX.length > 0) return Math.max(...activeX);
       const totalBeats = document.time.quarterBeats || 4;
       const clampedBeat = Math.max(0, Math.min(totalBeats, activeBeat));
       return meta.noteStartX + (clampedBeat / totalBeats) * Math.max(20, meta.noteEndX - meta.noteStartX);
-    }, [meta, isCurrentMeasure, activeEventId, activeBeat, document.time.quarterBeats]);
+    }, [meta, isCurrentMeasure, activeEventId, activeLeftEventId, activeBeat, document.time.quarterBeats]);
 
     const resolvedHarmonicFunctions = useMemo<Array<HarmonicFunctionInfo | undefined>>(() => {
       if (measure.chords.length === 0) return [];
@@ -875,6 +934,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
   activeMeasureIndex,
   activeBeat,
   activeEventId,
+  activeLeftEventId = null,
   isPlaying,
   loopEnabled,
   loopStart,
@@ -883,6 +943,8 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
   onResetLoop,
 }) => {
   const { theme } = useTheme();
+  const { clef, strings } = document.instrumentProfile;
+  const showTab = scaffolding.showTab && strings.length > 0;
   const containerRef = useRef<HTMLDivElement | null>(null);
   const currentMeasureRef = useRef<HTMLDivElement | null>(null);
   const [viewportWidth, setViewportWidth] = useState(960);
@@ -916,7 +978,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
 
   // Compute responsive measures per row for VexFlow mode
   const measuresPerRow = useMemo(() => {
-    const maxEvents = Math.max(4, ...document.measures.map((m) => m.events.length));
+    const maxEvents = Math.max(4, ...document.measures.map((m) => Math.max(m.events.length, m.leftEvents?.length ?? 0)));
     const minMeasureWidth = maxEvents >= 12 ? 360 : maxEvents >= 8 ? 270 : 220;
     return Math.max(1, Math.min(4, Math.floor(viewportWidth / minMeasureWidth)));
   }, [document.measures, viewportWidth]);
@@ -938,12 +1000,12 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
         <div className="panel-card-title">
           <span>
             {hasWrittenNotes
-              ? scaffolding.showScore && scaffolding.showTab
-                ? 'Partitura (Clave de Fá 8vb) + Tablatura'
+              ? scaffolding.showScore && showTab
+                ? `Partitura (${CLEF_LABELS[clef]}) + Tablatura`
                 : scaffolding.showScore
-                  ? 'Partitura (Clave de Fá 8vb)'
-                  : scaffolding.showTab
-                    ? `Tablatura (${document.instrumentProfile.strings.length} cordas)`
+                  ? `Partitura (${CLEF_LABELS[clef]})`
+                  : showTab
+                    ? `Tablatura (${strings.length} cordas)`
                     : 'Grade de Compassos'
               : 'Grade Harmônica (Modo Backing)'}
           </span>
@@ -971,7 +1033,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
       </div>
 
       <div className="score-viewport" ref={containerRef}>
-        {!hasWrittenNotes || (!scaffolding.showScore && !scaffolding.showTab) ? (
+        {!hasWrittenNotes || (!scaffolding.showScore && !showTab) ? (
           <div
             className={`backing-chart-grid${
               document.measures.length >= 8 ? ' is-realbook-4col' : ''
@@ -1140,6 +1202,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
                         isPlaying={isPlaying}
                         activeBeat={activeBeat}
                         activeEventId={activeEventId}
+                        activeLeftEventId={activeLeftEventId}
                         inLoop={inLoop}
                         onMeasureClick={onMeasureClick}
                       />

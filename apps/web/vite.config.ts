@@ -11,7 +11,7 @@ export default defineConfig({
       studiesDir: path.resolve(__dirname, '../../studies'),
     }),
     aiPlugin({
-      knowledgeDir: path.resolve(__dirname, '../../knowledge/bass'),
+      knowledgeDir: path.resolve(__dirname, '../../knowledge'),
     }),
   ],
   resolve: {

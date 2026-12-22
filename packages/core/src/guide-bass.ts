@@ -80,13 +80,16 @@ export function generateGuideBassEvents(
   if (mode === 'off') return result;
 
   const profile = doc.instrumentProfile;
-  const lowestOpen = profile.strings[0].openMidi; // B0 (23) for 5-str, E1 (28) for 4-str
-  const minBassMidi = Math.max(lowestOpen, 26); // Stay punchy above D1/E1 (still uses B-string frets 3-8 nicely)
-  const maxBassMidi = 50; // D3
+  // Guitars and keyboards read the same line one octave above the bass
+  const shift = profile.family === 'bass' ? 0 : 12;
+  const lowestOpen = Math.max(profile.range.low, 23 + shift); // B0 (23) for 5-str, E1 (28) for 4-str
+  const minBassMidi = Math.max(lowestOpen, 26 + shift); // Stay punchy above D1/E1 (still uses B-string frets 3-8 nicely)
+  const maxRootMidi = (profile.family === 'guitar' ? 51 : 44 + shift); // Always an octave of roots
+  const maxBassMidi = 50 + shift + (profile.family === 'guitar' ? 5 : 0); // D3
   const preferFlatsKey = Boolean(doc.key && doc.key.includes('b')) || doc.key === 'F';
 
   let anchorFret = 5;
-  let lastMidi = 36; // C2 comfortable bass anchor
+  let lastMidi = 36 + shift; // C2 comfortable bass anchor
 
   const buildNote = (
     measureIndex: number,
@@ -142,7 +145,12 @@ export function generateGuideBassEvents(
     for (let sIdx = 0; sIdx < measure.chords.length; sIdx++) {
       const seg = measure.chords[sIdx];
       const rootMidi =
-        pickBassMidiForPitchClass(seg.root, minBassMidi, 44, Math.min(41, lastMidi)) ?? 36;
+        pickBassMidiForPitchClass(
+          seg.root,
+          minBassMidi,
+          maxRootMidi,
+          Math.min(41 + shift, lastMidi),
+        ) ?? 36 + shift;
 
       // Resolve chord tone MIDI targets above root
       const chordToneMidis: number[] = [rootMidi];
@@ -175,7 +183,7 @@ export function generateGuideBassEvents(
       } else if (mode === 'root_fifth') {
         // Choose 5th either above or below (within comfortable range)
         const lowFifth = fifthMidi - 12 >= lowestOpen + 1 ? fifthMidi - 12 : fifthMidi;
-        const chosenFifth = rootMidi >= 40 ? lowFifth : fifthMidi;
+        const chosenFifth = rootMidi >= 40 + shift ? lowFifth : fifthMidi;
         if (dur >= 3.5) {
           if (doc.backing.style === 'bossa' || doc.backing.style === 'samba') {
             events.push(buildNote(measure.index, eventIdx++, seg, rootMidi, start, 1.5));
@@ -209,7 +217,7 @@ export function generateGuideBassEvents(
         // Walking bass: quarter-note steps with chromatic/diatonic approach into next chord's root
         const nextRoot = findNextChordRoot(doc, measure.index, sIdx);
         const nextRootMidi = nextRoot
-          ? pickBassMidiForPitchClass(nextRoot, minBassMidi, 44, rootMidi) ?? rootMidi
+          ? pickBassMidiForPitchClass(nextRoot, minBassMidi, maxRootMidi, rootMidi) ?? rootMidi
           : rootMidi;
 
         const step = doc.time.denominator === 8 && doc.time.numerator === 6 ? 0.5 : 1.0;

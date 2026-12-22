@@ -2,6 +2,7 @@ import type {
   DurationDenom,
   DurationSpec,
   Finger,
+  RawChordNote,
   RawNoteToken,
   StringName,
   Technique,
@@ -10,7 +11,7 @@ import type {
 } from './types.js';
 
 const VALID_DENOMS = new Set<number>([1, 2, 4, 8, 16, 32]);
-const VALID_STRINGS = new Set<string>(['B', 'E', 'A', 'D', 'G']);
+const VALID_STRINGS = new Set<string>(['B', 'E', 'A', 'D', 'G', 'e']);
 const VALID_TECHNIQUES = new Set<string>(['h', 'p', '/', '\\', 'S', 'P', '.']);
 
 export function computeDurationBeats(denom: DurationDenom, dotted: boolean, triplet: boolean): number {
@@ -60,7 +61,53 @@ const DEFAULT_DURATION: DurationSpec = {
  *   r/4
  *   x/16@E5
  *   C2/2@E8:4_
+ *   C3/4@A3:3+E3@D2:2+G3@G0   (chord: duration on the first note, techniques and tie on the last)
  */
+const CHORD_NOTE_REGEX =
+  /^(?:(?<pitch>[A-Ga-g][#b]{0,2}-?\d+)(?:@(?<strAfter>[A-Za-z])(?<fretAfter>\d+))?|@(?<str>[A-Za-z])(?<fret>\d+))(?::(?<finger>\d+))?$/;
+
+/** `e` is only the high string of guitars; elsewhere it is read as `E` by the document parser. */
+function toStringName(raw: string): StringName | null {
+  const name = raw === 'e' ? raw : raw.toUpperCase();
+  return VALID_STRINGS.has(name) ? (name as StringName) : null;
+}
+
+function normalizePitch(raw: string): string {
+  return raw[0].toUpperCase() + raw.slice(1);
+}
+
+/**
+ * Splits `C3/4@A3+E3@D2:2+G3@G0[.]_` into the first note, which carries the duration, techniques
+ * and tie as an ordinary token, and the remaining notes. Returns null when a note is malformed.
+ */
+function splitChordToken(
+  raw: string,
+  maxFinger: number,
+): { head: string; chordNotes: RawChordNote[] } | null {
+  const [head, ...rest] = raw.split('+');
+  if (rest.length === 0) return { head, chordNotes: [] };
+  if (/^[rx]/.test(head) || /[[_]/.test(head)) return null;
+
+  const suffix = /(?:\[[^\]]*\])*_?$/.exec(rest[rest.length - 1])?.[0] ?? '';
+  rest[rest.length - 1] = rest[rest.length - 1].slice(0, -suffix.length || undefined);
+
+  const chordNotes: RawChordNote[] = [];
+  for (const part of rest) {
+    const g = CHORD_NOTE_REGEX.exec(part)?.groups;
+    if (!g) return null;
+    const rawString = g.str ?? g.strAfter;
+    const string = rawString === undefined ? undefined : toStringName(rawString);
+    const finger = g.finger === undefined ? undefined : Number.parseInt(g.finger, 10);
+    if (string === null || (finger !== undefined && finger > maxFinger)) return null;
+    chordNotes.push({
+      pitch: g.pitch && normalizePitch(g.pitch),
+      position: string && { string, fret: Number.parseInt(g.fret ?? g.fretAfter, 10) },
+      finger: finger as Finger | undefined,
+    });
+  }
+  return { head: head + suffix, chordNotes };
+}
+
 const TOKEN_REGEX =
   /^(?:(?<rest>r)|(?<ghost>x)|(?<pitch>[A-Ga-g][#b]{0,2}-?\d+)|@(?<posFirstStr>[A-Za-z])(?<posFirstFret>\d+))(?:\/(?<dur>[^@:[\]_]+))?(?:@(?<posAfterStr>[A-Za-z])(?<posAfterFret>\d+))?(?::(?<finger>\d+))?(?<techs>(?:\[[^\]]*\])*)(?<tie>_)?$/;
 
@@ -70,6 +117,7 @@ const TOKEN_REGEX =
 export function parseNoteTokens(
   notesStr: string,
   initialDuration: DurationSpec = DEFAULT_DURATION,
+  maxFinger: 4 | 5 = 4,
 ): TokenParseResult {
   const trimmed = notesStr.trim();
   if (!trimmed) {
@@ -83,13 +131,14 @@ export function parseNoteTokens(
 
   for (let i = 0; i < rawParts.length; i++) {
     const raw = rawParts[i];
-    const match = TOKEN_REGEX.exec(raw);
+    const chord = splitChordToken(raw, maxFinger);
+    const match = chord && TOKEN_REGEX.exec(chord.head);
 
     if (!match || !match.groups) {
       errors.push({
         token: raw,
         tokenIndex: i,
-        message: `Invalid token syntax "${raw}". Expected format: [PITCH|r|x|@STRING+FRET][/DUR][@STRING+FRET][:FINGER][[TECH]][_]`,
+        message: `Invalid token syntax "${raw}". Expected format: [PITCH|r|x|@STRING+FRET][/DUR][@STRING+FRET][:FINGER][[TECH]][_]; chord notes are joined with "+", e.g. C3/4@A3:3+E3@D2:2.`,
       });
       continue;
     }
@@ -133,18 +182,18 @@ export function parseNoteTokens(
     const rawFret = g.posFirstFret ?? g.posAfterFret;
 
     if (rawStr !== undefined && rawFret !== undefined) {
-      const upperStr = rawStr.toUpperCase();
-      if (!VALID_STRINGS.has(upperStr)) {
+      const stringName = toStringName(rawStr);
+      if (!stringName) {
         errors.push({
           token: raw,
           tokenIndex: i,
-          message: `Unknown string "${rawStr}" in token "${raw}". Valid bass strings: B, E, A, D, G.`,
+          message: `Unknown string "${rawStr}" in token "${raw}". Valid strings: B, E, A, D, G and, on guitars, e.`,
         });
         continue;
       }
       const fretNum = Number.parseInt(rawFret, 10);
       position = {
-        string: upperStr as StringName,
+        string: stringName,
         fret: fretNum,
       };
     }
@@ -153,11 +202,11 @@ export function parseNoteTokens(
     let finger: Finger | undefined;
     if (g.finger !== undefined) {
       const fingerNum = Number.parseInt(g.finger, 10);
-      if (fingerNum < 0 || fingerNum > 4) {
+      if (fingerNum < 0 || fingerNum > maxFinger) {
         errors.push({
           token: raw,
           tokenIndex: i,
-          message: `Invalid finger ":${g.finger}" in token "${raw}". Expected :0 (open) through :4.`,
+          message: `Invalid finger ":${g.finger}" in token "${raw}". Expected :0 (open) through :${maxFinger}.`,
         });
         continue;
       }
@@ -204,7 +253,7 @@ export function parseNoteTokens(
     } else {
       kind = 'note';
       if (g.pitch !== undefined) {
-        pitch = g.pitch[0].toUpperCase() + g.pitch.slice(1);
+        pitch = normalizePitch(g.pitch);
       }
     }
 
@@ -215,6 +264,7 @@ export function parseNoteTokens(
       pitch,
       position,
       positionFirst,
+      chordNotes: chord.chordNotes,
       duration,
       durationInherited,
       finger,

@@ -51,7 +51,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         <div className="brand-mark">e♭</div>
         <div>
           <div className="brand-title">e-partitura</div>
-          <div className="brand-subtitle">Estúdio de Contrabaixo</div>
+          <div className="brand-subtitle">Estúdio de Prática Musical</div>
         </div>
       </div>
 

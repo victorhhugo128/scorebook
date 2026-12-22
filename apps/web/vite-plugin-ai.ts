@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Plugin } from 'vite';
-import { validateEpartYaml, type InstrumentId } from '@epart/core';
+import { getInstrument, INSTRUMENT_LIST, validateEpartYaml, type InstrumentId } from '@epart/core';
 import {
   buildSystemPrompt,
   generateStudy,
@@ -17,14 +17,18 @@ import {
 } from './ai/study-editor';
 import { readJsonBody } from './vite-plugin-studies';
 
-const INSTRUMENTS: readonly InstrumentId[] = ['bass_5_beadg', 'bass_4_eadg'];
-
-export function loadGuides(knowledgeDir: string): string[] {
-  return fs
-    .readdirSync(knowledgeDir)
-    .filter((name) => name.endsWith('.md'))
-    .sort()
-    .map((name) => fs.readFileSync(path.join(knowledgeDir, name), 'utf-8'));
+/** The shared DSL guide followed by the ones written for the instrument's family. */
+export function loadGuides(knowledgeDir: string, instrument: InstrumentId): string[] {
+  const readGuides = (dir: string) =>
+    fs
+      .readdirSync(dir)
+      .filter((name) => name.endsWith('.md'))
+      .sort()
+      .map((name) => fs.readFileSync(path.join(dir, name), 'utf-8'));
+  return [
+    ...readGuides(knowledgeDir),
+    ...readGuides(path.join(knowledgeDir, getInstrument(instrument).family)),
+  ];
 }
 
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
@@ -96,9 +100,9 @@ function readRange(value: unknown): MeasureRange | undefined {
 export function aiPlugin(options: { knowledgeDir: string }): Plugin {
   const generate: JsonHandler = async (body, claude, signal) => {
     const request = readRequestText(body.request);
-    const instrument = INSTRUMENTS.find((id) => id === body.instrument);
+    const instrument = INSTRUMENT_LIST.find(({ id }) => id === body.instrument)?.id;
     if (!instrument) throw new BadRequestError('Escolha um instrumento.');
-    const system = buildSystemPrompt(loadGuides(options.knowledgeDir));
+    const system = buildSystemPrompt(loadGuides(options.knowledgeDir, instrument));
     const { yaml, title, attempts } = await generateStudy(
       request,
       instrument,
@@ -111,11 +115,16 @@ export function aiPlugin(options: { knowledgeDir: string }): Plugin {
     const request = readRequestText(body.request);
     const range = readRange(body.range);
     const yaml = typeof body.yaml === 'string' ? body.yaml : '';
-    const measures = validateEpartYaml(yaml).document?.measures.length ?? 0;
+    const { document } = validateEpartYaml(yaml);
+    const measures = document?.measures.length ?? 0;
     if (!yaml.trim() || (range && range.end >= measures)) {
       throw new BadRequestError('O trecho escolhido não existe neste estudo.');
     }
-    const system = buildEditSystemPrompt(loadGuides(options.knowledgeDir));
+    // A study too broken to parse still names its instrument, or falls back to the DSL's default
+    const named = INSTRUMENT_LIST.find(({ id }) => yaml.includes(id))?.id;
+    const system = buildEditSystemPrompt(
+      loadGuides(options.knowledgeDir, document?.instrument ?? named ?? 'bass_5_beadg'),
+    );
     return editStudy(
       yaml,
       request,

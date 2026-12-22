@@ -1,6 +1,17 @@
-export type InstrumentId = 'bass_5_beadg' | 'bass_4_eadg';
+export const INSTRUMENT_IDS = [
+  'bass_5_beadg',
+  'bass_4_eadg',
+  'electric_guitar_6',
+  'acoustic_guitar_6',
+  'piano_88',
+] as const;
 
-export type StringName = 'B' | 'E' | 'A' | 'D' | 'G';
+export type InstrumentId = (typeof INSTRUMENT_IDS)[number];
+
+export type InstrumentFamily = 'bass' | 'guitar' | 'piano';
+
+/** Lowercase `e` is the high (1st) string of guitars. */
+export type StringName = 'B' | 'E' | 'A' | 'D' | 'G' | 'e';
 
 export interface StringSpec {
   readonly name: StringName;
@@ -10,12 +21,20 @@ export interface StringSpec {
 
 export interface InstrumentProfile {
   readonly id: InstrumentId;
+  readonly family: InstrumentFamily;
   readonly name: string;
-  /** Strings ordered from lowest pitch to highest pitch (e.g. B, E, A, D, G). */
+  /** Short name for the UI, in Portuguese. */
+  readonly label: string;
+  /** Strings ordered from lowest to highest pitch (e.g. B, E, A, D, G); empty for keyboards. */
   readonly strings: readonly StringSpec[];
   readonly frets: number;
-  readonly clef: 'bass';
-  /** Visual octave shift for standard bass notation (+1 means written one octave higher, 8vb). */
+  /** Lowest and highest playable MIDI notes. */
+  readonly range: { readonly low: number; readonly high: number };
+  /** `grand` is the two-staff system of the piano: treble for `notes`, bass for `left`. */
+  readonly clef: 'bass' | 'treble' | 'grand';
+  /** Highest finger number: 4 on fretted instruments, 5 on keyboards. */
+  readonly maxFinger: 4 | 5;
+  /** Visual octave shift (+1 means written one octave higher, 8vb, as for bass and guitar). */
   readonly displayOctaveShift: number;
 }
 
@@ -39,7 +58,14 @@ export interface DurationSpec {
   raw: string;
 }
 
-export type Finger = 0 | 1 | 2 | 3 | 4;
+export type Finger = 0 | 1 | 2 | 3 | 4 | 5;
+
+/** One extra note of a chord token (`C3/4@A3+E3@D2`): everything but the first note. */
+export interface RawChordNote {
+  pitch?: string;
+  position?: { string: StringName; fret: number };
+  finger?: Finger;
+}
 
 export interface RawNoteToken {
   kind: 'note' | 'rest' | 'ghost';
@@ -48,6 +74,7 @@ export interface RawNoteToken {
   pitch?: string;
   position?: { string: StringName; fret: number };
   positionFirst: boolean;
+  chordNotes: RawChordNote[];
   duration: DurationSpec;
   durationInherited: boolean;
   finger?: Finger;
@@ -120,7 +147,21 @@ export interface ChordSegment {
   harmonicFunction?: HarmonicFunctionInfo;
 }
 
-export interface ResolvedNoteEvent {
+/** A sounding note with everything needed to draw and play it. */
+export interface ResolvedTone {
+  /** Concert pitch (e.g. D2). */
+  pitch?: string;
+  midi?: number;
+  /** Notation pitch shifted by instrument displayOctaveShift (e.g. D3 for bass 8vb). */
+  displayPitch?: string;
+  position?: { string: StringName; fret: number };
+  finger?: Finger;
+  degree?: string;
+  role?: IntervalRole;
+}
+
+/** A written event; its own tone is the first note, `chordNotes` holds the others. */
+export interface ResolvedNoteEvent extends ResolvedTone {
   id: string;
   measureIndex: number;
   eventIndex: number;
@@ -131,19 +172,11 @@ export interface ResolvedNoteEvent {
   /** Duration in quarter-note beats. */
   durationBeats: number;
   duration: DurationSpec;
-  /** Concert pitch (e.g. D2). */
-  pitch?: string;
-  midi?: number;
-  /** Notation pitch shifted by instrument displayOctaveShift (e.g. D3 for bass 8vb). */
-  displayPitch?: string;
-  position?: { string: StringName; fret: number };
+  chordNotes?: ResolvedTone[];
   positionSuggested: boolean;
-  finger?: Finger;
   techniques: Technique[];
   tie: boolean;
   chordSymbol?: string;
-  degree?: string;
-  role?: IntervalRole;
 }
 
 export type StudyMode = 'study' | 'backing';
@@ -213,6 +246,8 @@ export interface ResolvedMeasure {
   notesRaw?: string;
   chords: ChordSegment[];
   events: ResolvedNoteEvent[];
+  /** Left hand, on keyboards only. */
+  leftEvents?: ResolvedNoteEvent[];
   totalQuarterBeats: number;
   line?: number;
 }
