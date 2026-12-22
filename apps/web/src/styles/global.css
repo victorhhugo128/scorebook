@@ -279,15 +279,12 @@ select {
 
 .study-card {
   width: 100%;
-  text-align: left;
-  padding: 11px 12px;
   border-radius: 10px;
   border: 1px solid var(--epart-ui-border);
   background: var(--epart-ui-surface);
-  cursor: pointer;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  overflow: hidden;
   transition: border-color 0.14s ease, background 0.14s ease, transform 0.12s ease;
 }
 
@@ -300,6 +297,87 @@ select {
   background: var(--epart-ui-surface-active);
   border-color: var(--epart-ui-accent);
   box-shadow: var(--epart-ui-glow);
+}
+
+.study-card.is-confirming {
+  border-color: var(--epart-ui-danger);
+}
+
+.study-card-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.study-card-select {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  padding: 11px 8px 11px 12px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.study-card-delete-btn {
+  flex-shrink: 0;
+  margin: 8px 8px 0 0;
+  width: 26px;
+  height: 26px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--epart-ui-text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0.65;
+  transition: opacity 0.14s ease, color 0.14s ease, background 0.14s ease, border-color 0.14s ease;
+}
+
+.study-card:hover .study-card-delete-btn,
+.study-card.selected .study-card-delete-btn,
+.study-card-delete-btn:focus-visible,
+.study-card-delete-btn.active {
+  opacity: 1;
+}
+
+.study-card-delete-btn:hover:not(:disabled),
+.study-card-delete-btn.active {
+  background: var(--epart-ui-danger-bg);
+  border-color: var(--epart-ui-danger);
+  color: var(--epart-ui-danger);
+}
+
+.study-card-delete-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.study-card-confirm {
+  padding: 8px 10px;
+  border-top: 1px solid var(--epart-ui-danger);
+  background: var(--epart-ui-danger-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.study-card-confirm-text {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--epart-ui-danger);
+}
+
+.study-card-confirm-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
 }
 
 .study-card-title {
@@ -387,6 +465,37 @@ select {
   background: var(--epart-ui-surface);
   border: 1px solid var(--epart-ui-border);
   flex-wrap: wrap;
+}
+
+.study-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.study-delete-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: var(--epart-ui-danger-bg);
+  border: 1px solid var(--epart-ui-danger);
+}
+
+.study-delete-confirm-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--epart-ui-danger);
+}
+
+.study-delete-error-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 .study-header-title {
@@ -853,6 +962,28 @@ select {
 }
 
 .btn-muted {
+  background: var(--epart-ui-danger-bg);
+  border-color: var(--epart-ui-danger);
+  color: var(--epart-ui-danger);
+}
+
+.btn-danger {
+  background: var(--epart-ui-danger);
+  border-color: var(--epart-ui-danger);
+  color: var(--epart-interval-note-text-light);
+}
+
+.btn-danger:hover:not(:disabled) {
+  opacity: 0.9;
+}
+
+.btn-danger-ghost {
+  background: transparent;
+  border-color: var(--epart-ui-border-strong);
+  color: var(--epart-ui-text-secondary);
+}
+
+.btn-danger-ghost:hover:not(:disabled) {
   background: var(--epart-ui-danger-bg);
   border-color: var(--epart-ui-danger);
   color: var(--epart-ui-danger);

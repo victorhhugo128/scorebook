@@ -22,6 +22,11 @@ function hydrateStudyHarmonicFunctions(studies: StudyEntry[]): StudyEntry[] {
   });
 }
 
+export interface DeleteStudyResponse {
+  ok: boolean;
+  error?: string;
+}
+
 export interface SaveStudyResponse {
   ok: boolean;
   filename?: string;
@@ -34,6 +39,9 @@ export interface UseStudiesReturn {
   lastChangeLabel: string | null;
   loading: boolean;
   refresh: () => Promise<void>;
+  deleteStudy: (
+    entry: Pick<StudyEntry, 'id' | 'relativePath' | 'filename'>,
+  ) => Promise<DeleteStudyResponse>;
   saveStudy: (title: string, yaml: string) => Promise<SaveStudyResponse>;
 }
 
@@ -63,6 +71,47 @@ export function useStudies(): UseStudiesReturn {
       setLoading(false);
     }
   }, []);
+
+  const deleteStudy = useCallback(
+    async (
+      entry: Pick<StudyEntry, 'id' | 'relativePath' | 'filename'>,
+    ): Promise<DeleteStudyResponse> => {
+      if (!import.meta.env.DEV) {
+        return {
+          ok: false,
+          error: 'Exclusão disponível apenas no servidor local (Vite dev).',
+        };
+      }
+      try {
+        const res = await fetch(
+          `/api/studies?relativePath=${encodeURIComponent(entry.relativePath)}`,
+          { method: 'DELETE' },
+        );
+        const data = (await res.json().catch(() => ({}))) as {
+          ok?: boolean;
+          filename?: string;
+          error?: string;
+        };
+        if (!res.ok || !data.ok) {
+          return {
+            ok: false,
+            error: data.error ?? 'Não foi possível deletar o estudo.',
+          };
+        }
+        const label = `Removido: ${data.filename ?? entry.filename}`;
+        setStudies((prev) => prev.filter((item) => item.id !== entry.id));
+        setLastChangeLabel(label);
+        void fetchStudies(label);
+        return { ok: true };
+      } catch {
+        return {
+          ok: false,
+          error: 'Endpoint local indisponível (disponível no servidor Vite dev).',
+        };
+      }
+    },
+    [fetchStudies],
+  );
 
   const saveStudy = useCallback(
     async (title: string, yaml: string): Promise<SaveStudyResponse> => {
@@ -120,6 +169,7 @@ export function useStudies(): UseStudiesReturn {
     lastChangeLabel,
     loading,
     refresh: () => fetchStudies('Recarregado'),
+    deleteStudy,
     saveStudy,
   };
 }

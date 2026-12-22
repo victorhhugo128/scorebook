@@ -18,7 +18,7 @@ import {
   submitProgression,
   uniqueTitle,
 } from './live-lab';
-import type { ScaffoldingSettings } from './types/studies';
+import type { ScaffoldingSettings, StudyEntry } from './types/studies';
 
 const SCAFFOLDING_STORAGE_KEY = 'epart-scaffolding-v1';
 
@@ -57,14 +57,18 @@ const COMP_LABELS: Record<string, string> = {
 };
 
 export function App() {
-  const { studies, lastChangeLabel, saveStudy } = useStudies();
+  const { studies, lastChangeLabel, saveStudy, deleteStudy } = useStudies();
   const [selectedId, setSelectedId] = useState<string | null>(() => studies[0]?.id ?? null);
   const [workspaceMode, setWorkspaceMode] = useState<'library' | 'live-lab'>('library');
   const [lab, setLab] = useState(createInitialLiveLabState);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [scaffolding, setScaffolding] = useState<ScaffoldingSettings>(loadScaffolding);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [confirmDeleteSelected, setConfirmDeleteSelected] = useState(false);
   const loopAnchorRef = useRef<number | null>(null);
   const labRestartRef = useRef<boolean>(false);
+  const canDeleteStudies = import.meta.env.DEV;
 
   // Keep selectedId valid if files are added/removed via hot-reload
   useEffect(() => {
@@ -158,8 +162,49 @@ export function App() {
 
   const handleToggleLiveLab = useCallback(() => {
     loopAnchorRef.current = null;
+    setConfirmDeleteSelected(false);
     setWorkspaceMode((mode) => (mode === 'live-lab' ? 'library' : 'live-lab'));
   }, []);
+
+  useEffect(() => {
+    setConfirmDeleteSelected(false);
+  }, [selectedId, workspaceMode]);
+
+  const handleDeleteStudy = useCallback(
+    async (entry: StudyEntry) => {
+      setDeletingId(entry.id);
+      setDeleteError(null);
+
+      const isDeletingCurrent = workspaceMode === 'library' && selectedEntry?.id === entry.id;
+      let nextSelectedId: string | null | undefined;
+      if (isDeletingCurrent) {
+        playback.stop();
+        loopAnchorRef.current = null;
+        const idx = studies.findIndex((s) => s.id === entry.id);
+        const remaining = studies.filter((s) => s.id !== entry.id);
+        if (remaining.length === 0) {
+          nextSelectedId = null;
+        } else {
+          const fallbackIdx = idx >= 0 ? Math.min(idx, remaining.length - 1) : 0;
+          nextSelectedId = remaining[fallbackIdx].id;
+        }
+      }
+
+      const res = await deleteStudy(entry);
+      setDeletingId(null);
+
+      if (!res.ok) {
+        setDeleteError(res.error ?? 'Não foi possível deletar o estudo.');
+        return;
+      }
+
+      setConfirmDeleteSelected(false);
+      if (nextSelectedId !== undefined) {
+        setSelectedId(nextSelectedId);
+      }
+    },
+    [deleteStudy, workspaceMode, playback, selectedEntry?.id, studies],
+  );
 
   // Hands-free practice keyboard shortcuts (Space, R, H, D, C, L, M, [, ], and G in Toque Livre)
   useEffect(() => {
@@ -318,17 +363,38 @@ export function App() {
           selectedId={selectedEntry?.id ?? null}
           onSelect={(id) => {
             loopAnchorRef.current = null;
+            setDeleteError(null);
             setWorkspaceMode('library');
             setSelectedId(id);
           }}
           liveLabActive={isLabMode}
           onOpenLiveLab={() => {
             loopAnchorRef.current = null;
+            setDeleteError(null);
             setWorkspaceMode('live-lab');
           }}
+          canDelete={canDeleteStudies}
+          deletingId={deletingId}
+          onDelete={handleDeleteStudy}
         />
 
         <main className="workspace-main">
+          {deleteError && (
+            <div
+              className="builder-status-banner is-error study-delete-error-banner"
+              role="alert"
+            >
+              <span>{deleteError}</span>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => setDeleteError(null)}
+              >
+                Fechar
+              </button>
+            </div>
+          )}
+
           {isLabMode ? (
             <>
               <LiveLab
@@ -365,6 +431,52 @@ export function App() {
                 warnings={selectedEntry.validation.warnings}
               />
 
+              {!activeDocument && canDeleteStudies && (
+                <section className="study-header-card">
+                  <div>
+                    <h1 className="study-header-title">{selectedEntry.filename}</h1>
+                    <div className="study-meta-row">
+                      <span className="meta-chip">{selectedEntry.relativePath}</span>
+                    </div>
+                  </div>
+                  <div className="study-header-actions">
+                    {confirmDeleteSelected ? (
+                      <div className="study-delete-confirm" role="alert">
+                        <span className="study-delete-confirm-label">
+                          Deletar <code>{selectedEntry.filename}</code>?
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          disabled={deletingId === selectedEntry.id}
+                          onClick={() => setConfirmDeleteSelected(false)}
+                        >
+                          Cancelar
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-danger"
+                          disabled={deletingId === selectedEntry.id}
+                          onClick={() => void handleDeleteStudy(selectedEntry)}
+                        >
+                          {deletingId === selectedEntry.id ? 'Deletando…' : 'Confirmar'}
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-danger-ghost"
+                        disabled={deletingId === selectedEntry.id}
+                        onClick={() => setConfirmDeleteSelected(true)}
+                        title={`Deletar ${selectedEntry.relativePath}`}
+                      >
+                        Deletar arquivo
+                      </button>
+                    )}
+                  </div>
+                </section>
+              )}
+
               {activeDocument && (
                 <>
                   <section className="study-header-card">
@@ -393,6 +505,45 @@ export function App() {
                         </span>
                       </div>
                     </div>
+
+                    {canDeleteStudies && (
+                      <div className="study-header-actions">
+                        {confirmDeleteSelected ? (
+                          <div className="study-delete-confirm" role="alert">
+                            <span className="study-delete-confirm-label">
+                              Deletar{' '}
+                              {activeDocument.mode === 'backing' ? 'esta track' : 'este estudo'}?
+                            </span>
+                            <button
+                              type="button"
+                              className="btn btn-sm"
+                              disabled={deletingId === selectedEntry.id}
+                              onClick={() => setConfirmDeleteSelected(false)}
+                            >
+                              Cancelar
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-danger"
+                              disabled={deletingId === selectedEntry.id}
+                              onClick={() => void handleDeleteStudy(selectedEntry)}
+                            >
+                              {deletingId === selectedEntry.id ? 'Deletando…' : 'Confirmar'}
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-danger-ghost"
+                            disabled={deletingId === selectedEntry.id}
+                            onClick={() => setConfirmDeleteSelected(true)}
+                            title={`Deletar ${selectedEntry.relativePath}`}
+                          >
+                            Deletar {activeDocument.mode === 'backing' ? 'track' : 'estudo'}
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </section>
 
                   {scaffolding.showChordsAndTips && activeMeasure?.tip && (
