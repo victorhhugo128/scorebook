@@ -6,6 +6,7 @@ export * from './chord-scales.js';
 export * from './parser.js';
 export * from './validator.js';
 export * from './measure-edit.js';
+export * from './song-info.js';
 export * from './backing-styles.js';
 export * from './backing-patterns.js';
 export * from './guide-bass.js';

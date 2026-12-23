@@ -185,6 +185,20 @@ export type StudyMode = 'study' | 'backing';
 export const STUDY_LEVELS = ['beginner', 'intermediate', 'advanced'] as const;
 export type StudyLevel = (typeof STUDY_LEVELS)[number];
 
+/** How far along a song of the repertoire is. */
+export const SONG_STATUSES = ['learning', 'ready', 'review'] as const;
+export type SongStatus = (typeof SONG_STATUSES)[number];
+
+/** A recording of the player, lined up with the measures. */
+export interface RecordingInfo {
+  /** Name of the audio file, kept next to the song. */
+  file: string;
+  /** Tempo it was played at. */
+  bpm: number;
+  /** Seconds from the start of the file to the first beat of the first measure. */
+  offset: number;
+}
+
 export type BackingStyle =
   | 'metronome_only'
   | 'pop_rock'
@@ -247,6 +261,8 @@ export interface ResolvedMeasure {
   chordRaw?: string;
   scaleRaw?: string;
   tip?: string;
+  /** Start of the notes still to be checked by ear, in quarter-note beats. */
+  review?: number[];
   notesRaw?: string;
   chords: ChordSegment[];
   events: ResolvedNoteEvent[];
@@ -260,6 +276,11 @@ export interface EpartDocument {
   title: string;
   mode: StudyMode;
   level?: StudyLevel;
+  artist?: string;
+  status?: SongStatus;
+  /** Day the song was learned, as YYYY-MM-DD. */
+  learned?: string;
+  recording?: RecordingInfo;
   instrument: InstrumentId;
   instrumentProfile: InstrumentProfile;
   key?: string;

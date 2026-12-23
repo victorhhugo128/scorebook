@@ -22,7 +22,7 @@ import {
   toDisplayPitch,
 } from './instruments.js';
 import { parseNoteTokens } from './token-parser.js';
-import { INSTRUMENT_IDS, STUDY_LEVELS } from './types.js';
+import { INSTRUMENT_IDS, SONG_STATUSES, STUDY_LEVELS } from './types.js';
 import type {
   BackingStyle,
   ChordSegment,
@@ -92,6 +92,7 @@ const MeasureSchema = z.object({
   chord: z.string().optional(),
   scale: z.string().optional(),
   tip: z.string().optional(),
+  review: z.array(z.number().min(0)).optional(),
   notes: z.string().optional(),
   left: z.string().optional(),
 });
@@ -100,6 +101,19 @@ export const EpartRawSchema = z.object({
   title: z.string().min(1, 'title is required'),
   mode: z.enum(['study', 'backing']).default('study'),
   level: z.enum(STUDY_LEVELS).optional(),
+  artist: z.string().min(1).optional(),
+  status: z.enum(SONG_STATUSES).optional(),
+  learned: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'learned must be a date like 2026-01-31')
+    .optional(),
+  recording: z
+    .object({
+      file: z.string().regex(/^[\w-]+\.wav$/i, 'recording.file must be the name of a .wav file'),
+      bpm: z.number().min(20).max(300),
+      offset: z.number().min(0),
+    })
+    .optional(),
   instrument: z.enum(INSTRUMENT_IDS).default('bass_5_beadg'),
   key: z.string().min(1).optional(),
   time: z
@@ -679,6 +693,7 @@ export function parseEpartYaml(yamlText: string): InternalParseOutcome {
       chordRaw: mRaw.chord,
       scaleRaw: mRaw.scale,
       tip: mRaw.tip,
+      ...(mRaw.review?.length ? { review: mRaw.review } : {}),
       notesRaw: mRaw.notes,
       chords,
       events,
@@ -704,6 +719,10 @@ export function parseEpartYaml(yamlText: string): InternalParseOutcome {
     title: raw.title,
     mode,
     level: raw.level,
+    artist: raw.artist,
+    status: raw.status,
+    learned: raw.learned,
+    recording: raw.recording,
     instrument: raw.instrument,
     instrumentProfile,
     key: raw.key,
