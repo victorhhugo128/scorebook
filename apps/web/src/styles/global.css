@@ -1275,8 +1275,27 @@ kbd {
   color: var(--epart-ui-danger);
 }
 
-.diagnostics-panel.warnings-only .diagnostic-code {
+.diagnostic-tips {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.diagnostic-tips li {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.diagnostic-tips strong {
+  flex: 0 0 96px;
   color: var(--epart-ui-warning);
+}
+
+.diagnostic-tips small {
+  color: var(--epart-ui-text-secondary);
 }
 
 .diagnostic-suggestion {

@@ -438,6 +438,11 @@ measures:
     expect(warnCodes).toContain('ERGONOMIC_STRETCH');
     expect(warnCodes).toContain('ERGONOMIC_JUMP');
     expect(warnCodes).toContain('ERGONOMIC_FINGERING');
+    const messages = res.warnings.map((w) => w.message);
+    expect(messages).toContain(
+      'Troca de posição rápida, de 6 casas: da casa 1 para a casa 7 na corda E.',
+    );
+    expect(messages).toContain('Salto rápido de 10 casas: da casa 2 para a casa 12 na corda A.');
   });
 
   it('does not emit jump warning when slide technique is indicated', () => {
