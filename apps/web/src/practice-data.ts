@@ -14,6 +14,30 @@ export interface PracticeSession {
   imported?: true;
 }
 
+/** How well a stretch of a study was played once, as heard by the app. */
+export interface PracticeTake {
+  studyId: string;
+  /** When it ended, in epoch milliseconds. */
+  at: number;
+  bpm: number;
+  /** First and last measures, counted from zero. */
+  from: number;
+  to: number;
+  /** How many notes the score asked for, and what became of them. */
+  notes: number;
+  right: number;
+  early: number;
+  late: number;
+  wrong: number;
+  missed: number;
+  /** Notes played that are not in the score. */
+  extras: number;
+  /** Usual delay of the notes, in milliseconds, negative when rushing. */
+  bias?: number;
+  /** How many times it was judged again, as when the delay of the equipment is corrected. */
+  revision?: number;
+}
+
 /** A choice of the player and when it was made, so the latest one wins. */
 export interface Dated<T> {
   value: T;
@@ -25,13 +49,21 @@ export interface PracticeData {
   version: 1;
   /** By session id. */
   sessions: Readonly<Record<string, PracticeSession>>;
+  /** By take id. */
+  takes: Readonly<Record<string, PracticeTake>>;
   /** By study id. */
   favorites: Readonly<Record<string, Dated<boolean>>>;
   /** By study id. */
   settings: Readonly<Record<string, Dated<StoredSettings>>>;
 }
 
-export const EMPTY_PRACTICE: PracticeData = { version: 1, sessions: {}, favorites: {}, settings: {} };
+export const EMPTY_PRACTICE: PracticeData = {
+  version: 1,
+  sessions: {},
+  takes: {},
+  favorites: {},
+  settings: {},
+};
 
 /** Practicing the same study again within this time continues the session. */
 const SESSION_GAP_MS = 10 * 60_000;
@@ -52,6 +84,16 @@ function isSession(value: unknown): value is PracticeSession {
   );
 }
 
+function isTake(value: unknown): value is PracticeTake {
+  if (!isObject(value) || typeof value.studyId !== 'string') return false;
+  const { at, bpm, from, to, notes, right, early, late, wrong, missed, extras } = value;
+  return (
+    [at, bpm, from, to, notes, right, early, late, wrong, missed, extras].every(isAmount) &&
+    (value.bias === undefined || Number.isFinite(value.bias)) &&
+    (value.revision === undefined || isAmount(value.revision))
+  );
+}
+
 const isDated = (value: unknown): value is Dated<unknown> => isObject(value) && isAmount(value.at);
 
 function pickValid<T>(value: unknown, isValid: (item: unknown) => boolean): Record<string, T> {
@@ -68,6 +110,7 @@ export function parsePractice(value: unknown): PracticeData | null {
   return {
     version: 1,
     sessions: pickValid(value.sessions, isSession),
+    takes: pickValid(value.takes, isTake),
     favorites: pickValid(value.favorites, (v) => isDated(v) && typeof v.value === 'boolean'),
     settings: pickValid(value.settings, (v) => isDated(v) && isObject(v.value)),
   };
@@ -93,6 +136,9 @@ function mergeSession(a: PracticeSession, b: PracticeSession): PracticeSession {
   };
 }
 
+const latestTake = (a: PracticeTake, b: PracticeTake) =>
+  (b.revision ?? 0) > (a.revision ?? 0) ? b : a;
+
 const latest = <T>(a: Dated<T>, b: Dated<T>): Dated<T> => (b.at > a.at ? b : a);
 
 type Items<T> = Readonly<Record<string, T>>;
@@ -112,10 +158,11 @@ export function practiceNews(known: PracticeData, data: PracticeData): PracticeD
   const news: PracticeData = {
     version: 1,
     sessions: newsIn(known.sessions, data.sessions, mergeSession),
+    takes: newsIn(known.takes, data.takes, latestTake),
     favorites: newsIn(known.favorites, data.favorites, latest),
     settings: newsIn(known.settings, data.settings, latest),
   };
-  const isEmpty = [news.sessions, news.favorites, news.settings].every(
+  const isEmpty = [news.sessions, news.takes, news.favorites, news.settings].every(
     (items) => Object.keys(items).length === 0,
   );
   return isEmpty ? null : news;
@@ -130,6 +177,7 @@ export function mergePractice(a: PracticeData, b: PracticeData): PracticeData {
   return {
     version: 1,
     sessions: join(a.sessions, news.sessions),
+    takes: join(a.takes, news.takes),
     favorites: join(a.favorites, news.favorites),
     settings: join(a.settings, news.settings),
   };
@@ -137,7 +185,7 @@ export function mergePractice(a: PracticeData, b: PracticeData): PracticeData {
 
 const sameDay = (a: number, b: number) => new Date(a).toDateString() === new Date(b).toDateString();
 
-const newSessionId = (now: number) =>
+export const newId = (now: number) =>
   `${now.toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
 /** Adds playing time, or a tempo reached, to the current session of the study or to a new one. */
@@ -161,7 +209,7 @@ export function recordPractice(
   const [id, session] =
     current && continues
       ? current
-      : [newSessionId(now), { studyId, startedAt, endedAt: startedAt, seconds: 0 }];
+      : [newId(now), { studyId, startedAt, endedAt: startedAt, seconds: 0 }];
 
   const maxBpm = Math.max(session.maxBpm ?? 0, bpm);
   if (seconds === 0 && maxBpm === (session.maxBpm ?? 0)) return data;
@@ -172,6 +220,13 @@ export function recordPractice(
     ...(maxBpm > 0 ? { maxBpm } : {}),
   };
   return { ...data, sessions: { ...data.sessions, [id]: updated } };
+}
+
+/** Adds a take, or replaces it when it was judged again. */
+export function recordTake(data: PracticeData, id: string, take: PracticeTake): PracticeData {
+  const previous = data.takes[id];
+  const revised = previous ? { ...take, revision: (previous.revision ?? 0) + 1 } : take;
+  return { ...data, takes: { ...data.takes, [id]: revised } };
 }
 
 /** Always later than the previous choice, even if the clock went back. */
@@ -234,6 +289,7 @@ export function importLegacy(legacy: {
   return {
     version: 1,
     sessions,
+    takes: {},
     favorites: Object.fromEntries(favorites.map((id) => [id, undated(true)])),
     settings: Object.fromEntries(settings.map(([id, value]) => [id, undated(value as StoredSettings)])),
   };
