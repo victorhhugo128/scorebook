@@ -10,7 +10,7 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
 
 1. **Formato `.epart.yaml` (DSL otimizada para IA) + Validador Determinístico (`@epart/core`)** — sintaxe compacta em altura real (*concert pitch*) com herança rítmica, modos *pitch-first* e *posição-first*, cálculo automático de teoria/intervalos/voicings e validação musical e ergonômica.
 2. **Fluxo Agente-First no Terminal (`@epart/cli` + `knowledge/`)** — comandos para validar estudos, importar cifras, inspecionar arquivos MIDI e consultar estatísticas, apoiados por uma base de conhecimento modular por instrumento.
-3. **Estúdio Web Interativo (`@epart/web`)** — leitor com *hot-reload* automático sobre a pasta `data/studies/`, partitura + tablatura via VexFlow, braço interativo SVG de 4 a 6 cordas, teclado de piano, motor de áudio Web Audio com SoundFonts + fallback sintetizado, mixer de 3 canais, ferramentas de treino e **Toque Livre** (laboratório de progressões e criação de backing tracks).
+3. **Estúdio Web Interativo (`@epart/web`)** — leitor com *hot-reload* automático sobre as pastas `data/studies/` e `data/repertoire/`, partitura + tablatura via VexFlow, braço interativo SVG de 4 a 6 cordas, teclado de piano, motor de áudio Web Audio com SoundFonts + fallback sintetizado, mixer, ferramentas de treino e **Toque Livre** (laboratório de progressões e criação de backing tracks).
 
 ---
 
@@ -45,12 +45,17 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
 - `epart info <arquivo.epart.yaml>` — exibe resumo estruturado de compassos, duração estimada, acordes, contagem de notas, extensão de pitches, casas e cordas utilizadas.
 
 ### 3. Estúdio Web (`@epart/web`)
-- **Quatro páginas**, cada uma com endereço próprio (o botão voltar do navegador funciona e cada estudo tem seu link):
+- **Cinco páginas**, cada uma com endereço próprio (o botão voltar do navegador funciona e cada estudo tem seu link):
   - **Biblioteca** (`#/biblioteca`): todos os estudos, com busca, favoritos e filtros por tipo, instrumento, tom e nível. **Continuar** abre o último estudo praticado, e a lista pode ser ordenada pelos mais recentes.
+  - **Repertório** (`#/repertorio`): as músicas que você já toca ou está aprendendo, separadas dos estudos, com artista, situação (`Aprendendo`, `Pronta`, `Revisar`) e data em que aprendeu. Abrem no mesmo player, com loop, PDF e progresso.
   - **Praticar** (`#/praticar/<estudo>`): a partitura e os controles de reprodução. O app abre aqui, no último estudo. Troque de estudo pelas setas ou pela lista `☰`.
   - **Toque Livre** (`#/toque-livre`): o laboratório de progressões.
   - **Progresso** (`#/progresso`): tempo de prática por dia ou por semana, dias seguidos, evolução do BPM em cada estudo e os estudos parados há uma semana ou mais, com um botão para retomar.
 - **Hot-Reload em tempo real sobre `data/studies/`:** salvar, criar ou remover qualquer `.epart.yaml` em `data/studies/` atualiza o navegador instantaneamente, exibindo inclusive erros/avisos de validação na tela (`DiagnosticsPanel`).
+- **Transcrever gravação (servidor dev, instalação opcional):**
+  - Em **Repertório → Transcrever gravação**, envie um WAV só do baixo, gravado com metrônomo, e informe BPM, compasso e onde começa o tempo 1. **Ouvir com o clique** confere esses dados antes. A tab sai em cerca de um minuto, sem enviar o áudio para a internet.
+  - A tab é um rascunho bom, não uma versão final: as notas em que o transcritor ficou em dúvida vêm marcadas. A menor figura é a semicolcheia; tercinas, *swing*, slides, *hammer-ons* e *ghost notes* não são detectados, e as casas são uma sugestão.
+- **Revisar notas (servidor dev):** na página Praticar, clique em uma nota para juntar à anterior, dividir, mudar início, fim, altura ou casa, ou apagar. **Próxima dúvida** percorre as notas marcadas, **Ouvir trecho** repete o compasso e **Desfazer** volta cada mudança. Nas músicas transcritas, o canal **Gravação** do mixer toca o seu baixo junto da tab, também em outros BPMs, sem mudar a afinação.
 - **Deletar com volta:** depois de deletar um estudo, o aviso oferece **Desfazer** por 10 segundos, e o arquivo volta idêntico.
 - **Memória de cada estudo:** BPM, loop, rampa e mixer voltam como você deixou. O app também registra cada sessão de prática, com data, duração e o maior BPM mantido por 4 compassos seguidos. Tudo fica em `data/progress.json`, igual em qualquer navegador deste computador; sem o servidor local, fica no navegador até ele voltar.
 - **Scaffolding Progressivo (camadas ligáveis/desligáveis com persistência):**
@@ -74,7 +79,7 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
 - **Motor de Áudio & Ferramentas de Prática:**
   - Scheduler Web Audio com *lookahead* preciso e sincronização visual via `requestAnimationFrame`.
   - Timbres SoundFont via `smplr` (baixo, guitarra, violão, piano e Rhodes) com **fallback sintetizado offline** automático (baixo com fundamental firme até `B0`, Rhodes/Violão e bateria sintetizada).
-  - **Mixer 3 canais:** volume + *Mute* independentes para **Instrumento**, **Harmonia** (Rhodes/Violão) e **Ritmo** (bateria/metrônomo).
+  - **Mixer:** volume + *Mute* independentes para **Instrumento**, **Harmonia** (Rhodes/Violão), **Ritmo** (bateria/metrônomo) e, nas músicas transcritas, **Gravação**.
   - **Ferramentas de treino:** atalho `Espaço` (Play/Pause; `Shift + Espaço` pula a contagem), controle de BPM (40%–150%) e **Loop de compassos** sempre à mão; no painel `Treino`, **Contagem inicial (*count-in*)** de 1 compasso, metade/dobro do tempo, modo de ritmo e **Rampa de BPM** (`+N BPM` automático a cada volta do loop até o alvo).
 - **Toque Livre (`LiveLab` — laboratório ao vivo):**
   - Não depende de estudo ou track selecionada: a progressão existe só em memória até você clicar em **Salvar**, que grava em `data/studies/` o que está tocando (acordes, tom, estilo, BPM atual, count-in e viradas), sem sobrescrever arquivos existentes.
@@ -165,6 +170,14 @@ O padrão é a DeepSeek. Qualquer serviço compatível com o protocolo *chat com
 
 O campo **Esforço da IA**, no gerador e na conversa, define quanto o modelo pensa antes de responder. Quanto maior, mais demorado; em `high` pode levar minutos. A escolha vale para os dois e fica salva no navegador.
 
+### Instalar o transcritor (opcional)
+
+Só é preciso para **Transcrever gravação**. Exige o **Python 3.11** e ocupa cerca de 500 MB em `tools/transcribe/.venv/`:
+
+```bash
+npm run transcribe:setup
+```
+
 ### Usar a CLI `epart`
 
 > Certifique-se de ter rodado `npm run build` ao menos uma vez para gerar `packages/cli/dist/index.js`.
@@ -215,9 +228,11 @@ Os estudos, as *backing tracks* e o progresso são pessoais: ficam só no seu co
 | Caminho | Conteúdo |
 | --- | --- |
 | `data/studies/` | Estudos e *backing tracks* (`.epart.yaml`) |
+| `data/repertoire/` | Músicas do Repertório (`.epart.yaml`) e as gravações de onde vieram (`.wav`) |
 | `data/progress.json` | Sessões de prática com data, favoritos e ajustes de cada estudo |
 
 - **Backup:** copie a pasta `data/` para um lugar seguro, como um drive na nuvem. O git não guarda mais versões desses arquivos.
+- **Gravações:** deletar uma música não apaga o `.wav` dela; apague-o na pasta se quiser liberar espaço.
 - **Instalação nova:** a pasta é criada por `npm run dev` e começa vazia. Crie estudos com a IA, com o **Toque Livre** ou com `epart from-chords`.
 
 ---
@@ -238,10 +253,12 @@ e-partitura/
 │   ├── bass/                     # Guias de contrabaixo
 │   ├── guitar/                   # Guias de guitarra e violão
 │   └── piano/                    # Guias de piano
-├── data/                         # Pessoal, fora do git: data/studies/ (com hot-reload) e progress.json
+├── data/                         # Pessoal, fora do git: studies/, repertoire/ (com hot-reload) e progress.json
 ├── packages/
 │   ├── core/                     # @epart/core — DSL, teoria, validador, backing, importadores
 │   └── cli/                      # @epart/cli  — binário `epart` (validate, from-chords, midi-inspect, info)
+├── tools/
+│   └── transcribe/               # Transcritor de gravações em Python (opcional)
 └── apps/
     └── web/                      # @epart/web  — Estúdio React + Vite + VexFlow + Fretboard SVG + Áudio
 ```
