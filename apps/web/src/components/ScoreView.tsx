@@ -22,6 +22,8 @@ import {
 import {
   analyzeChordFunction,
   eventTones,
+  measureTicks,
+  toTicks,
   type DurationDenom,
   type EpartDocument,
   type HarmonicFunctionInfo,
@@ -51,6 +53,14 @@ export interface ScoreViewProps {
   loopEnd: number;
   onMeasureClick: (measureIndex: number, shiftKey: boolean) => void;
   onResetLoop: () => void;
+  /** While the notes are being reviewed, a click picks a note instead of a measure. */
+  review?: ScoreReview;
+}
+
+export interface ScoreReview {
+  /** Start and end of the selected note, in ticks since the beginning. */
+  selected: { start: number; end: number } | null;
+  onSelect: (tick: number) => void;
 }
 
 const KEY_SIGNATURE_ACCIDENTALS: Record<string, Record<string, '#' | 'b'>> = {
@@ -213,6 +223,9 @@ interface SingleMeasureSvgProps {
   activeLeftEventId?: string | null;
   inLoop?: boolean;
   onMeasureClick?: (measureIndex: number, shiftKey: boolean) => void;
+  /** Picks a note by the tick where it is; undefined when the notes are not being reviewed. */
+  onNoteClick?: (tick: number) => void;
+  selectedNote?: ScoreReview['selected'];
 }
 
 /** Whether a measure begins with the note the one before is still holding. */
@@ -240,6 +253,8 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
     activeLeftEventId = null,
     inLoop = false,
     onMeasureClick,
+    onNoteClick,
+    selectedNote = null,
   }) => {
     const isFirstOverall = measure.index === 0;
     const isLastOverall = measure.index === document.measures.length - 1;
@@ -889,6 +904,42 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
         (scaffolding.showHarmonicFunction &&
           resolvedHarmonicFunctions.some((fn) => Boolean(fn))));
 
+    const firstTick = measure.index * measureTicks(document.time);
+    const tickOf = (event: ResolvedNoteEvent) => firstTick + toTicks(event.startBeat);
+
+    const handleClick = (e: React.MouseEvent) => {
+      if (!onNoteClick || !meta) return onMeasureClick?.(measure.index, e.shiftKey);
+      const box = containerRef.current?.getBoundingClientRect();
+      const notes = measure.events.filter((ev) => ev.kind !== 'rest');
+      if (!box || notes.length === 0) return;
+      // The staves may be zoomed, so the click is brought to their own scale
+      const x = ((e.clientX - box.left) / box.width) * meta.width;
+      const distance = (ev: ResolvedNoteEvent) => Math.abs((meta.eventPositions[ev.id] ?? 0) - x);
+      onNoteClick(tickOf(notes.reduce((a, b) => (distance(b) < distance(a) ? b : a))));
+    };
+
+    const noteMarks =
+      onNoteClick && meta
+        ? measure.events.flatMap((ev) => {
+            const tick = tickOf(ev);
+            const selected =
+              ev.kind !== 'rest' &&
+              selectedNote !== null &&
+              tick >= selectedNote.start &&
+              tick < selectedNote.end;
+            const doubtful = measure.review?.some((beat) => toTicks(beat) === tick - firstTick);
+            if (!selected && !doubtful) return [];
+            const kind = `${selected ? ' is-selected' : ''}${doubtful ? ' is-doubtful' : ''}`;
+            return [
+              <span
+                key={ev.id}
+                className={`note-mark${kind}`}
+                style={{ left: meta.eventPositions[ev.id] }}
+              />,
+            ];
+          })
+        : null;
+
     return (
       <div
         className={`score-measure-wrapper${inLoop ? ' in-loop' : ''}${
@@ -896,9 +947,11 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
         }`}
         data-measure={measure.index}
         style={{ width: measureWidth }}
-        onClick={(e) => onMeasureClick?.(measure.index, e.shiftKey)}
+        onClick={handleClick}
         title={
-          measure.tip
+          onNoteClick
+            ? `Compasso ${measure.number} — Clique em uma nota para revisar`
+            : measure.tip
             ? `Compasso ${measure.number}: ${measure.tip}`
             : `Compasso ${measure.number} — Clique para definir loop`
         }
@@ -955,6 +1008,7 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
 
         <div className="score-measure-svg-host">
           <div ref={containerRef} />
+          {noteMarks}
           {cursorX !== null && (isPlaying || activeEventId !== null) && (
             <div
               style={{
@@ -993,6 +1047,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
   loopEnd,
   onMeasureClick,
   onResetLoop,
+  review,
 }) => {
   const { theme } = useTheme();
   // The same function for the whole life of the score, or every frame would redraw all measures
@@ -1041,6 +1096,14 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
   const inSelection = (index: number) =>
     isPartialLoop && index >= loopStart && index <= loopEnd;
 
+  const ticks = measureTicks(document.time);
+  const selected = review?.selected ?? null;
+  /** Only the measures that show the selected note hear about it, so the others are not redrawn. */
+  const selectedIn = (index: number) =>
+    selected && selected.start < (index + 1) * ticks && selected.end > index * ticks
+      ? selected
+      : null;
+
   const asChart = showsAsChart(document, scaffolding);
   const activeMeasure = document.measures[activeMeasureIndex];
   // The chart already shows each tip inside its measure
@@ -1086,7 +1149,9 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
         ) : (
           <span className="score-hint">
             {loopEnabled && 'Repetindo a música toda · '}
-            Clique em um compasso para repetir um trecho
+            {review
+              ? 'Clique em uma nota para revisar'
+              : 'Clique em um compasso para repetir um trecho'}
           </span>
         )}
       </div>
@@ -1135,6 +1200,8 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
                     }
                     inLoop={inSelection(measure.index)}
                     onMeasureClick={clickMeasure}
+                    onNoteClick={review?.onSelect}
+                    selectedNote={selectedIn(measure.index)}
                   />
                 ))}
               </div>

@@ -28,6 +28,9 @@ export interface StudyHeaderProps {
   /** Undefined when there is no local server to talk to the AI. */
   onToggleChat?: () => void;
   chatOpen: boolean;
+  /** Undefined when the notes cannot be edited one by one. */
+  onToggleReview?: () => void;
+  reviewOpen: boolean;
   /** Undefined when the study has errors and there is no score to export. */
   onExportPdf?: () => void;
   /** Undefined when there is no local server to delete files. */
@@ -64,6 +67,8 @@ export const StudyHeader: React.FC<StudyHeaderProps> = ({
   onOpenList,
   onToggleChat,
   chatOpen,
+  onToggleReview,
+  reviewOpen,
   onExportPdf,
   onDelete,
   deleting,
@@ -122,6 +127,17 @@ export const StudyHeader: React.FC<StudyHeaderProps> = ({
           >
             <Icon name="save" />
             Exportar PDF
+          </button>
+        )}
+        {onToggleReview && (
+          <button
+            type="button"
+            className={`btn${reviewOpen ? ' is-open' : ''}`}
+            aria-expanded={reviewOpen}
+            onClick={onToggleReview}
+          >
+            <Icon name="check" />
+            Revisar notas
           </button>
         )}
         {onToggleChat && (

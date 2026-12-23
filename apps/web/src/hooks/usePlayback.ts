@@ -183,7 +183,10 @@ export function usePlayback(
     if (doc) lastStudyKeyRef.current = studyKey;
 
     const preservePlayback = !isNewStudy && Boolean(options.preservePlaybackOnDocChange);
+    const { currentMeasureIndex } = engine.getSnapshot();
     engine.setDocument(doc, { preservePlayback });
+    // An edit to the open study does not lose the place
+    if (!isNewStudy && engine.getStatus() !== 'playing') engine.seekMeasure(currentMeasureIndex);
 
     if (doc) {
       const maxIdx = Math.max(0, doc.measures.length - 1);

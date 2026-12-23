@@ -1,0 +1,195 @@
+import React from 'react';
+import {
+  findPositionsForPitch,
+  measureTicks,
+  SIXTEENTH,
+  TICKS_PER_QUARTER,
+  type EpartDocument,
+  type LineNote,
+  type NoteEdit,
+  type StringName,
+} from '@epart/core';
+import type { NoteReview } from '../hooks/useNoteReview';
+import { formatKey } from '../library';
+import { Icon } from './Icon';
+
+export interface NoteReviewPanelProps {
+  document: EpartDocument;
+  review: NoteReview;
+  onGoTo: (tick: number) => void;
+  /** Repeats the measures of the selected note. */
+  onListen: () => void;
+  onClose: () => void;
+}
+
+function lengthLabel(ticks: number): string {
+  if (ticks === SIXTEENTH / 2) return '⅛ tempo';
+  if (ticks % SIXTEENTH !== 0) {
+    const quarters = (ticks / TICKS_PER_QUARTER).toFixed(2).replace('.', ',');
+    return `${quarters} ${ticks > TICKS_PER_QUARTER ? 'tempos' : 'tempo'}`;
+  }
+  const whole = Math.floor(ticks / TICKS_PER_QUARTER);
+  const part = ['', '¼', '½', '¾'][(ticks % TICKS_PER_QUARTER) / SIXTEENTH];
+  return `${whole || ''}${part} ${ticks > TICKS_PER_QUARTER ? 'tempos' : 'tempo'}`;
+}
+
+function noteLabel(doc: EpartDocument, note: LineNote): string {
+  const measure = Math.floor(note.start / measureTicks(doc.time)) + 1;
+  // "Dó♯ maior" → "Dó♯"
+  const names = note.tones.map(({ pitch }) =>
+    pitch ? formatKey(pitch.replace(/-?\d+$/, '')).replace(' maior', '') : 'nota morta',
+  );
+  return [`Compasso ${measure}`, names.join(' + '), lengthLabel(note.length)].join(' · ');
+}
+
+const Pair: React.FC<{
+  label: string;
+  disabled: boolean;
+  less: [text: string, title: string, edit: NoteEdit];
+  more: [text: string, title: string, edit: NoteEdit];
+  onEdit: (edit: NoteEdit) => void;
+}> = ({ label, disabled, less, more, onEdit }) => (
+  <div className="review-pair" role="group" aria-label={label}>
+    <span>{label}</span>
+    {[less, more].map(([text, title, edit]) => (
+      <button
+        key={title}
+        type="button"
+        className="btn btn-icon"
+        disabled={disabled}
+        title={title}
+        aria-label={title}
+        onClick={() => onEdit(edit)}
+      >
+        {text}
+      </button>
+    ))}
+  </div>
+);
+
+/** Tools to check a transcription by ear and fix one note at a time. */
+export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
+  document: doc,
+  review,
+  onGoTo,
+  onListen,
+  onClose,
+}) => {
+  const { note, marks, busy, error, nextMark, apply, undo } = review;
+  const edit = (change: NoteEdit) => void apply(change);
+  const single = note?.kind === 'note' && note.tones.length === 1 ? note.tones[0] : null;
+  const places = single?.midi === undefined ? [] : findPositionsForPitch(doc.instrument, single.midi);
+  const place = single?.position && `${single.position.string}${single.position.fret}`;
+
+  return (
+    <section className="panel-card review-panel" aria-label="Revisar notas">
+      <div className="review-row">
+        <p className="review-title">
+          <strong>{note ? noteLabel(doc, note) : 'Clique em uma nota da partitura'}</strong>
+          <small>
+            {marks.length === 0
+              ? 'Nenhuma nota marcada para conferir'
+              : `${marks.length} ${marks.length === 1 ? 'nota marcada' : 'notas marcadas'} para conferir`}
+          </small>
+        </p>
+        <button type="button" className="btn" disabled={!note} onClick={onListen}>
+          <Icon name="play" />
+          Ouvir trecho
+        </button>
+        <button
+          type="button"
+          className="btn"
+          disabled={nextMark === null}
+          onClick={() => nextMark !== null && onGoTo(nextMark)}
+        >
+          <Icon name="next" />
+          Próxima dúvida
+        </button>
+        <button type="button" className="btn" disabled={!undo || busy} onClick={() => void undo?.()}>
+          <Icon name="undo" />
+          Desfazer
+        </button>
+        <button type="button" className="btn btn-quiet btn-icon" title="Fechar revisão" onClick={onClose}>
+          <Icon name="close" />
+        </button>
+      </div>
+
+      {note && (
+        <div className="review-row">
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={busy}
+            onClick={() => edit({ type: 'confirm' })}
+          >
+            Está certa
+          </button>
+          <button type="button" className="btn" disabled={busy} onClick={() => edit({ type: 'join' })}>
+            Juntar à anterior
+          </button>
+          <button type="button" className="btn" disabled={busy} onClick={() => edit({ type: 'split' })}>
+            Dividir
+          </button>
+          <Pair
+            label="Início"
+            disabled={busy}
+            less={['←', 'Começar antes', { type: 'start', steps: -1 }]}
+            more={['→', 'Começar depois', { type: 'start', steps: 1 }]}
+            onEdit={edit}
+          />
+          <Pair
+            label="Fim"
+            disabled={busy}
+            less={['←', 'Acabar antes', { type: 'end', steps: -1 }]}
+            more={['→', 'Acabar depois', { type: 'end', steps: 1 }]}
+            onEdit={edit}
+          />
+          <Pair
+            label="Altura"
+            disabled={busy || !single}
+            less={['−', 'Meio tom abaixo', { type: 'pitch', semitones: -1 }]}
+            more={['+', 'Meio tom acima', { type: 'pitch', semitones: 1 }]}
+            onEdit={edit}
+          />
+          {place && (
+            <label className="review-pair">
+              Lugar
+              <select
+                className="field"
+                value={place}
+                disabled={busy}
+                onChange={(e) =>
+                  edit({
+                    type: 'place',
+                    string: e.target.value[0] as StringName,
+                    fret: Number(e.target.value.slice(1)),
+                  })
+                }
+              >
+                {places.map((p) => (
+                  <option key={p.string} value={`${p.string}${p.fret}`}>
+                    Corda {p.string}, casa {p.fret}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <button
+            type="button"
+            className="btn btn-quiet"
+            disabled={busy}
+            onClick={() => edit({ type: 'remove' })}
+          >
+            <Icon name="trash" />
+            Apagar
+          </button>
+        </div>
+      )}
+      {error && (
+        <div className="inline-error" role="alert">
+          {error}
+        </div>
+      )}
+    </section>
+  );
+};

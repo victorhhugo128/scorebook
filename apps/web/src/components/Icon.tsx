@@ -73,6 +73,7 @@ const ICONS = {
       <path d="M5 11a7 7 0 0 0 14 0M12 18v4" />
     </>
   ),
+  check: <path d="m4 12 5 5L20 6" />,
   search: (
     <>
       <circle cx="11" cy="11" r="7" />
