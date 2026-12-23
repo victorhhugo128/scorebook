@@ -50,12 +50,17 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
   - **Repertório** (`#/repertorio`): as músicas que você já toca ou está aprendendo, separadas dos estudos, com artista, situação (`Aprendendo`, `Pronta`, `Revisar`) e data em que aprendeu. Abrem no mesmo player, com loop, PDF e progresso.
   - **Praticar** (`#/praticar/<estudo>`): a partitura e os controles de reprodução. O app abre aqui, no último estudo. Troque de estudo pelas setas ou pela lista `☰`.
   - **Toque Livre** (`#/toque-livre`): o laboratório de progressões.
-  - **Progresso** (`#/progresso`): tempo de prática por dia ou por semana, dias seguidos, evolução do BPM em cada estudo e os estudos parados há uma semana ou mais, com um botão para retomar.
+  - **Progresso** (`#/progresso`): tempo de prática por dia ou por semana, dias seguidos, precisão das avaliações, evolução do BPM em cada estudo e os estudos parados há uma semana ou mais, com um botão para retomar.
 - **Hot-Reload em tempo real sobre `data/studies/`:** salvar, criar ou remover qualquer `.epart.yaml` em `data/studies/` atualiza o navegador instantaneamente, exibindo inclusive erros/avisos de validação na tela (`DiagnosticsPanel`).
 - **Transcrever gravação (servidor dev, instalação opcional):**
   - Em **Repertório → Transcrever gravação**, envie um WAV só do baixo, gravado com metrônomo, e informe BPM, compasso e onde começa o tempo 1. **Ouvir com o clique** confere esses dados antes. A tab sai em cerca de um minuto, sem enviar o áudio para a internet.
   - A tab é um rascunho bom, não uma versão final: as notas em que o transcritor ficou em dúvida vêm marcadas. A menor figura é a semicolcheia; tercinas, *swing*, slides, *hammer-ons* e *ghost notes* não são detectados, e as casas são uma sugestão.
 - **Revisar notas (servidor dev):** na página Praticar, clique em uma nota para juntar à anterior, dividir, mudar início, fim, altura ou casa, ou apagar. **Próxima dúvida** percorre as notas marcadas, **Ouvir trecho** repete o compasso e **Desfazer** volta cada mudança. Nas músicas transcritas, o canal **Gravação** do mixer toca o seu baixo junto da tab, também em outros BPMs, sem mudar a afinação.
+- **Avaliar (baixo):** ligue o baixo na interface de áudio, clique em **Avaliar** na página Praticar e toque com o clique.
+  - Cada nota fica verde (certa), amarela (adiantada ou atrasada) ou vermelha (errada ou faltando), com um sinal além da cor. No fim, o resultado mostra a precisão, a tendência de adiantar ou atrasar, os compassos mais fracos e cada erro.
+  - **Treinar o que errei** repete só os compassos fracos: começa em 70% do BPM, acelera quando a volta sai com 90% ou mais de acerto e desacelera abaixo de 60%.
+  - **Antes da primeira vez, use Calibrar**, que mede o atraso do som no seu aparelho. Entrada, tolerância e sensibilidade ficam no botão de ajustes ao lado.
+  - Limites: uma nota por vez (acordes não), e a duração das notas não é avaliada. Em *slides* e *hammer-ons* o tempo é medido com mais folga. O som não é gravado nem sai do computador.
 - **Deletar com volta:** depois de deletar um estudo, o aviso oferece **Desfazer** por 10 segundos, e o arquivo volta idêntico.
 - **Memória de cada estudo:** BPM, loop, rampa e mixer voltam como você deixou. O app também registra cada sessão de prática, com data, duração e o maior BPM mantido por 4 compassos seguidos. Tudo fica em `data/progress.json`, igual em qualquer navegador deste computador; sem o servidor local, fica no navegador até ele voltar.
 - **Scaffolding Progressivo (camadas ligáveis/desligáveis com persistência):**
@@ -229,7 +234,7 @@ Os estudos, as *backing tracks* e o progresso são pessoais: ficam só no seu co
 | --- | --- |
 | `data/studies/` | Estudos e *backing tracks* (`.epart.yaml`) |
 | `data/repertoire/` | Músicas do Repertório (`.epart.yaml`) e as gravações de onde vieram (`.wav`) |
-| `data/progress.json` | Sessões de prática com data, favoritos e ajustes de cada estudo |
+| `data/progress.json` | Sessões de prática com data, resultado das avaliações, favoritos e ajustes de cada estudo |
 
 - **Backup:** copie a pasta `data/` para um lugar seguro, como um drive na nuvem. O git não guarda mais versões desses arquivos.
 - **Gravações:** deletar uma música não apaga o `.wav` dela; apague-o na pasta se quiser liberar espaço.
