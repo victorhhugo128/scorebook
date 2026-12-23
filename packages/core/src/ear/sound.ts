@@ -217,6 +217,19 @@ export function earNoteNames(question: EarQuestion, answer: readonly string[]): 
   });
 }
 
+/** Chord symbols of an answer to a progression, in the key it was played in. */
+export function earChordNames(question: EarQuestion, answer: readonly string[]): string[] {
+  if (question.skill !== 'progressions') return [];
+  const tonic = ROOT_NAMES[question.tonic % 12];
+  return answer.map((id) => {
+    const { root, tones } = getEarHarmony(id);
+    // The tritone never is the root of these chords
+    const name = Note.simplify(Note.transpose(tonic, INTERVAL_NAMES[root].tonal));
+    const third = tones[1] === 3 ? (tones[2] === 6 ? 'dim' : 'm') : '';
+    return `${name}${third}${tones.length > 3 ? '7' : ''}`;
+  });
+}
+
 export interface PlacedNote {
   midi: number;
   /** Missing on keyboards. */

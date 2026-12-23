@@ -66,6 +66,7 @@ const ICONS = {
   starFilled: <path d={STAR} fill="currentColor" />,
   undo: <path d="M8 4 3 9l5 5M3 9h11a6 6 0 0 1 0 12h-3" />,
   trash: <path d="M3 6h18M19 6l-1 14H6L5 6M9 6V3h6v3M10 11v5M14 11v5" />,
+  check: <path d="m4 12.5 5.5 5.5L20 6.5" />,
   close: <path d="M6 6l12 12M18 6 6 18" />,
   search: (
     <>

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { EpartDocument } from '@epart/core';
 import { DiagnosticsPanel } from './components/DiagnosticsPanel';
+import { EarPage } from './components/ear/EarPage';
 import { FretboardView } from './components/FretboardView';
 import { KeyboardView } from './components/KeyboardView';
 import { LibraryPage } from './components/LibraryPage';
@@ -491,6 +492,8 @@ export function App() {
               {practiceViews}
             </LiveLab>
           )}
+
+          {route.page === 'ear' && <EarPage />}
 
           {route.page === 'progress' && (
             <ProgressPage studies={studies} sessions={practice.sessions} progress={progress} />

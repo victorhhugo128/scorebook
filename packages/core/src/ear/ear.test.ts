@@ -6,6 +6,7 @@ import { EAR_SKILLS, earItemsAt, EAR_STEPS, getEarItem, maxEarLevel, type EarSki
 import { createEarQuestion, gradeEarAnswer, phraseRange, type EarQuestion } from './question.js';
 import {
   earAnswerNotes,
+  earChordNames,
   earNoteNames,
   earResolution,
   earSound,
@@ -208,6 +209,19 @@ describe('ear training sound', () => {
       options: ['down3'],
     };
     expect(earNoteNames(down, ['down3'])).toEqual(['C', 'A']);
+  });
+
+  it('names the chords in the key of the question', () => {
+    const question: EarQuestion = {
+      skill: 'progressions',
+      mode: 'major',
+      tonic: 3,
+      answer: ['major:I', 'major:V/ii', 'major:ii', 'major:bVII'],
+      options: [],
+    };
+    expect(earChordNames(question, question.answer)).toEqual(['Eb', 'C7', 'Fm', 'Db']);
+    const minor: EarQuestion = { ...question, mode: 'minor', tonic: 9 };
+    expect(earChordNames(minor, ['minor:i', 'minor:ii', 'minor:VI'])).toEqual(['Am', 'Bdim', 'F']);
   });
 
   it('puts every answer on the instrument, at the pitch it says', () => {
