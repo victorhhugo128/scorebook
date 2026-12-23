@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Accidental,
   Annotation,
@@ -995,6 +995,13 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
   onResetLoop,
 }) => {
   const { theme } = useTheme();
+  // The same function for the whole life of the score, or every frame would redraw all measures
+  const onMeasureClickRef = useRef(onMeasureClick);
+  onMeasureClickRef.current = onMeasureClick;
+  const clickMeasure = useCallback(
+    (index: number, shiftKey: boolean) => onMeasureClickRef.current(index, shiftKey),
+    [],
+  );
   const { clef, strings } = document.instrumentProfile;
   const showTab = scaffolding.showTab && strings.length > 0;
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -1120,11 +1127,14 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
                     theme={theme}
                     isCurrentMeasure={measure.index === activeMeasureIndex}
                     isPlaying={isPlaying}
-                    activeBeat={activeBeat}
-                    activeEventId={activeEventId}
-                    activeLeftEventId={activeLeftEventId}
+                    // The rest would be redrawn on every frame for nothing
+                    activeBeat={measure.index === activeMeasureIndex ? activeBeat : 0}
+                    activeEventId={measure.index === activeMeasureIndex ? activeEventId : null}
+                    activeLeftEventId={
+                      measure.index === activeMeasureIndex ? activeLeftEventId : null
+                    }
                     inLoop={inSelection(measure.index)}
-                    onMeasureClick={onMeasureClick}
+                    onMeasureClick={clickMeasure}
                   />
                 ))}
               </div>
