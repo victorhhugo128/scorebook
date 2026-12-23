@@ -2048,3 +2048,46 @@ kbd {
   gap: 8px 16px;
 }
 
+.recording-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px 12px;
+}
+
+.recording-fields label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--epart-ui-text-secondary);
+}
+
+.recording-wave {
+  position: relative;
+  height: 72px;
+  border-radius: var(--radius-s);
+  border: 1px solid var(--epart-ui-border);
+  cursor: crosshair;
+}
+
+.recording-wave svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.recording-wave path {
+  stroke: var(--epart-ui-text-secondary);
+  stroke-width: 0.8;
+}
+
+.recording-wave span {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--epart-ui-accent);
+}
+
+.study-generator-actions .recording-preview {
+  margin-left: 0;
+}

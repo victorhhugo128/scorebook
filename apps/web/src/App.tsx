@@ -7,6 +7,7 @@ import { LibraryPage } from './components/LibraryPage';
 import { LiveLab } from './components/LiveLab';
 import { PrintSheet, type PrintJob } from './components/PrintSheet';
 import { ProgressPage } from './components/ProgressPage';
+import { RecordingForm } from './components/RecordingForm';
 import { RepertoirePage } from './components/RepertoirePage';
 import { ScoreView } from './components/ScoreView';
 import { SongInfo } from './components/SongInfo';
@@ -79,6 +80,7 @@ export function App() {
     studies,
     updatedAt,
     lastChangeLabel,
+    refresh,
     saveStudy,
     updateStudy,
     deleteStudy,
@@ -484,11 +486,23 @@ export function App() {
             }
           />
 
+          {/* Stays mounted too, for the transcription that may be under way */}
           <RepertoirePage
             active={isRepertoire}
             songs={songs}
             selectedId={selectedId}
             progress={progress}
+            recorder={
+              hasLocalServer && (
+                <RecordingForm
+                  onCreated={async (songId) => {
+                    await refresh();
+                    if (pageRef.current !== 'repertoire') return;
+                    navigate({ page: 'practice', studyId: songId });
+                  }}
+                />
+              )
+            }
           />
 
           {isLabMode && (

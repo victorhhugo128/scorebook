@@ -3,6 +3,7 @@ import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import { aiPlugin } from './vite-plugin-ai.ts';
 import { practicePlugin } from './vite-plugin-practice.ts';
+import { recordingsPlugin } from './vite-plugin-recordings.ts';
 import { studiesPlugin } from './vite-plugin-studies.ts';
 
 const rootDir = path.resolve(__dirname, '../..');
@@ -18,6 +19,10 @@ export default defineConfig(({ mode }) => ({
     studiesPlugin({
       studiesDir: path.join(dataDir, 'studies'),
       repertoireDir,
+    }),
+    recordingsPlugin({
+      repertoireDir,
+      toolDir: path.join(rootDir, 'tools/transcribe'),
     }),
     practicePlugin({
       file: path.join(dataDir, 'progress.json'),
