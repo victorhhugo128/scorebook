@@ -10,7 +10,7 @@ import {
   type StringName,
 } from '@epart/core';
 import type { NoteReview } from '../hooks/useNoteReview';
-import { formatKey } from '../library';
+import { noteName } from '../library';
 import { Icon } from './Icon';
 
 export interface NoteReviewPanelProps {
@@ -35,10 +35,7 @@ function lengthLabel(ticks: number): string {
 
 function noteLabel(doc: EpartDocument, note: LineNote): string {
   const measure = Math.floor(note.start / measureTicks(doc.time)) + 1;
-  // "Dó♯ maior" → "Dó♯"
-  const names = note.tones.map(({ pitch }) =>
-    pitch ? formatKey(pitch.replace(/-?\d+$/, '')).replace(' maior', '') : 'nota morta',
-  );
+  const names = note.tones.map(({ pitch }) => (pitch ? noteName(pitch) : 'nota morta'));
   return [`Compasso ${measure}`, names.join(' + '), lengthLabel(note.length)].join(' · ');
 }
 

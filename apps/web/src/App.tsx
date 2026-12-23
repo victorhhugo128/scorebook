@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { measureTicks, type EpartDocument } from '@epart/core';
+import { canAssess } from './assessment/score-notes';
+import { AssessmentPanel } from './components/AssessmentPanel';
 import { DiagnosticsPanel } from './components/DiagnosticsPanel';
 import { FretboardView } from './components/FretboardView';
 import { KeyboardView } from './components/KeyboardView';
@@ -19,6 +21,7 @@ import { StudyHeader } from './components/StudyHeader';
 import { ChangeToast, TopBar, UndoToast } from './components/TopBar';
 import { TransportBar } from './components/TransportBar';
 import { useAiEffort } from './hooks/useAiEffort';
+import { useAssessment } from './hooks/useAssessment';
 import { useNoteReview } from './hooks/useNoteReview';
 import { usePlayback } from './hooks/usePlayback';
 import { usePractice } from './hooks/usePractice';
@@ -76,6 +79,7 @@ function loadLastStudyId(): string | null {
 }
 
 const LAB_SHORTCUTS = [['G', 'Gerar outra progressão']] as const;
+const ASSESSMENT_SHORTCUTS = [['A', 'Começar ou parar a avaliação']] as const;
 
 export function App() {
   const {
@@ -96,6 +100,7 @@ export function App() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [assessmentOpen, setAssessmentOpen] = useState(false);
   const [scaffolding, setScaffolding] = useState<ScaffoldingSettings>(loadScaffolding);
   const [aiEffort, setAiEffort] = useAiEffort();
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -192,6 +197,13 @@ export function App() {
     playback.snapshot,
     activeDocument?.measures.length ?? 0,
   );
+
+  const isAssessable = useMemo(
+    () => route.page === 'practice' && activeDocument !== null && canAssess(activeDocument),
+    [route.page, activeDocument],
+  );
+  const isAssessing = isAssessable && assessmentOpen;
+  const assessment = useAssessment(selectedId, activeDocument, playback, isAssessing);
 
   // Without a transport bar to stop it, nothing may keep sounding
   const { pause } = playback;
@@ -292,7 +304,7 @@ export function App() {
   const handleToggleFavorite = (studyId: string) =>
     practiceStore().change((data) => toggleFavorite(data, studyId, Date.now()));
 
-  // Hands-free practice keyboard shortcuts (Space, Shift+Space, R, H, D, C, L, M, [, ], and G in Toque Livre)
+  // Hands-free practice keyboard shortcuts (Space, Shift+Space, R, H, D, C, L, M, [, ], G in Toque Livre and A in the assessment)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (!hasPlayer || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -316,6 +328,10 @@ export function App() {
       } else if (isLabMode && !e.repeat && (e.key === 'g' || e.key === 'G')) {
         e.preventDefault();
         handleLabGenerate();
+      } else if (isAssessing && !e.repeat && (e.key === 'a' || e.key === 'A')) {
+        e.preventDefault();
+        if (assessment.isBusy) assessment.stop();
+        else if (assessment.phase === 'ready') assessment.start();
       } else if (e.key === 'r' || e.key === 'R') {
         e.preventDefault();
         playback.stop();
@@ -353,7 +369,7 @@ export function App() {
 
   const handleMeasureClick = useCallback(
     (measureIndex: number, shiftKey: boolean) => {
-      if (!activeDocument) return;
+      if (!activeDocument || assessment.isBusy) return;
 
       const { length } = activeDocument.measures;
       const next = loopAfterClick(playback.loop, measureIndex, length, shiftKey);
@@ -363,17 +379,17 @@ export function App() {
       const wasOnlyThis = startMeasure === measureIndex && endMeasure === measureIndex;
       if (!shiftKey && !wasOnlyThis) playback.seekMeasure(next.startMeasure);
     },
-    [activeDocument, playback],
+    [activeDocument, playback, assessment.isBusy],
   );
 
   const handleResetLoop = useCallback(() => {
-    if (!activeDocument) return;
+    if (!activeDocument || assessment.isBusy) return;
     playback.setLoop({
       enabled: true,
       startMeasure: 0,
       endMeasure: Math.max(0, activeDocument.measures.length - 1),
     });
-  }, [activeDocument, playback]);
+  }, [activeDocument, playback, assessment.isBusy]);
 
   const review = useNoteReview(selectedEntry, isLabMode ? null : activeDocument, updateStudy);
   const canReview =
@@ -384,14 +400,28 @@ export function App() {
     activeDocument.measures.some((m) => m.events.length > 0);
   const isReviewing = canReview && reviewOpen;
 
+  // One at a time: both want the clicks and the colors of the score
+  const toggleReview = () => {
+    setReviewOpen(!reviewOpen);
+    setAssessmentOpen(false);
+  };
+  const toggleAssessment = () => {
+    setAssessmentOpen(!assessmentOpen);
+    setReviewOpen(false);
+    if (!assessmentOpen) assessment.open();
+  };
+
+  const scrollToMeasure = (index: number) =>
+    window.document
+      .querySelector(`.score-card [data-measure="${index}"]`)
+      ?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+
   const goToNote = (tick: number) => {
     if (!activeDocument) return;
     review.select(tick);
     const index = Math.floor(tick / measureTicks(activeDocument.time));
     if (!isPlaying) playback.seekMeasure(index);
-    window.document
-      .querySelector(`.score-card [data-measure="${index}"]`)
-      ?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    scrollToMeasure(index);
   };
 
   const listenToNote = () => {
@@ -467,6 +497,7 @@ export function App() {
               }
             : undefined
         }
+        verdicts={isAssessing ? assessment.verdicts : undefined}
       />
     </>
   );
@@ -572,7 +603,12 @@ export function App() {
           )}
 
           {route.page === 'progress' && (
-            <ProgressPage studies={studies} sessions={practice.sessions} progress={progress} />
+            <ProgressPage
+              studies={studies}
+              sessions={practice.sessions}
+              takes={practice.takes}
+              progress={progress}
+            />
           )}
 
           {route.page === 'practice' && (
@@ -591,7 +627,9 @@ export function App() {
                     chatOpen={chatOpen}
                     onToggleChat={hasLocalServer ? () => setChatOpen((v) => !v) : undefined}
                     reviewOpen={isReviewing}
-                    onToggleReview={canReview ? () => setReviewOpen((v) => !v) : undefined}
+                    onToggleReview={canReview ? toggleReview : undefined}
+                    assessmentOpen={isAssessing}
+                    onToggleAssessment={isAssessable ? toggleAssessment : undefined}
                     onExportPdf={activeDocument ? () => handleExportPdf(activeDocument) : undefined}
                     onDelete={hasLocalServer ? () => handleDeleteStudy(selectedEntry) : undefined}
                     deleting={deletingId === selectedEntry.id}
@@ -616,6 +654,19 @@ export function App() {
                       onGoTo={goToNote}
                       onListen={listenToNote}
                       onClose={() => setReviewOpen(false)}
+                    />
+                  )}
+                  {isAssessing && activeDocument && (
+                    <AssessmentPanel
+                      document={activeDocument}
+                      assessment={assessment}
+                      range={
+                        loop.enabled
+                          ? { start: loop.startMeasure, end: loop.endMeasure }
+                          : { start: 0, end: activeDocument.measures.length - 1 }
+                      }
+                      onGoToMeasure={scrollToMeasure}
+                      onClose={() => setAssessmentOpen(false)}
                     />
                   )}
                   {practiceViews}
@@ -669,7 +720,9 @@ export function App() {
           onPlay={() => playback.play()}
           onPause={() => playback.pause()}
           onStop={() => playback.stop()}
-          extraShortcuts={isLabMode ? LAB_SHORTCUTS : undefined}
+          extraShortcuts={
+            isLabMode ? LAB_SHORTCUTS : isAssessing ? ASSESSMENT_SHORTCUTS : undefined
+          }
         />
       )}
 

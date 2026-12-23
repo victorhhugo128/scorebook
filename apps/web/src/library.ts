@@ -55,6 +55,11 @@ export function formatKey(key: string): string {
   return `${NOTE_NAMES[letter]}${sign} ${isMinor ? 'menor' : 'maior'}`;
 }
 
+/** Name of a pitch, without its octave: "C#2" → "Dó♯". */
+export function noteName(pitch: string): string {
+  return formatKey(pitch.replace(/-?\d+$/, '')).replace(' maior', '');
+}
+
 const STYLE_LABELS: Record<string, string> = Object.fromEntries(
   BACKING_STYLE_LIST.map((s) => [s.id, s.label]),
 );

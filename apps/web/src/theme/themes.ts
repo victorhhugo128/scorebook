@@ -1,4 +1,4 @@
-import type { ThemeId, ThemeTokens } from './tokens';
+import { VERDICT_COLORS, type ThemeId, type ThemeTokens } from './tokens';
 
 /**
  * Default theme built on the SPEC.md Vaporwave palette:
@@ -790,6 +790,7 @@ export function themeVariables(theme: ThemeTokens): Record<string, string> {
     ['fretboard', theme.fretboard],
     ['interval', theme.intervals],
     ['function', theme.functions],
+    ['verdict', VERDICT_COLORS[theme.mode]],
   ];
 
   return Object.fromEntries(

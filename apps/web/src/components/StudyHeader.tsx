@@ -31,6 +31,9 @@ export interface StudyHeaderProps {
   /** Undefined when the notes cannot be edited one by one. */
   onToggleReview?: () => void;
   reviewOpen: boolean;
+  /** Undefined when the app cannot listen to this kind of study. */
+  onToggleAssessment?: () => void;
+  assessmentOpen: boolean;
   /** Undefined when the study has errors and there is no score to export. */
   onExportPdf?: () => void;
   /** Undefined when there is no local server to delete files. */
@@ -69,6 +72,8 @@ export const StudyHeader: React.FC<StudyHeaderProps> = ({
   chatOpen,
   onToggleReview,
   reviewOpen,
+  onToggleAssessment,
+  assessmentOpen,
   onExportPdf,
   onDelete,
   deleting,
@@ -118,6 +123,18 @@ export const StudyHeader: React.FC<StudyHeaderProps> = ({
           favorite={favorite}
           onToggle={onToggleFavorite}
         />
+        {onToggleAssessment && (
+          <button
+            type="button"
+            className={`btn${assessmentOpen ? ' is-open' : ''}`}
+            aria-expanded={assessmentOpen}
+            onClick={onToggleAssessment}
+            title="O app ouve você tocar e diz o que acertou"
+          >
+            <Icon name="microphone" />
+            Avaliar
+          </button>
+        )}
         {onExportPdf && (
           <button
             type="button"
