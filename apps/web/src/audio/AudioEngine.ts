@@ -127,6 +127,9 @@ export class AudioEngine {
   private guideBassEvents: Map<number, ResolvedNoteEvent[]> = new Map();
   private status: PlaybackStatus = 'stopped';
 
+  /** Measure whose first note is already sounding, held from the one before. */
+  private heldIntoMeasure: number | null = null;
+
   private bpm = 80;
   private timeScale: TimeScaleMultiplier = 1;
   private countInEnabled = true;
@@ -436,6 +439,7 @@ export class AudioEngine {
       !options?.skipCountIn && this.countInEnabled && this.status !== 'paused';
 
     this.spans = [];
+    this.heldIntoMeasure = null;
     this.loopWrapPending = false;
     this.scheduledEndStopTime = null;
     this.nextMeasureIndex = startMeasure;
@@ -676,7 +680,12 @@ export class AudioEngine {
     if (!measure) return;
 
     // 1. Written notes (both hands on keyboards) OR Guide Bass events in Backing Mode
-    this.scheduleVoice(this.getMeasureBassEvents(measureIndex), measureStartTime, secPerQuarter);
+    const alreadyHeld = this.heldIntoMeasure === measureIndex;
+    this.heldIntoMeasure = null;
+    this.scheduleVoice(this.getMeasureBassEvents(measureIndex), measureStartTime, secPerQuarter, {
+      measureIndex,
+      alreadyHeld,
+    });
     this.scheduleVoice(measure.leftEvents ?? [], measureStartTime, secPerQuarter);
 
     // 2. Cohesive DrumSynth hits
@@ -708,10 +717,30 @@ export class AudioEngine {
     }
   }
 
+  /** How long a note tied at the end of a measure goes on in the next ones, in quarter beats. */
+  private heldBeatsAfter(measureIndex: number, sound: string): number {
+    const lastIndex = this.loop.enabled
+      ? this.loop.endMeasure
+      : (this.doc?.measures.length ?? 1) - 1;
+    let beats = 0;
+    for (let index = measureIndex + 1; index <= lastIndex; index++) {
+      const events = this.getMeasureBassEvents(index);
+      let cursor = 0;
+      while (cursor < events.length && soundingMidis(events[cursor]).join() === sound) {
+        beats += events[cursor].durationBeats;
+        if (!events[cursor].tie) return beats;
+        cursor += 1;
+      }
+      if (cursor < events.length || events.length === 0) return beats;
+    }
+    return beats;
+  }
+
   private scheduleVoice(
     events: ResolvedNoteEvent[],
     measureStartTime: number,
     secPerQuarter: number,
+    across?: { measureIndex: number; alreadyHeld: boolean },
   ): void {
     let skipUntilIdx = -1;
     for (let i = 0; i < events.length; i++) {
@@ -738,6 +767,14 @@ export class AudioEngine {
         totalBeats += events[cursor].durationBeats;
       }
       skipUntilIdx = cursor;
+
+      if (across && events[cursor].tie && cursor === events.length - 1) {
+        const held = this.heldBeatsAfter(across.measureIndex, midis.join());
+        if (held > 0) this.heldIntoMeasure = across.measureIndex + 1;
+        totalBeats += held;
+      }
+      // Still sounding since the measure before
+      if (i === 0 && across?.alreadyHeld) continue;
 
       const isStaccato = ev.techniques.includes('.');
       const durFactor = isStaccato ? 0.45 : 0.92;

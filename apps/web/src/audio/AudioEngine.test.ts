@@ -187,3 +187,46 @@ describe('AudioEngine transport', () => {
     expect(upcomingVoices()).toEqual([]);
   });
 });
+
+const SONG = `
+title: "Teste"
+mode: study
+instrument: bass_4_eadg
+key: C
+time: 4/4
+tempo: { default: 120, min: 40, max: 240 }
+`;
+
+describe('AudioEngine notes held across a barline', () => {
+  /** Pitch and length in seconds of each note struck during one pass of the loop. */
+  function struck(first: string, second: string, loop?: { from: number; to: number }) {
+    clock = 0;
+    const engine = new AudioEngine();
+    engine.setDocument(
+      validateEpartYaml(`${SONG}measures:\n  - { notes: "${first}" }\n  - { notes: "${second}" }\n`)
+        .document!,
+    );
+    engine.setCountIn(false);
+    if (loop) engine.setLoop({ enabled: true, startMeasure: loop.from, endMeasure: loop.to });
+    const strike = vi.spyOn(
+      engine as unknown as {
+        triggerLeadNotes: (midis: number[], time: number, sec: number, velocity: number) => void;
+      },
+      'triggerLeadNotes',
+    );
+    engine.play(loop?.from);
+    advanceTo((loop ? 2 : 4) - 0.3);
+    engine.stop();
+    return strike.mock.calls.map(([midis, , sec]) => [midis[0], Number((sec / 0.92).toFixed(2))]);
+  }
+
+  it('holds the note tied from the measure before instead of striking it again', () => {
+    expect(struck('C2/2 G2/2', 'G2/2 C2/2').slice(0, 4)).toEqual([[36, 1], [43, 1], [43, 1], [36, 1]]);
+    expect(struck('C2/2 G2/2_', 'G2/2 C2/2').slice(0, 3)).toEqual([[36, 1], [43, 2], [36, 1]]);
+  });
+
+  it('strikes it when the loop begins on it, and lets it go where the loop ends', () => {
+    expect(struck('C2/2 G2/2_', 'G2/2 C2/2', { from: 1, to: 1 })[0]).toEqual([43, 1]);
+    expect(struck('C2/2 G2/2_', 'G2/2 C2/2', { from: 0, to: 0 })[1]).toEqual([43, 1]);
+  });
+});

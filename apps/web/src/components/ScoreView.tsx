@@ -7,6 +7,7 @@ import {
   Beam,
   Dot,
   Formatter,
+  type Note,
   Renderer,
   Stave,
   StaveConnector,
@@ -214,6 +215,15 @@ interface SingleMeasureSvgProps {
   onMeasureClick?: (measureIndex: number, shiftKey: boolean) => void;
 }
 
+/** Whether a measure begins with the note the one before is still holding. */
+function isHeldInto(document: EpartDocument, measureIndex: number): boolean {
+  const last = document.measures[measureIndex - 1]?.events.at(-1);
+  const first = document.measures[measureIndex]?.events[0];
+  if (!last?.tie || !first) return false;
+  const sound = (event: ResolvedNoteEvent) => eventTones(event).map((t) => t.midi).join();
+  return sound(last) !== '' && sound(last) === sound(first);
+}
+
 export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
   ({
     document,
@@ -244,6 +254,8 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
     // Treble parts carry chords and high notes, which need room above the staff
     const headroom = showScore && clef !== 'bass' ? 20 : 0;
     const vexKeySig = normalizeKeyForVexFlow(document.key);
+    const heldFromBefore = isHeldInto(document, measure.index);
+    const heldIntoNext = isHeldInto(document, measure.index + 1);
 
     const svgHeight = useMemo(() => {
       const topPadding = 6;
@@ -660,6 +672,23 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
           tie.setStyle({ strokeStyle: theme.score.noteStroke, fillStyle: theme.score.noteStroke });
           tie.setContext(context).draw();
         }
+        if (voiceEvents === events) drawBarlineTies(notes, StaveTie, theme.score.noteStroke);
+      };
+
+      /** Half ties at the edges, for the notes held across a barline. */
+      const drawBarlineTies = (
+        notes: Array<StaveNote | TabNote>,
+        Tie: typeof StaveTie | typeof TabTie,
+        color: string,
+      ) => {
+        const draw = (event: ResolvedNoteEvent, ends: { first_note?: Note; last_note?: Note }) => {
+          const indices = tieIndices(event, event);
+          const tie = new Tie({ ...ends, first_indices: indices, last_indices: indices });
+          tie.setStyle({ strokeStyle: color, fillStyle: color });
+          tie.setContext(context).draw();
+        };
+        if (heldFromBefore) draw(events[0], { last_note: notes[0] });
+        if (heldIntoNext) draw(events[events.length - 1], { first_note: notes[notes.length - 1] });
       };
 
       if (stave && scoreVoice) {
@@ -690,6 +719,7 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
             }
           }
         }
+        drawBarlineTies(tabNotes, TabTie, theme.score.tabText);
       }
 
       // Draw SVG overlays inside the VexFlow SVG (measure number, 8vb label, chord symbols)
@@ -793,6 +823,8 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
       headroom,
       displayOctaveShift,
       vexKeySig,
+      heldFromBefore,
+      heldIntoNext,
       scaffolding.showNoteNames,
       scaffolding.showDegrees,
       scaffolding.showFingering,
