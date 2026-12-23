@@ -13,3 +13,7 @@ export * from './importers/chords.js';
 export * from './importers/presets.js';
 export * from './importers/progression-generator.js';
 export * from './importers/midi.js';
+export * from './random.js';
+export * from './ear/items.js';
+export * from './ear/question.js';
+export * from './ear/sound.js';
