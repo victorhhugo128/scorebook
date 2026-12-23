@@ -269,3 +269,53 @@ describe('AudioEngine recording', () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe('AudioEngine for the assessment', () => {
+  it('counts in, plays the loop a single time and tells when each measure sounds', () => {
+    const statuses: string[] = [];
+    const measures: Array<[number, number]> = [];
+    const engine = createEngine({ onStatusChange: (status) => statuses.push(status) });
+    engine.setLoop({ enabled: true, startMeasure: 0, endMeasure: 1 });
+    engine.onMeasureScheduled = (m) => measures.push([m.measureIndex, m.startTime]);
+    engine.play(0, { forceCountIn: true, once: true });
+    advanceTo(20);
+    expect(measures.map(([index]) => index)).toEqual([0, 1]);
+    // Four beats of count-in, and then four of the first measure
+    expect(measures[0][1]).toBeGreaterThanOrEqual(4);
+    expect(measures[1][1] - measures[0][1]).toBeCloseTo(4);
+    expect(statuses.at(-1)).toBe('stopped');
+
+    engine.play(0);
+    advanceTo(20 + 10);
+    expect(measures.slice(2).map(([index]) => index)).toEqual([0, 1, 0]);
+  });
+
+  it('leaves the lead out whatever the mixer says, until told otherwise', () => {
+    const engine = createEngine();
+    engine.getContext();
+    const lead = () => (engine as unknown as { bassGain: FakeNode }).bassGain.gain.value;
+    engine.silenceLead(true);
+    expect(lead()).toBe(0);
+    engine.setMixer({
+      bass: 0.7,
+      comp: 1,
+      drums: 1,
+      recording: 1,
+      muteBass: false,
+      muteComp: false,
+      muteDrums: false,
+      muteRecording: false,
+    });
+    expect(lead()).toBe(0);
+    engine.silenceLead(false);
+    expect(lead()).toBe(0.7);
+  });
+
+  it('tells when each click of the calibration sounds', () => {
+    const engine = createEngine();
+    const times = engine.playClicks(60, 3);
+    expect(times.map((t) => Number((t - times[0]).toFixed(3)))).toEqual([0, 1, 2]);
+    const played = new Set(sources.map((s) => Number(s.startTime.toFixed(3))));
+    for (const time of times) expect(played).toContain(Number(time.toFixed(3)));
+  });
+});

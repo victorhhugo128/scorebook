@@ -10,6 +10,7 @@ import {
   type LoopConfig,
   type MixerState,
   type PlaybackSnapshot,
+  type PlayOptions,
   type RampConfig,
 } from '../audio/AudioEngine';
 import { changeSettings } from '../practice-data';
@@ -64,7 +65,11 @@ export interface UsePlaybackReturn {
   setMixer: (next: MixerState) => void;
   /** Puts the mixer back to what the study asks for; undefined when it already is. */
   resetMixer?: () => void;
-  play: (fromMeasure?: number, options?: { skipCountIn?: boolean }) => void;
+  /** Changes tempo and loop for now, without remembering them as settings of the study. */
+  tryOut: (settings: Pick<StudySettings, 'bpm' | 'loop'>) => void;
+  /** What makes the sound, for those who need its clock. */
+  engine: AudioEngine;
+  play: (fromMeasure?: number, options?: PlayOptions) => void;
   pause: () => void;
   stop: () => void;
   togglePlayPause: () => void;
@@ -343,7 +348,14 @@ export function usePlayback(
     rememberRef.current({ mixer: next });
   }, []);
 
-  const play = useCallback((fromMeasure?: number, playOptions?: { skipCountIn?: boolean }) => {
+  const tryOut = useCallback((settings: Pick<StudySettings, 'bpm' | 'loop'>) => {
+    setBpmState(settings.bpm);
+    engineRef.current?.setBpm(settings.bpm);
+    setLoopState(settings.loop);
+    engineRef.current?.setLoop(settings.loop);
+  }, []);
+
+  const play = useCallback((fromMeasure?: number, playOptions?: PlayOptions) => {
     const engine = engineRef.current;
     if (!engine) return;
     engine.play(fromMeasure, playOptions);
@@ -406,6 +418,8 @@ export function usePlayback(
       defaults && changesFrom(defaults, { mixer }).mixer
         ? () => setMixer(defaults.mixer)
         : undefined,
+    tryOut,
+    engine: engineRef.current,
     play,
     pause,
     stop,
