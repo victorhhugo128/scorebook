@@ -45,10 +45,11 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
 - `epart info <arquivo.epart.yaml>` — exibe resumo estruturado de compassos, duração estimada, acordes, contagem de notas, extensão de pitches, casas e cordas utilizadas.
 
 ### 3. Estúdio Web (`@epart/web`)
-- **Quatro páginas**, cada uma com endereço próprio (o botão voltar do navegador funciona e cada estudo tem seu link):
+- **Cinco páginas**, cada uma com endereço próprio (o botão voltar do navegador funciona e cada estudo tem seu link):
   - **Biblioteca** (`#/biblioteca`): todos os estudos, com busca, favoritos e filtros por tipo, instrumento, tom e nível. **Continuar** abre o último estudo praticado, e a lista pode ser ordenada pelos mais recentes.
   - **Praticar** (`#/praticar/<estudo>`): a partitura e os controles de reprodução. O app abre aqui, no último estudo. Troque de estudo pelas setas ou pela lista `☰`.
   - **Toque Livre** (`#/toque-livre`): o laboratório de progressões.
+  - **Ouvido** (`#/ouvido`): o treino de ouvido.
   - **Progresso** (`#/progresso`): tempo de prática por dia ou por semana, dias seguidos, evolução do BPM em cada estudo e os estudos parados há uma semana ou mais, com um botão para retomar.
 - **Hot-Reload em tempo real sobre `data/studies/`:** salvar, criar ou remover qualquer `.epart.yaml` em `data/studies/` atualiza o navegador instantaneamente, exibindo inclusive erros/avisos de validação na tela (`DiagnosticsPanel`).
 - **Deletar com volta:** depois de deletar um estudo, o aviso oferece **Desfazer** por 10 segundos, e o arquivo volta idêntico.
@@ -76,6 +77,14 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
   - Timbres SoundFont via `smplr` (baixo, guitarra, violão, piano e Rhodes) com **fallback sintetizado offline** automático (baixo com fundamental firme até `B0`, Rhodes/Violão e bateria sintetizada).
   - **Mixer 3 canais:** volume + *Mute* independentes para **Instrumento**, **Harmonia** (Rhodes/Violão) e **Ritmo** (bateria/metrônomo).
   - **Ferramentas de treino:** atalho `Espaço` (Play/Pause; `Shift + Espaço` pula a contagem), controle de BPM (40%–150%) e **Loop de compassos** sempre à mão; no painel `Treino`, **Contagem inicial (*count-in*)** de 1 compasso, metade/dobro do tempo, modo de ritmo e **Rampa de BPM** (`+N BPM` automático a cada volta do loop até o alvo).
+- **Treino de ouvido:**
+  - Cinco exercícios: **Intervalos** (subindo, descendo e juntos), **Graus no tom**, **Acordes**, **Progressões** de quatro acordes e **Tirar de ouvido**, em que você responde a uma frase curta no braço ou no teclado.
+  - Cada rodada tem 10 perguntas. Ao errar, você ouve a sua resposta e depois a certa, e vê as duas no instrumento. Clique em qualquer outra opção para comparar o som.
+  - **Rodada do dia** mistura os cinco exercícios e dá preferência ao que está na hora de rever.
+  - O que você erra volta na mesma rodada e no dia seguinte; o que acerta volta em 1, 3, 7, 14 e 30 dias.
+  - Itens novos entram com 85% de acerto nas últimas 20 respostas. Para pular etapas, escolha o nível à mão: ir bem nele também sobe o nível automático.
+  - **Evolução** mostra o acerto em cada item, quando ele volta e o que você mais confunde.
+  - Em **Ajustes** ficam o instrumento, o timbre e o jeito de tocar os acordes. Atalhos: `1` a `=` respondem, `R` repete, `D` toca devagar, `F` deixa só a nota ou só o baixo, `Backspace` desfaz e `Enter` segue.
 - **Toque Livre (`LiveLab` — laboratório ao vivo):**
   - Não depende de estudo ou track selecionada: a progressão existe só em memória até você clicar em **Salvar**, que grava em `data/studies/` o que está tocando (acordes, tom, estilo, BPM atual, count-in e viradas), sem sobrescrever arquivos existentes.
   - Presets por categoria (campos, linhas e marchas modulantes, blues, jazz e bossa, grooves), editor livre de cifras, 4 ou 5 cordas, cama harmônica, fórmula de compasso, baixo-guia e cópia do YAML.
@@ -215,6 +224,7 @@ Os estudos, as *backing tracks* e o progresso são pessoais: ficam só no seu co
 | Caminho | Conteúdo |
 | --- | --- |
 | `data/studies/` | Estudos e *backing tracks* (`.epart.yaml`) |
+| `data/ear.json` | Rodadas do treino de ouvido |
 | `data/progress.json` | Sessões de prática com data, favoritos e ajustes de cada estudo |
 
 - **Backup:** copie a pasta `data/` para um lugar seguro, como um drive na nuvem. O git não guarda mais versões desses arquivos.
