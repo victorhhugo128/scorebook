@@ -1,0 +1,132 @@
+import { describe, expect, it } from 'vitest';
+import { editNote, NoteEditError, reviewMarks, type NoteEdit } from './note-edit.js';
+import { readNoteLine, SIXTEENTH, splitInFigures, writeMeasureNotes } from './note-line.js';
+import { parseTimeSignature } from './parser.js';
+import type { EpartDocument } from './types.js';
+import { validateEpartYaml } from './validator.js';
+
+const FOUR = parseTimeSignature('4/4')!;
+
+function song(measures: string[], time = '4/4'): string {
+  return [
+    'title: T',
+    'instrument: bass_4_eadg',
+    `time: ${time}`,
+    'tempo: { default: 100 }',
+    'measures:',
+    ...measures,
+    '',
+  ].join('\n');
+}
+
+function read(yaml: string): EpartDocument {
+  const { document, errors } = validateEpartYaml(yaml);
+  expect(errors).toEqual([]);
+  return document!;
+}
+
+const notesOf = (yaml: string) => read(yaml).measures.map((m) => m.notesRaw);
+
+describe('note line', () => {
+  it('joins tied notes, also across the barline', () => {
+    const doc = read(song(['  - notes: "D2/2@A5 E2/4@A7 F2/4@A8_"', '  - notes: "F2/8@A8 F2/8@A8 r/2."']));
+    const line = readNoteLine(doc);
+    expect(line.map((n) => [n.tones[0].pitch, n.start / 48, n.length / 48])).toEqual([
+      ['D2', 0, 2],
+      ['E2', 2, 1],
+      ['F2', 3, 1.5],
+      ['F2', 4.5, 0.5],
+    ]);
+  });
+
+  it('writes back what it read, with the same rhythm', () => {
+    const measures = [
+      '  - notes: "D2/8@A5:1 F2@A8:4[h] x/16@A5 r/16 A2/8@D7 C3/4.@G5_ C3/8@G5"',
+      '  - notes: "D2/8t@A5 E2@A7 F2@A8 G2/4t@D5 A2/8t@D7 r/2"',
+      '  - notes: "E1/2.@E0[.] C2/4@A3+G2@D5"',
+    ];
+    const doc = read(song(measures));
+    const line = readNoteLine(doc);
+    const written = doc.measures.map((_, i) => `  - notes: "${writeMeasureNotes(line, i, doc.time)}"`);
+    expect(readNoteLine(read(song(written)))).toEqual(line);
+  });
+
+  it('prefers the figures that are easier to read', () => {
+    const figures = (at: number, length: number, time = FOUR) =>
+      splitInFigures(at * SIXTEENTH, length * SIXTEENTH, time)?.map((f) => f.figure);
+    expect(figures(0, 16)).toEqual(['1']);
+    expect(figures(2, 4)).toEqual(['4']);
+    expect(figures(0, 6)).toEqual(['4.']);
+    expect(figures(3, 5)).toEqual(['16', '4']);
+    expect(figures(0, 5)).toEqual(['4', '16']);
+    expect(figures(0, 12, parseTimeSignature('6/8')!)).toEqual(['2.']);
+    expect(splitInFigures(0, 1, FOUR)).toBeNull();
+  });
+});
+
+describe('note edits', () => {
+  const base = song([
+    '  - notes: "D2/8@A5 D2/16@A5 D2/16@A5 E2/4@A7 r/2"',
+    '    review: [0.5, 1]',
+    '  - section: "B"',
+    '    tip: "fica"',
+    '    notes: "G2/1@D5"',
+  ]);
+  const edit = (yaml: string, beat: number, change: NoteEdit) =>
+    editNote(yaml, read(yaml), beat * 48, change);
+
+  it('joins with the previous note and settles its doubt', () => {
+    const { yaml, start } = edit(base, 0.5, { type: 'join' });
+    expect(notesOf(yaml)[0]).toBe('D2/8.@A5 D2/16@A5 E2/4@A7 r/2');
+    expect(start).toBe(0);
+    expect(reviewMarks(read(yaml))).toEqual([48]);
+  });
+
+  it('holds a note over the barline, leaving the other fields alone', () => {
+    const held = edit(base, 4, { type: 'join' }).yaml;
+    expect(notesOf(held)).toEqual(['D2/8@A5 D2/16@A5 D2@A5 E2/2.@A7_', 'E2/1@A7']);
+    const { section, tip } = read(held).measures[1];
+    expect([section, tip]).toEqual(['B', 'fica']);
+  });
+
+  it('keeps the text of the measures it does not touch', () => {
+    const { yaml } = edit(base, 0.5, { type: 'confirm' });
+    expect(yaml).toContain('    tip: "fica"\n    notes: "G2/1@D5"');
+    expect(notesOf(yaml)).toEqual(notesOf(base));
+    expect(reviewMarks(read(yaml))).toEqual([48]);
+  });
+
+  it('moves attacks and ends, taking from the neighbours', () => {
+    expect(notesOf(edit(base, 1, { type: 'start', steps: 1 }).yaml)[0]).toBe(
+      'D2/8@A5 D2/16@A5 D2@A5_ D2@A5 E2/8.@A7 r/2',
+    );
+    expect(notesOf(edit(base, 0, { type: 'end', steps: -1 }).yaml)[0]).toBe(
+      'D2/16@A5 r D2@A5 D2@A5 E2/4@A7 r/2',
+    );
+    expect(notesOf(edit(base, 1, { type: 'end', steps: 1 }).yaml)[0]).toBe(
+      'D2/8@A5 D2/16@A5 D2@A5 E2/4@A7_ E2/16@A7 r/8. r/4',
+    );
+  });
+
+  it('splits, removes and changes pitch and place', () => {
+    expect(notesOf(edit(base, 1, { type: 'split' }).yaml)[0]).toContain('E2/8@A7 E2@A7');
+    expect(notesOf(edit(base, 1, { type: 'remove' }).yaml)[0]).toBe('D2/8@A5 D2/16@A5 D2@A5 r/2.');
+    expect(notesOf(edit(base, 1, { type: 'pitch', semitones: 1 }).yaml)[0]).toContain('F2/4@A8');
+    expect(notesOf(edit(base, 1, { type: 'place', string: 'D', fret: 2 }).yaml)[0]).toContain('E2/4@D2');
+  });
+
+  it('refuses what cannot be written, without changing anything', () => {
+    const refused: Array<[number, NoteEdit]> = [
+      [0, { type: 'join' }],
+      [0, { type: 'start', steps: -1 }],
+      [0, { type: 'end', steps: 1 }],
+      [0.5, { type: 'end', steps: -1 }],
+      [4, { type: 'end', steps: 1 }],
+      [1, { type: 'place', string: 'G', fret: 1 }],
+      [2.5, { type: 'confirm' }],
+    ];
+    for (const [beat, change] of refused) {
+      expect(() => edit(base, beat, change), JSON.stringify(change)).toThrow(NoteEditError);
+    }
+  });
+});
