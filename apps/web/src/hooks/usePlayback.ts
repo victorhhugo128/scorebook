@@ -75,9 +75,11 @@ const DEFAULT_MIXER: MixerState = {
   bass: 0.85,
   comp: 0.72,
   drums: 0.65,
+  recording: 0.8,
   muteBass: false,
   muteComp: false,
   muteDrums: false,
+  muteRecording: false,
 };
 
 export function usePlayback(

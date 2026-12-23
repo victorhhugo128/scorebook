@@ -22,6 +22,7 @@ class FakeParam {
 }
 
 class FakeNode {
+  buffer: ReturnType<typeof createSound> | null = null;
   output: FakeNode | null = null;
   startTime = Infinity;
   gain = new FakeParam();
@@ -55,6 +56,15 @@ function createSource(): FakeNode {
   return node;
 }
 
+function createSound(samples: Float32Array) {
+  return {
+    numberOfChannels: 1,
+    sampleRate: 100,
+    length: samples.length,
+    getChannelData: () => samples,
+  };
+}
+
 class FakeAudioContext {
   sampleRate = 100;
   state = 'running';
@@ -69,9 +79,9 @@ class FakeAudioContext {
   createConvolver = () => new FakeNode();
   createOscillator = createSource;
   createBufferSource = createSource;
-  createBuffer = (_channels: number, length: number) => ({
-    getChannelData: () => new Float32Array(length),
-  });
+  createBuffer = (_channels: number, length: number) => createSound(new Float32Array(length));
+  /** The "file" is a ramp, so each sample tells its own place in the recording. */
+  decodeAudioData = async () => createSound(Float32Array.from({ length: 1000 }, (_, i) => i));
 }
 
 /** A source is audible when it reaches the output without crossing a bus that was shut. */
@@ -228,5 +238,34 @@ describe('AudioEngine notes held across a barline', () => {
   it('strikes it when the loop begins on it, and lets it go where the loop ends', () => {
     expect(struck('C2/2 G2/2_', 'G2/2 C2/2', { from: 1, to: 1 })[0]).toEqual([43, 1]);
     expect(struck('C2/2 G2/2_', 'G2/2 C2/2', { from: 0, to: 0 })[1]).toEqual([43, 1]);
+  });
+});
+
+describe('AudioEngine recording', () => {
+  it.each([
+    [120, 200],
+    [60, 400],
+  ])('plays each measure of the recording under its own bars at %s BPM', async (bpm, samples) => {
+    vi.stubGlobal('fetch', async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) }));
+    const engine = new AudioEngine();
+    engine.setDocument(
+      validateEpartYaml(
+        `${SONG}recording: { file: take.wav, bpm: 120, offset: 1 }\nmeasures:\n  - { notes: "C2/1" }\n  - { notes: "D2/1" }\n`,
+      ).document!,
+    );
+    engine.setCountIn(false);
+    engine.setBpm(bpm);
+    engine.play();
+    engine.stop();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    sources = [];
+    engine.play();
+    advanceTo((samples / 100) * 1.5);
+    const slices = sources.filter((s) => s.buffer && s.buffer.length >= samples);
+    expect(slices).toHaveLength(2);
+    // Beat 1 is one second into the recording, and a measure of it lasts two
+    expect(slices.map((s) => Math.round(s.buffer!.getChannelData()[0] / 10) * 10)).toEqual([100, 300]);
+    expect(slices[1].startTime - slices[0].startTime).toBeCloseTo(samples / 100);
+    vi.unstubAllGlobals();
   });
 });

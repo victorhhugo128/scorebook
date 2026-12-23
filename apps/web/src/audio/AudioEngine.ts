@@ -14,6 +14,7 @@ import {
   type TimeScaleMultiplier,
 } from '@epart/core';
 import { DrumSynth, replaceVoiceBus } from './DrumSynth';
+import { stretch } from './time-stretch';
 
 export type PlaybackStatus = 'stopped' | 'playing' | 'paused';
 
@@ -21,9 +22,12 @@ export interface MixerState {
   bass: number;
   comp: number;
   drums: number;
+  /** The player's own recording of the song, when there is one. */
+  recording: number;
   muteBass: boolean;
   muteComp: boolean;
   muteDrums: boolean;
+  muteRecording: boolean;
 }
 
 export interface LoopConfig {
@@ -99,6 +103,7 @@ const SCHEDULER_INTERVAL_MS = 25;
 /** Extra time listeners get, before the loop's first measure is scheduled, to swap the document. */
 const LOOP_WRAP_LEAD_SEC = 0.25;
 const EPSILON = 1e-4;
+const RECORDING_FADE_SEC = 0.006;
 
 export class AudioEngine {
   private ctx: AudioContext | null = null;
@@ -106,11 +111,13 @@ export class AudioEngine {
   private bassGain: GainNode | null = null;
   private compGain: GainNode | null = null;
   private drumsGain: GainNode | null = null;
+  private recordingGain: GainNode | null = null;
   private countInGain: GainNode | null = null;
   // Synthesized voices go through these buses, replaced on stop to cut what is scheduled
   private bassVoices: GainNode | null = null;
   private compVoices: GainNode | null = null;
   private countInVoices: GainNode | null = null;
+  private recordingVoices: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private drumSynth: DrumSynth | null = null;
 
@@ -127,6 +134,8 @@ export class AudioEngine {
   private guideBassEvents: Map<number, ResolvedNoteEvent[]> = new Map();
   private status: PlaybackStatus = 'stopped';
 
+  private recording: { file: string; buffer: AudioBuffer } | null = null;
+  private recordingRequest: string | null = null;
   /** Measure whose first note is already sounding, held from the one before. */
   private heldIntoMeasure: number | null = null;
 
@@ -144,8 +153,10 @@ export class AudioEngine {
     comp: 0.7,
     drums: 0.65,
     muteBass: false,
+    recording: 0.8,
     muteComp: false,
     muteDrums: false,
+    muteRecording: false,
   };
 
   // Scheduler cursor state
@@ -191,7 +202,25 @@ export class AudioEngine {
     });
   }
 
+  /** Fetches the recording of the open song; without it, the rest plays as usual. */
+  private async loadRecording(): Promise<void> {
+    const file = this.doc?.recording?.file ?? null;
+    if (!this.ctx || !file || this.recordingRequest === file) return;
+    this.recordingRequest = file;
+    this.recording = null;
+    try {
+      const res = await fetch(`/api/recordings/${encodeURIComponent(file)}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const buffer = await this.ctx.decodeAudioData(await res.arrayBuffer());
+      if (this.recordingRequest === file) this.recording = { file, buffer };
+    } catch {
+      // Tried again the next time the song is played
+      if (this.recordingRequest === file) this.recordingRequest = null;
+    }
+  }
+
   private rebuildDerivedTracks(): void {
+    void this.loadRecording();
     // Offline or blocked: the synthesizer keeps playing
     void this.loadLeadSound().catch(() => undefined);
     if (!this.doc) {
@@ -331,12 +360,14 @@ export class AudioEngine {
       this.bassGain = this.ctx.createGain();
       this.compGain = this.ctx.createGain();
       this.drumsGain = this.ctx.createGain();
+      this.recordingGain = this.ctx.createGain();
       this.countInGain = this.ctx.createGain();
       this.countInGain.gain.value = 0.72;
 
       this.bassGain.connect(this.masterGain);
       this.compGain.connect(this.masterGain);
       this.drumsGain.connect(this.masterGain);
+      this.recordingGain.connect(this.masterGain);
       this.countInGain.connect(this.masterGain);
       this.masterGain.connect(compressor);
       compressor.connect(this.ctx.destination);
@@ -347,6 +378,7 @@ export class AudioEngine {
       this.applyMixerGains();
       this.initSoundfontsLazy();
     }
+    void this.loadRecording();
 
     if (this.ctx.state === 'suspended') {
       void this.ctx.resume();
@@ -417,6 +449,11 @@ export class AudioEngine {
     this.bassGain.gain.setTargetAtTime(bVal, now, 0.015);
     this.compGain.gain.setTargetAtTime(cVal, now, 0.015);
     this.drumsGain.gain.setTargetAtTime(dVal, now, 0.015);
+    this.recordingGain?.gain.setTargetAtTime(
+      this.mixer.muteRecording ? 0 : this.mixer.recording,
+      now,
+      0.015,
+    );
   }
 
   public play(fromMeasureIndex?: number, options?: { skipCountIn?: boolean }): void {
@@ -532,6 +569,9 @@ export class AudioEngine {
     this.bassVoices = replaceVoiceBus(this.ctx, this.bassVoices, this.bassGain);
     this.compVoices = replaceVoiceBus(this.ctx, this.compVoices, this.compGain);
     this.countInVoices = replaceVoiceBus(this.ctx, this.countInVoices, this.countInGain);
+    if (this.recordingGain) {
+      this.recordingVoices = replaceVoiceBus(this.ctx, this.recordingVoices, this.recordingGain);
+    }
   }
 
   private stopActiveVoices(): void {
@@ -687,6 +727,7 @@ export class AudioEngine {
       alreadyHeld,
     });
     this.scheduleVoice(measure.leftEvents ?? [], measureStartTime, secPerQuarter);
+    this.scheduleRecording(measureIndex, measureStartTime, secPerQuarter);
 
     // 2. Cohesive DrumSynth hits
     if (this.drumSynth) {
@@ -715,6 +756,46 @@ export class AudioEngine {
         );
       }
     }
+  }
+
+  /** The slice of the recording that belongs to a measure, at the tempo of the moment. */
+  private scheduleRecording(measureIndex: number, time: number, secPerQuarter: number): void {
+    const info = this.doc?.recording;
+    if (!this.ctx || !this.doc || !info || !this.recordingVoices) return;
+    if (this.mixer.muteRecording || this.recording?.file !== info.file) return;
+
+    const { buffer } = this.recording;
+    const quarters = this.doc.time.quarterBeats;
+    const originalSec = (quarters * 60) / info.bpm;
+    const start = info.offset + measureIndex * originalSec;
+    const sec = quarters * secPerQuarter;
+    const first = Math.round(start * buffer.sampleRate);
+    if (first >= buffer.length) return;
+
+    // Neighbouring slices overlap for an instant, so no click is heard between them
+    const fade = RECORDING_FADE_SEC;
+    const pace = originalSec / sec;
+    const last = Math.min(buffer.length, first + Math.round((sec + fade) * pace * buffer.sampleRate));
+    const length = Math.round((last - first) / pace);
+    if (length < 1) return;
+    const slice = this.ctx.createBuffer(buffer.numberOfChannels, length, buffer.sampleRate);
+    for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
+      const samples = buffer.getChannelData(channel).subarray(first, last);
+      slice
+        .getChannelData(channel)
+        .set(Math.abs(pace - 1) < 1e-3 ? samples.subarray(0, length) : stretch(samples, length, buffer.sampleRate));
+    }
+
+    const source = this.ctx.createBufferSource();
+    source.buffer = slice;
+    const envelope = this.ctx.createGain();
+    envelope.gain.setValueAtTime(0, time);
+    envelope.gain.linearRampToValueAtTime(1, time + fade);
+    envelope.gain.setValueAtTime(1, time + sec);
+    envelope.gain.linearRampToValueAtTime(0, time + sec + fade);
+    source.connect(envelope);
+    envelope.connect(this.recordingVoices);
+    source.start(time);
   }
 
   /** How long a note tied at the end of a measure goes on in the next ones, in quarter beats. */

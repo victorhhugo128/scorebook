@@ -33,9 +33,11 @@ export function defaultSettings(doc: EpartDocument, guideBassActive = false): St
       bass: mix.bass > 0 ? mix.bass : 0.8,
       comp: mix.comp > 0 ? mix.comp : 0.72,
       drums: mix.drums > 0 ? mix.drums : 0.65,
+      recording: 0.8,
       muteBass: mix.bass === 0 && !(doc.mode === 'backing' && guideBassActive),
       muteComp: comp === 'none' || mix.comp === 0,
       muteDrums: mix.drums === 0,
+      muteRecording: false,
     },
   };
 }
