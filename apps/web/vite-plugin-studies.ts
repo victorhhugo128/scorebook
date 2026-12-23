@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { IncomingMessage } from 'node:http';
 import type { Plugin, ViteDevServer } from 'vite';
 import { validateEpartYaml, type ValidationResult } from '@epart/core';
+import { REPERTOIRE_PREFIX } from './src/repertoire';
 
 export interface StudyEntry {
   id: string;
@@ -247,9 +248,9 @@ function collectYamlFiles(dir: string, baseDir: string): string[] {
   );
 }
 
-function loadStudiesFromDisk(studiesDir: string): StudiesPayload {
+function loadFolder(studiesDir: string): StudyEntry[] {
   const files = collectYamlFiles(studiesDir, studiesDir);
-  const studies: StudyEntry[] = files.map((filePath) => {
+  return files.map((filePath) => {
     const relativePath = path.relative(studiesDir, filePath).replace(/\\/g, '/');
     const filename = path.basename(filePath);
     const id = relativePath.replace(/\.epart\.yaml$/i, '');
@@ -291,15 +292,31 @@ function loadStudiesFromDisk(studiesDir: string): StudiesPayload {
       validation,
     };
   });
-
-  return {
-    studies,
-    updatedAt: Date.now(),
-  };
 }
 
-export function studiesPlugin(options: { studiesDir: string }): Plugin {
+/** The studies followed by the songs of the repertoire, which carry its prefix. */
+function loadStudiesFromDisk(studiesDir: string, repertoireDir?: string): StudiesPayload {
+  const studies = loadFolder(studiesDir);
+  if (!repertoireDir) return { studies, updatedAt: Date.now() };
+  const songs = loadFolder(repertoireDir).map((song) => ({
+    ...song,
+    id: REPERTOIRE_PREFIX + song.id,
+    relativePath: REPERTOIRE_PREFIX + song.relativePath,
+  }));
+  // A folder of studies with the name of the prefix would share its ids with the songs
+  const own = studies.filter(({ id }) => !id.startsWith(REPERTOIRE_PREFIX));
+  return { studies: [...own, ...songs], updatedAt: Date.now() };
+}
+
+export function studiesPlugin(options: { studiesDir: string; repertoireDir?: string }): Plugin {
   const studiesDir = path.resolve(options.studiesDir);
+  const repertoireDir = options.repertoireDir && path.resolve(options.repertoireDir);
+
+  /** Folder that holds a study or song, and its path in there. */
+  const locate = (target: string) =>
+    repertoireDir && target.startsWith(REPERTOIRE_PREFIX)
+      ? { dir: repertoireDir, target: target.slice(REPERTOIRE_PREFIX.length), prefix: REPERTOIRE_PREFIX }
+      : { dir: studiesDir, target, prefix: '' };
 
   return {
     name: 'epart-studies-hot-reload',
@@ -313,29 +330,28 @@ export function studiesPlugin(options: { studiesDir: string }): Plugin {
 
     load(id) {
       if (id === RESOLVED_VIRTUAL_ID) {
-        const payload = loadStudiesFromDisk(studiesDir);
+        const payload = loadStudiesFromDisk(studiesDir, repertoireDir);
         return `export const initialStudiesPayload = ${JSON.stringify(payload)};`;
       }
       return undefined;
     },
 
     configureServer(server: ViteDevServer) {
-      // Watch the studies directory for any .epart.yaml changes
-      if (!fs.existsSync(studiesDir)) {
-        fs.mkdirSync(studiesDir, { recursive: true });
+      // Watch the folders for any .epart.yaml changes
+      const folders = [studiesDir, ...(repertoireDir ? [repertoireDir] : [])];
+      for (const folder of folders) {
+        fs.mkdirSync(folder, { recursive: true });
+        server.watcher.add(folder);
       }
-      server.watcher.add(studiesDir);
 
       const notifyChange = (eventName: string, filePath: string) => {
         const normalized = path.resolve(filePath);
-        if (
-          !normalized.startsWith(studiesDir) ||
-          !normalized.endsWith('.epart.yaml')
-        ) {
-          return;
-        }
+        const folder = folders.find((dir) => normalized.startsWith(dir + path.sep));
+        if (!folder || !normalized.endsWith('.epart.yaml')) return;
 
-        const rel = path.relative(studiesDir, normalized).replace(/\\/g, '/');
+        const rel =
+          (folder === repertoireDir ? REPERTOIRE_PREFIX : '') +
+          path.relative(folder, normalized).replace(/\\/g, '/');
         const mod = server.moduleGraph.getModuleById(RESOLVED_VIRTUAL_ID);
         if (mod) {
           server.moduleGraph.invalidateModule(mod);
@@ -359,7 +375,7 @@ export function studiesPlugin(options: { studiesDir: string }): Plugin {
       server.middlewares.use('/api/studies', (req, res, next) => {
         if (req.method === 'GET') {
           try {
-            const payload = loadStudiesFromDisk(studiesDir);
+            const payload = loadStudiesFromDisk(studiesDir, repertoireDir);
             res.statusCode = 200;
             res.setHeader('Content-Type', 'application/json; charset=utf-8');
             res.setHeader('Cache-Control', 'no-store');
@@ -473,10 +489,11 @@ export function studiesPlugin(options: { studiesDir: string }): Plugin {
                 return reply(400, { ok: false, error: 'Pedido de alteração incompleto.' });
               }
               // Not validated here: undoing a fix must be able to restore a study with errors
+              const { dir, target } = locate(relativePath);
               const result =
                 expectedYaml === null
-                  ? restoreStudyFile(studiesDir, relativePath, yaml)
-                  : updateStudyFile(studiesDir, relativePath, yaml, expectedYaml);
+                  ? restoreStudyFile(dir, target, yaml)
+                  : updateStudyFile(dir, target, yaml, expectedYaml);
               if (!result.ok) return reply(result.status, { ok: false, error: result.error });
               notifyChange(expectedYaml === null ? 'add' : 'change', result.targetPath);
               reply(200, { ok: true });
@@ -513,7 +530,8 @@ export function studiesPlugin(options: { studiesDir: string }): Plugin {
                 }
               }
 
-              const result = deleteStudyFile(studiesDir, target);
+              const { prefix, ...place } = locate(target);
+              const result = deleteStudyFile(place.dir, place.target);
               if (!result.ok) {
                 res.statusCode = result.status;
                 res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -528,9 +546,9 @@ export function studiesPlugin(options: { studiesDir: string }): Plugin {
               res.end(
                 JSON.stringify({
                   ok: true,
-                  id: result.id,
+                  id: prefix + result.id,
                   filename: result.filename,
-                  relativePath: result.relativePath,
+                  relativePath: prefix + result.relativePath,
                   yaml: result.yaml,
                 }),
               );

@@ -122,9 +122,11 @@ export function filterStudies(
     if (filters.favoritesOnly && !favorites.includes(entry.id)) return false;
     if (words.length === 0) return true;
     const haystack = normalize(
-      [entry.relativePath, studyTitle(entry), ...(doc ? [studySummary(doc), studyDetails(doc)] : [])].join(
-        ' ',
-      ),
+      [
+        entry.relativePath,
+        studyTitle(entry),
+        ...(doc ? [doc.artist ?? '', studySummary(doc), studyDetails(doc)] : []),
+      ].join(' '),
     );
     return words.every((word) => haystack.includes(word));
   });

@@ -8,6 +8,7 @@ import { studiesPlugin } from './vite-plugin-studies.ts';
 const rootDir = path.resolve(__dirname, '../..');
 // Personal, so out of git
 const dataDir = path.join(rootDir, 'data');
+const repertoireDir = path.join(dataDir, 'repertoire');
 
 export default defineConfig(({ mode }) => ({
   // Vite restarts the server when the `.env` in here changes
@@ -16,6 +17,7 @@ export default defineConfig(({ mode }) => ({
     react(),
     studiesPlugin({
       studiesDir: path.join(dataDir, 'studies'),
+      repertoireDir,
     }),
     practicePlugin({
       file: path.join(dataDir, 'progress.json'),

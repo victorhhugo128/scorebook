@@ -2034,3 +2034,17 @@ kbd {
     transition: none !important;
   }
 }
+
+/* Repertoire */
+.badge.is-ready {
+  background: var(--epart-ui-accent);
+  color: var(--epart-ui-accent-text);
+}
+
+.song-info {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+

@@ -4,11 +4,13 @@ export type Route =
   /** `studyId` is null when the address does not name a study. */
   | { page: 'practice'; studyId: string | null }
   | { page: 'live-lab' }
+  | { page: 'repertoire' }
   | { page: 'progress' };
 
 export function parseRoute(hash: string): Route {
   const [page, ...rest] = hash.replace(/^#?\/?/, '').split('/');
   if (page === 'biblioteca') return { page: 'library' };
+  if (page === 'repertorio') return { page: 'repertoire' };
   if (page === 'toque-livre') return { page: 'live-lab' };
   if (page === 'progresso') return { page: 'progress' };
   const raw = page === 'praticar' ? rest.join('/') : '';
@@ -24,6 +26,8 @@ export function routeHref(route: Route): string {
   switch (route.page) {
     case 'library':
       return '#/biblioteca';
+    case 'repertoire':
+      return '#/repertorio';
     case 'live-lab':
       return '#/toque-livre';
     case 'progress':

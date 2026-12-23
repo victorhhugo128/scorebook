@@ -8,6 +8,7 @@ import {
   studyTitle,
 } from '../library';
 import { progressSummary, type StudyProgress } from '../progress';
+import { filePath, isSong } from '../repertoire';
 import { routeHref } from '../routes';
 import type { StudyEntry } from '../types/studies';
 import { DeleteConfirm } from './DeleteConfirm';
@@ -80,7 +81,8 @@ export const StudyHeader: React.FC<StudyHeaderProps> = ({
         compLabel(doc),
         ...(doc.level ? [LEVEL_LABELS[doc.level]] : []),
       ].join(' · ')
-    : entry.relativePath;
+    : filePath(entry.relativePath);
+  const kind = isSong(entry) ? 'música' : 'estudo';
 
   return (
     <header className="page-header">
@@ -89,12 +91,12 @@ export const StudyHeader: React.FC<StudyHeaderProps> = ({
           type="button"
           className="btn btn-quiet btn-icon"
           onClick={onOpenList}
-          title="Trocar de estudo"
+          title={`Trocar de ${kind}`}
         >
           <Icon name="menu" />
         </button>
-        <StudyLink entry={previous} icon="previous" label="Estudo anterior" />
-        <StudyLink entry={next} icon="next" label="Próximo estudo" />
+        <StudyLink entry={previous} icon="previous" label={isSong(entry) ? 'Música anterior' : 'Estudo anterior'} />
+        <StudyLink entry={next} icon="next" label={isSong(entry) ? 'Próxima música' : 'Próximo estudo'} />
       </div>
 
       <div className="page-header-text">
@@ -141,7 +143,7 @@ export const StudyHeader: React.FC<StudyHeaderProps> = ({
             trigger={<Icon name="more" />}
           >
             <div className="menu-list">
-              <span className="menu-path">data/studies/{entry.relativePath}</span>
+              <span className="menu-path">{filePath(entry.relativePath)}</span>
               {confirming ? (
                 <DeleteConfirm
                   busy={deleting}
@@ -155,7 +157,7 @@ export const StudyHeader: React.FC<StudyHeaderProps> = ({
                   onClick={() => setConfirming(true)}
                 >
                   <Icon name="trash" />
-                  Deletar {doc?.mode === 'backing' ? 'track' : 'estudo'}
+                  Deletar {doc?.mode === 'backing' ? 'track' : kind}
                 </button>
               )}
             </div>

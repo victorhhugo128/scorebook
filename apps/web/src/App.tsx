@@ -7,7 +7,9 @@ import { LibraryPage } from './components/LibraryPage';
 import { LiveLab } from './components/LiveLab';
 import { PrintSheet, type PrintJob } from './components/PrintSheet';
 import { ProgressPage } from './components/ProgressPage';
+import { RepertoirePage } from './components/RepertoirePage';
 import { ScoreView } from './components/ScoreView';
+import { SongInfo } from './components/SongInfo';
 import { StudyChat } from './components/StudyChat';
 import { StudyDrawer } from './components/StudyDrawer';
 import { StudyGenerator } from './components/StudyGenerator';
@@ -32,6 +34,7 @@ import {
 import { favoriteIds, toggleFavorite } from './practice-data';
 import { practiceStore } from './practice-store';
 import { loopAfterClick } from './loop-selection';
+import { isSong } from './repertoire';
 import type { ScaffoldingSettings, StudyEntry } from './types/studies';
 
 const SCAFFOLDING_STORAGE_KEY = 'epart-scaffolding-v1';
@@ -105,8 +108,9 @@ export function App() {
   const isLabMode = route.page === 'live-lab';
   const isLibrary = route.page === 'library';
   const hasPlayer = isLabMode || route.page === 'practice';
-  const isLibraryRef = useRef(isLibrary);
-  isLibraryRef.current = isLibrary;
+  const isRepertoire = route.page === 'repertoire';
+  const pageRef = useRef(route.page);
+  pageRef.current = route.page;
 
   // The address names the study; other pages, and addresses that lead nowhere, keep the last one
   const indexOfStudy = (id: string | null) => studies.findIndex((s) => s.id === id);
@@ -114,6 +118,12 @@ export function App() {
   const selectedIndex = routeIndex >= 0 ? routeIndex : Math.max(0, indexOfStudy(lastStudyId));
   const selectedEntry: StudyEntry | null = studies[selectedIndex] ?? null;
   const selectedId = selectedEntry?.id ?? null;
+  const songs = useMemo(() => studies.filter(isSong), [studies]);
+  const ownStudies = useMemo(() => studies.filter((entry) => !isSong(entry)), [studies]);
+  const selectedIsSong = selectedEntry !== null && isSong(selectedEntry);
+  /** The list the open study belongs to, to go through with the arrows. */
+  const siblings = selectedIsSong ? songs : ownStudies;
+  const siblingIndex = siblings.findIndex((s) => s.id === selectedId);
 
   // Fixes addresses with no study, or with one that is gone
   useEffect(() => {
@@ -165,7 +175,8 @@ export function App() {
 
   const playback = usePlayback(activeDocument, activeStudyKey, {
     onLoopWrap: handleLoopWrap,
-    preservePlaybackOnDocChange: isLabMode && !labRestartRef.current,
+    // Changes to a song are heard without stopping the music
+    preservePlaybackOnDocChange: isLabMode ? !labRestartRef.current : selectedIsSong,
     rememberSettings: !isLabMode,
   });
   const isPlaying = playback.snapshot.status === 'playing';
@@ -233,8 +244,8 @@ export function App() {
       let nextSelectedId: string | null = null;
       if (isDeletingCurrent) {
         playback.stop();
-        const neighbour = studies[selectedIndex + 1] ?? studies[selectedIndex - 1];
-        nextSelectedId = neighbour?.id ?? null;
+        const neighbour = siblings[siblingIndex + 1] ?? siblings[siblingIndex - 1];
+        nextSelectedId = (neighbour ?? studies.find((s) => s.id !== entry.id))?.id ?? null;
       }
 
       const res = await deleteStudy(entry);
@@ -253,7 +264,7 @@ export function App() {
         }
       }
     },
-    [deleteStudy, isLabMode, navigate, playback, route.page, selectedId, selectedIndex, studies],
+    [deleteStudy, isLabMode, navigate, playback, route.page, selectedId, siblingIndex, siblings, studies],
   );
 
   const handleUndoDelete = async (deleted: DeletedStudy) => {
@@ -447,7 +458,7 @@ export function App() {
           {/* Stays mounted, to keep its filters and a study the AI may still be writing */}
           <LibraryPage
             active={isLibrary}
-            studies={studies}
+            studies={ownStudies}
             selectedId={selectedId}
             progress={progress}
             favorites={favorites}
@@ -462,7 +473,7 @@ export function App() {
                   onSave={(title, yaml) => saveStudy(uniqueStudyTitle(title), yaml)}
                   onCreated={(filename) => {
                     // Never pull the player out of what they moved on to
-                    if (!isLibraryRef.current) return;
+                    if (pageRef.current !== 'library') return;
                     navigate({
                       page: 'practice',
                       studyId: filename.replace(/\.epart\.yaml$/i, ''),
@@ -471,6 +482,13 @@ export function App() {
                 />
               )
             }
+          />
+
+          <RepertoirePage
+            active={isRepertoire}
+            songs={songs}
+            selectedId={selectedId}
+            progress={progress}
           />
 
           {isLabMode && (
@@ -503,8 +521,8 @@ export function App() {
                   <StudyHeader
                     key={selectedEntry.id}
                     entry={selectedEntry}
-                    previous={studies[selectedIndex - 1] ?? null}
-                    next={studies[selectedIndex + 1] ?? null}
+                    previous={siblings[siblingIndex - 1] ?? null}
+                    next={siblings[siblingIndex + 1] ?? null}
                     progress={progress[selectedEntry.id]}
                     favorite={favorites.includes(selectedEntry.id)}
                     onToggleFavorite={() => handleToggleFavorite(selectedEntry.id)}
@@ -520,6 +538,14 @@ export function App() {
                     errors={selectedEntry.validation.errors}
                     warnings={selectedEntry.validation.warnings}
                   />
+                  {selectedIsSong && activeDocument && hasLocalServer && (
+                    <SongInfo
+                      key={`info-${selectedEntry.id}`}
+                      song={selectedEntry}
+                      document={activeDocument}
+                      onUpdate={updateStudy}
+                    />
+                  )}
                   {practiceViews}
                 </>
               ) : (
@@ -545,7 +571,7 @@ export function App() {
         </div>
 
         {drawerOpen && (
-          <StudyDrawer studies={studies} selectedId={selectedId} onClose={closeDrawer} />
+          <StudyDrawer studies={siblings} selectedId={selectedId} onClose={closeDrawer} />
         )}
       </div>
 
