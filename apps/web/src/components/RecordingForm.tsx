@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { INSTRUMENT_LIST, parseTimeSignature, type InstrumentId } from '@epart/core';
-import { beatsBetween, firstSound, mixDown, peaksOf } from '../recording-preview';
+import { firstSound, isValidBpm, mixDown } from '../recording-preview';
 import { detectTempo, findAttacks } from '../recording-tempo';
 import { Icon } from './Icon';
+import { RecordingPlayer } from './RecordingPlayer';
 
 export interface RecordingFormProps {
   /** Called with the id of the song once it is in data/repertoire/. */
@@ -11,14 +12,13 @@ export interface RecordingFormProps {
 
 const BASSES = INSTRUMENT_LIST.filter(({ family }) => family === 'bass');
 const TIMES = ['4/4', '3/4', '2/4', '5/4', '6/8', '12/8'];
-/** How much of the recording the preview shows and plays. */
-const PREVIEW_SEC = 12;
-const PEAKS = 300;
 
 interface Take {
   file: File;
   audio: AudioBuffer;
-  peaks: number[];
+  samples: Float32Array;
+  /** The BPM heard in it; null when there was no being sure. */
+  detectedBpm: number | null;
 }
 
 /** Clicks fall on the figure the BPM counts: quarters, whatever the time signature. */
@@ -38,36 +38,25 @@ export const RecordingForm: React.FC<RecordingFormProps> = ({ onCreated }) => {
   const [offset, setOffset] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [listening, setListening] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
-  const contextRef = useRef<AudioContext | null>(null);
 
   const checkReady = () =>
     fetch('/api/transcribe')
       .then((res) => res.json())
       .then((data: { ready: boolean }) => setReady(data.ready))
       .catch(() => setReady(false));
-  const stopPreview = () => {
-    void contextRef.current?.close();
-    contextRef.current = null;
-    setListening(false);
-  };
   useEffect(() => {
     void checkReady();
-    return () => {
-      abortRef.current?.abort();
-      void contextRef.current?.close();
-    };
+    return () => abortRef.current?.abort();
   }, []);
 
   const bpmValue = Number(bpm);
   const offsetValue = offset === '' ? Number.NaN : Number(offset);
-  const validTempo = bpmValue >= 30 && bpmValue <= 280;
+  const validTempo = isValidBpm(bpmValue);
   const validOffset = offsetValue >= 0 && (!take || offsetValue < take.audio.duration);
 
   const chooseFile = async (file: File | undefined) => {
     if (!file) return;
-    stopPreview();
     setError(null);
     setTake(null);
     const context = new AudioContext();
@@ -76,8 +65,7 @@ export const RecordingForm: React.FC<RecordingFormProps> = ({ onCreated }) => {
       const channels = Array.from({ length: audio.numberOfChannels }, (_, i) => audio.getChannelData(i));
       const samples = mixDown(channels);
       const detectedBpm = detectTempo(findAttacks(samples, audio.sampleRate));
-      const shown = samples.subarray(0, PREVIEW_SEC * audio.sampleRate);
-      setTake({ file, audio, peaks: peaksOf(shown, PEAKS) });
+      setTake({ file, audio, samples, detectedBpm });
       setBpm(detectedBpm === null ? '' : String(detectedBpm));
       setOffset(firstSound(samples, audio.sampleRate).toFixed(2));
       setTitle((prev) => prev || file.name.replace(/\.wav$/i, ''));
@@ -88,33 +76,8 @@ export const RecordingForm: React.FC<RecordingFormProps> = ({ onCreated }) => {
     }
   };
 
-  const playPreview = () => {
-    if (!take) return;
-    const context = new AudioContext();
-    contextRef.current = context;
-    const from = context.currentTime + 0.1;
-    const source = context.createBufferSource();
-    source.buffer = take.audio;
-    source.connect(context.destination);
-    source.start(from, 0, PREVIEW_SEC);
-    source.onended = () => contextRef.current === context && stopPreview();
-    const grid = { bpm: bpmValue, offset: offsetValue, beatsPerMeasure: quartersPerMeasure(time) };
-    for (const click of beatsBetween(grid, 0, PREVIEW_SEC)) {
-      const tone = context.createOscillator();
-      const level = context.createGain();
-      tone.frequency.value = click.accent ? 1760 : 1175;
-      level.gain.setValueAtTime(0.35, from + click.time);
-      level.gain.exponentialRampToValueAtTime(0.001, from + click.time + 0.05);
-      tone.connect(level).connect(context.destination);
-      tone.start(from + click.time);
-      tone.stop(from + click.time + 0.06);
-    }
-    setListening(true);
-  };
-
   const transcribe = async () => {
     if (!take || busy) return;
-    stopPreview();
     const abort = new AbortController();
     abortRef.current = abort;
     setBusy(true);
@@ -161,7 +124,6 @@ export const RecordingForm: React.FC<RecordingFormProps> = ({ onCreated }) => {
     );
   }
 
-  const shownSec = take ? Math.min(PREVIEW_SEC, take.audio.duration) : PREVIEW_SEC;
   return (
     <form
       className="study-generator"
@@ -232,71 +194,22 @@ export const RecordingForm: React.FC<RecordingFormProps> = ({ onCreated }) => {
                 ))}
               </select>
             </label>
-            <label>
-              BPM
-              <input
-                type="number"
-                className="field"
-                required
-                min={30}
-                max={280}
-                step="any"
-                value={bpm}
-                disabled={busy}
-                onChange={(e) => setBpm(e.target.value)}
-              />
-            </label>
-            <label>
-              Tempo 1 (segundos)
-              <input
-                type="number"
-                className="field"
-                required
-                min={0}
-                step="0.01"
-                value={offset}
-                disabled={busy}
-                onChange={(e) => setOffset(e.target.value)}
-              />
-            </label>
           </div>
 
-          <div
-            className="recording-wave"
-            title="Clique onde começa o primeiro tempo do primeiro compasso"
-            onClick={(e) => {
-              if (busy) return;
-              const box = e.currentTarget.getBoundingClientRect();
-              setOffset((((e.clientX - box.left) / box.width) * shownSec).toFixed(2));
-            }}
-          >
-            <svg viewBox={`0 0 ${PEAKS} 100`} preserveAspectRatio="none" aria-hidden="true">
-              <path
-                d={take.peaks.map((v, i) => `M${i + 0.5} ${50 - v * 48}V${50 + v * 48 + 0.5}`).join('')}
-              />
-            </svg>
-            {validOffset && offsetValue <= shownSec && (
-              <span style={{ left: `${(offsetValue / shownSec) * 100}%` }} />
-            )}
-          </div>
-          <small>
-            A linha marca o tempo 1. Ouça com o clique: se ele andar junto com o baixo, o BPM e o
-            início estão certos.
-          </small>
+          <RecordingPlayer
+            audio={take.audio}
+            samples={take.samples}
+            detectedBpm={take.detectedBpm}
+            bpm={bpm}
+            onBpmChange={setBpm}
+            offset={offset}
+            onOffsetChange={setOffset}
+            beatsPerMeasure={quartersPerMeasure(time)}
+            locked={busy}
+          />
         </>
       )}
       <div className="study-generator-actions">
-        {take && (
-          <button
-            type="button"
-            className="btn recording-preview"
-            disabled={busy || !validTempo || !validOffset}
-            onClick={listening ? stopPreview : playPreview}
-          >
-            <Icon name={listening ? 'stop' : 'play'} />
-            {listening ? 'Parar' : 'Ouvir com o clique'}
-          </button>
-        )}
         {busy ? (
           <button type="button" className="btn" onClick={() => abortRef.current?.abort()}>
             Transcrevendo, leva cerca de um minuto… Cancelar

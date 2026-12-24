@@ -1,3 +1,8 @@
+export const MIN_BPM = 30;
+export const MAX_BPM = 280;
+
+export const isValidBpm = (bpm: number) => bpm >= MIN_BPM && bpm <= MAX_BPM;
+
 /** Where the beats of a recording fall. */
 export interface BeatGrid {
   bpm: number;
@@ -73,4 +78,33 @@ export function beatsBetween(grid: BeatGrid, from: number, to: number): Beat[] {
     beats.push({ index, time: offset + index * length, accent: index % beatsPerMeasure === 0 });
   }
   return beats;
+}
+
+/** Stretch of a recording that is on the screen, in seconds. */
+export interface WaveView {
+  from: number;
+  length: number;
+}
+
+/** The closest look at the wave. */
+const MIN_VIEW_SEC = 2;
+
+/** Moves the view to begin at `from`, without passing the ends of the recording. */
+export function moveView(view: WaveView, from: number, duration: number): WaveView {
+  const inside = Math.max(0, Math.min(duration - view.length, from));
+  return inside === view.from ? view : { ...view, from: inside };
+}
+
+/** Shows `times` as much of the recording; what is at `share` of the width, from 0 to 1, stays there. */
+export function zoomView(view: WaveView, times: number, share: number, duration: number): WaveView {
+  const length = Math.min(duration, Math.max(MIN_VIEW_SEC, view.length * times));
+  if (length === view.length) return view;
+  return moveView({ ...view, length }, view.from + share * (view.length - length), duration);
+}
+
+/** Minutes, seconds and tenths, as in "1:04,8". */
+export function formatClock(seconds: number): string {
+  const tenths = Math.floor(Math.max(0, seconds) * 10 + 1e-6);
+  const rest = String(Math.floor(tenths / 10) % 60).padStart(2, '0');
+  return `${Math.floor(tenths / 600)}:${rest},${tenths % 10}`;
 }

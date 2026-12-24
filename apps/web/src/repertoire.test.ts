@@ -4,7 +4,16 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { validateEpartYaml } from '@epart/core';
 import { readTranscribeRequest, uniqueSongName } from '../vite-plugin-recordings';
-import { beatsBetween, boostFor, firstSound, mixDown, peaksOf } from './recording-preview';
+import {
+  beatsBetween,
+  boostFor,
+  firstSound,
+  formatClock,
+  mixDown,
+  moveView,
+  peaksOf,
+  zoomView,
+} from './recording-preview';
 import { detectTempo, findAttacks } from './recording-tempo';
 import { countByStatus, filePath, formatDay, isSong, today } from './repertoire';
 import type { StudyEntry } from './types/studies';
@@ -119,6 +128,22 @@ describe('recording preview', () => {
   it('joins the channels, as the bass may be on only one', () => {
     const joined = mixDown([Float32Array.of(0, 0), Float32Array.of(1, -0.5)]);
     expect([...joined]).toEqual([0.5, -0.25]);
+  });
+
+  it('zooms around a spot and moves, always within the recording', () => {
+    const view = { from: 40, length: 8 };
+    // A quarter of the way, at 42 s, stays a quarter of the way
+    expect(zoomView(view, 0.5, 0.25, 100)).toEqual({ from: 41, length: 4 });
+    expect(zoomView(view, 2, 0.25, 100)).toEqual({ from: 38, length: 16 });
+    expect(zoomView(view, 100, 0.25, 100)).toEqual({ from: 0, length: 100 });
+    expect(zoomView(view, 0.01, 0.5, 100)).toEqual({ from: 43, length: 2 });
+    expect(zoomView({ from: 0, length: 1.5 }, 0.5, 0.5, 1.5)).toEqual({ from: 0, length: 1.5 });
+    expect(moveView(view, 97, 100)).toEqual({ from: 92, length: 8 });
+    expect(moveView(view, -5, 100)).toEqual({ from: 0, length: 8 });
+  });
+
+  it('writes the time as a player does', () => {
+    expect([0, 4.79, 64.8, 599.99].map(formatClock)).toEqual(['0:00,0', '0:04,7', '1:04,8', '9:59,9']);
   });
 
   it('draws the loudest sample of each slice', () => {
