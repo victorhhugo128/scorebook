@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   findPositionsForPitch,
   measureTicks,
@@ -117,9 +117,33 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
   onListen,
   onClose,
 }) => {
-  const { notes, rest, marks, busy, error, nextMark, apply, add, undo } = review;
+  const { notes, rest, marks, busy, error, nextMark, apply, add, copied, copy, paste, undo } =
+    review;
   const [by, setBy] = useState<NoteStep>('sixteenth');
   const edit = (change: NoteEdit) => void apply(change);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.repeat) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('input, textarea, [contenteditable="true"]')) return;
+      const key = e.key.toLowerCase();
+      if (key === 'c' && notes.length > 0) {
+        // Text selected on the page is what the player wants to copy, unless it is in the score
+        const text = window.getSelection();
+        const score = window.document.querySelector('.score-card');
+        if (text && !text.isCollapsed && !score?.contains(text.anchorNode)) return;
+        e.preventDefault();
+        copy();
+      } else if (key === 'v' && copied.length > 0) {
+        e.preventDefault();
+        void paste();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
   const several = notes.length > 1;
   // Chords and dead notes keep their pitches
   const canChangePitch = notes.every((note) => note.kind === 'note' && note.tones.length === 1);
@@ -161,6 +185,12 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
               ? 'Nenhuma nota marcada para conferir'
               : `${marks.length} ${marks.length === 1 ? 'nota marcada' : 'notas marcadas'} para conferir`}
           </small>
+          {copied.length > 0 && (
+            <small role="status">
+              {copied.length === 1 ? '1 nota copiada' : `${copied.length} notas copiadas`}: clique
+              onde {copied.length === 1 ? 'ela deve' : 'elas devem'} começar e use Ctrl + V
+            </small>
+          )}
         </p>
         <button type="button" className="btn" disabled={review.spans.length === 0} onClick={onListen}>
           <Icon name="play" />

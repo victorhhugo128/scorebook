@@ -4,6 +4,7 @@ import {
   editNotes,
   noteAt,
   NoteEditError,
+  pasteNotes,
   readNoteLine,
   restAt,
   reviewMarks,
@@ -46,6 +47,11 @@ export interface NoteReview {
   apply: (edit: NoteEdit) => Promise<void>;
   /** Puts a note in place of the selected rest. */
   add: (by: NoteStep) => Promise<void>;
+  /** The notes that were copied, ready to be pasted. */
+  copied: readonly LineNote[];
+  copy: () => void;
+  /** Puts the copied notes from the first selected note, or from the selected rest, onwards. */
+  paste: () => Promise<void>;
   /** Undefined when there is nothing to undo. */
   undo?: () => Promise<void>;
 }
@@ -60,6 +66,7 @@ export function useNoteReview(
 ): NoteReview {
   const [selected, setSelected] = useState<readonly number[]>([]);
   const [history, setHistory] = useState<Change[]>([]);
+  const [copied, setCopied] = useState<readonly LineNote[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -67,6 +74,7 @@ export function useNoteReview(
   useEffect(() => {
     setSelected([]);
     setHistory([]);
+    setCopied([]);
     setError(null);
   }, [id]);
 
@@ -130,6 +138,15 @@ export function useNoteReview(
     if (rest) await commit((yaml, current) => addNote(yaml, current, rest.start, by));
   };
 
+  const copy = () => {
+    if (notes.length > 0) setCopied(notes);
+  };
+
+  const paste = async () => {
+    if (copied.length === 0 || starts.length === 0) return;
+    await commit((yaml, current) => pasteNotes(yaml, current, Math.min(...starts), copied));
+  };
+
   const last = history[history.length - 1];
   const canUndo = last && entry && sameText(last.after, entry.rawYaml);
   const undo = async () => {
@@ -186,6 +203,9 @@ export function useNoteReview(
     nextMark,
     apply,
     add,
+    copied,
+    copy,
+    paste,
     undo: canUndo ? undo : undefined,
   };
 }
