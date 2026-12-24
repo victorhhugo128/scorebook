@@ -300,10 +300,11 @@ flowchart LR
     Report --> Takes["takes em progress.json"]
 ```
 
-- **Um relógio só:** o som captado e os compassos agendados usam o `currentTime` do mesmo `AudioContext`. Do que foi ouvido desconta-se o atraso do aparelho, medido por `calibration.ts` e guardado por entrada no navegador.
+- **Um relógio só:** o som captado e os compassos agendados usam o `currentTime` do mesmo `AudioContext`. Do que foi ouvido desconta-se o atraso do aparelho, medido por `calibration.ts` e guardado no navegador para cada par de entrada e saída, porque fone, caixa e Bluetooth demoram tempos diferentes.
 - **`listener.ts`:** acha os ataques no crescimento repentino do espectro e a altura com YIN, somando a curva do começo da nota, porque as cordas graves demoram a mostrar a sua. Se o navegador perde um pedaço do som, o buraco vira silêncio; sem isso, tudo o que vem depois pareceria adiantado.
 - **`align.ts`:** casa as notas ouvidas com as da partitura, na ordem e com o menor custo total. Uma nota pulada ou repetida não desloca as seguintes. O mesmo cálculo roda a cada 100 ms para as cores e no fim para o resultado.
-- **Durante a avaliação**, `silenceLead` cala o instrumento do estudo e a gravação, e `play` recebe `forceCountIn` e `once`. O BPM e o loop do treino passam por `tryOut`, que não os grava nos ajustes do estudo. As voltas do treino não entram em `takes`.
+- **Durante a avaliação**, `silenceLead` cala o instrumento do estudo e a gravação, e `play` recebe `forceCountIn` e `once`. O BPM e o loop do treino passam por `tryOut`, que não os grava nos ajustes do estudo. As voltas do treino não entram em `takes`. Enquanto o andamento é da avaliação (`locksTempo`), os controles de BPM, subdivisão e loop ficam travados.
+- **Descartar** marca o `take` com `discarded` em vez de apagá-lo: apagado, ele voltaria na junção com outra cópia dos dados.
 - **`bass-simulator.ts`:** corda simulada, usada só nos testes.
 
 ---
@@ -317,6 +318,7 @@ Configuração central em `vitest.config.ts`, apontando o alias `@epart/core` di
 - **`packages/core/src/recording.test.ts`**, **`note-line.test.ts`** e **`song-info.test.ts`:** testam a escrita da tab a partir das notas ouvidas, a edição de notas e os dados da música.
 - **`apps/web/src/audio/`:** testa o transporte, notas seguradas através da barra, a gravação alinhada, a volta única da avaliação e o esticamento sem mudança de afinação.
 - **`apps/web/src/assessment/`:** toca linhas simuladas com erros plantados e confere se cada um é encontrado, e só eles; testa também calibração, resultado e treino.
+- **`apps/web/e2e/`** (`npm run test:e2e`, também no CI): abre o app no Chrome, em um servidor e uma pasta de dados próprios (`EPART_DATA_DIR`), com um baixo simulado no lugar do microfone. Cobre calibração, avaliação, treino, descarte, troca de saída e microfone bloqueado.
 - **`apps/web/src/repertoire.test.ts`:** testa o repertório, os dados da transcrição e a prévia da gravação.
 - **`apps/web/src/pages.test.ts`:** testa rotas, busca e filtros da biblioteca e nomes dos tons.
 - **`apps/web/src/practice.test.ts`:** testa ajustes por estudo, progresso, recarga da lista e rolagem automática.

@@ -59,7 +59,9 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
 - **Avaliar (baixo):** ligue o baixo na interface de áudio, clique em **Avaliar** na página Praticar e toque com o clique.
   - Cada nota fica verde (certa), amarela (adiantada ou atrasada) ou vermelha (errada ou faltando), com um sinal além da cor. No fim, o resultado mostra a precisão, a tendência de adiantar ou atrasar, os compassos mais fracos e cada erro.
   - **Treinar o que errei** repete só os compassos fracos: começa em 70% do BPM, acelera quando a volta sai com 90% ou mais de acerto e desacelera abaixo de 60%.
-  - **Antes da primeira vez, use Calibrar**, que mede o atraso do som no seu aparelho. Entrada, tolerância e sensibilidade ficam no botão de ajustes ao lado.
+  - **Ouça a si mesmo por fora do app**, pelo monitor direto da interface ou pelo amplificador: ele não devolve o som do seu baixo. **Use fones**, para o microfone não captar o clique e a bateria como se fossem notas suas.
+  - **Antes da primeira vez, use Calibrar**, que mede o atraso do som no seu aparelho. Ao trocar de fone ou caixa, o app pede para calibrar de novo. Entrada, tolerância e sensibilidade ficam no botão de ajustes ao lado.
+  - Um resultado que saiu errado pode ser tirado do progresso com **Descartar**, na hora ou depois, em **Progresso → Ver avaliações**.
   - Limites: uma nota por vez (acordes não), e a duração das notas não é avaliada. Em *slides* e *hammer-ons* o tempo é medido com mais folga. O som não é gravado nem sai do computador.
 - **Deletar com volta:** depois de deletar um estudo, o aviso oferece **Desfazer** por 10 segundos, e o arquivo volta idêntico.
 - **Memória de cada estudo:** BPM, loop, rampa e mixer voltam como você deixou. O app também registra cada sessão de prática, com data, duração e o maior BPM mantido por 4 compassos seguidos. Tudo fica em `data/progress.json`, igual em qualquer navegador deste computador; sem o servidor local, fica no navegador até ele voltar.
@@ -210,6 +212,9 @@ npm run epart -- midi-inspect caminho/para/musica.mid --track 1 --max-measures 1
 ```bash
 # Execução única (Vitest)
 npm test
+
+# No navegador, com um baixo simulado (precisa do Chrome instalado e de `npm run build` antes)
+npm run test:e2e
 
 # Modo watch durante desenvolvimento
 npm run test:watch
