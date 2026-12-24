@@ -66,6 +66,19 @@ export function noteAt(line: readonly LineNote[], tick: number): LineNote | unde
   return line.find((n) => tick >= n.start && tick < n.start + n.length);
 }
 
+/** The rest that is written at a place of the piece. */
+export function restAt(
+  doc: EpartDocument,
+  tick: number,
+): Pick<LineNote, 'start' | 'length'> | undefined {
+  const size = measureTicks(doc.time);
+  const index = Math.floor(tick / size);
+  const rest = doc.measures[index]?.events.find(
+    (event) => event.kind === 'rest' && index * size + toTicks(event.startBeat) === tick,
+  );
+  return rest && { start: tick, length: toTicks(rest.durationBeats) };
+}
+
 /** Where a note goes on in another tied figure, in its own measure or in the next ones. */
 export function tiedStarts(doc: EpartDocument, note: LineNote): NoteStart[] {
   const size = measureTicks(doc.time);
@@ -401,6 +414,49 @@ export function editNotes(
   // The note selected after a removal was not checked
   const settled = edit.type === 'remove' ? starts : [...starts, ...selected];
   return { yaml: writeLine(yamlText, doc, before, line, settled), starts: selected };
+}
+
+/**
+ * Puts a note in place of a rest, as long as the step or as what is free there. It sounds like the
+ * note before it, or the next one at the beginning, to be changed from there.
+ */
+export function addNote(
+  yamlText: string,
+  doc: EpartDocument,
+  tick: NoteStart,
+  by: NoteStep,
+): { yaml: string; starts: NoteStart[] } {
+  const lowest = [...doc.instrumentProfile.strings].sort((a, b) => a.openMidi - b.openMidi)[0];
+  if (!lowest) {
+    throw new NoteEditError('A edição de notas só existe para instrumentos de corda.');
+  }
+  const rest = restAt(doc, tick);
+  if (!rest) throw new NoteEditError('A pausa não existe mais.');
+
+  const before = readNoteLine(doc);
+  const next = before.find((note) => note.start > tick);
+  const free = (next?.start ?? doc.measures.length * measureTicks(doc.time)) - tick;
+  // A straight note would leave a sliver of the triplet
+  const length = isStraight(rest.length) ? NOTE_STEPS[by] : rest.length;
+
+  const pitched = (note: LineNote) => note.kind === 'note' && note.tones[0].midi !== undefined;
+  const model =
+    before.filter((note) => note.start < tick && pitched(note)).at(-1) ??
+    before.find((note) => note.start > tick && pitched(note));
+  const { pitch, midi, position } = model?.tones[0] ?? {
+    pitch: midiToPitch(lowest.openMidi),
+    midi: lowest.openMidi,
+    position: { string: lowest.name, fret: 0 },
+  };
+  const added: LineNote = {
+    start: tick,
+    length: Math.min(length, free),
+    kind: 'note',
+    tones: [{ pitch, midi, position }],
+    techniques: [],
+  };
+  const line = [...before, added].sort((a, b) => a.start - b.start);
+  return { yaml: writeLine(yamlText, doc, before, line, [tick]), starts: [tick] };
 }
 
 /** Writes the measures that changed, without the marks of the notes that were settled. */

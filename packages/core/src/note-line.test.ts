@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { editNotes, NoteEditError, reviewMarks, type NoteEdit, type NoteStep } from './note-edit.js';
+import { addNote, editNotes, NoteEditError, reviewMarks, type NoteEdit, type NoteStep } from './note-edit.js';
 import { readNoteLine, SIXTEENTH, splitInFigures, writeMeasureNotes } from './note-line.js';
 import { parseTimeSignature } from './parser.js';
 import type { EpartDocument } from './types.js';
@@ -230,6 +230,31 @@ describe('note edits', () => {
     expect(set([1, 4], 48)).toEqual(notesOf(line));
     // The first would take the start of the second, which would end up shorter than asked
     expect(() => set([0, 0.5], 36)).toThrow('não cabem');
+  });
+
+  it('adds a note in place of a rest', () => {
+    const line = song([
+      '  - { notes: "r/4 D2/8@A5:1[S] r/8 r/2", review: [1] }',
+      '  - { notes: "E2/8t@A7 r F2@A8 r/2." }',
+    ]);
+    const add = (beat: number, by: NoteStep = 'sixteenth') => {
+      const { yaml, starts } = addNote(line, read(line), beat * 48, by);
+      expect(starts).toEqual([beat * 48]);
+      expect(reviewMarks(read(yaml))).toEqual([48]);
+      return notesOf(yaml);
+    };
+    // Like the note before, without what only that one had
+    expect(add(1.5)[0]).toBe('r/4 D2/8@A5:1[S] D2/16@A5 r r/2');
+    // No longer than what is free
+    expect(add(1.5, 'eighth')[0]).toBe('r/4 D2/8@A5:1[S] D2@A5 r/2');
+    expect(add(0, 'quarter')[0]).toBe('D2/4@A5 D2/8@A5:1[S] r r/2');
+    expect(add(2, 'quarter')[0]).toBe('r/4 D2/8@A5:1[S] r D2/4@A5 r');
+    // A triplet stays complete, whatever the step
+    expect(add(4 + 1 / 3)[1]).toBe('E2/8t@A7 E2@A7 F2@A8 r/2.');
+    expect(() => add(1)).toThrow('pausa');
+
+    const empty = song(['  - { notes: "r/1" }']);
+    expect(notesOf(addNote(empty, read(empty), 0, 'quarter').yaml)).toEqual(['E1/4@E0 r/2.']);
   });
 
   it('takes a note to the next string at the same pitch', () => {
