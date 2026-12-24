@@ -13,9 +13,10 @@ import {
   type NoteStep,
   type StringName,
 } from '@epart/core';
-import type { NoteReview } from '../hooks/useNoteReview';
+import type { NoteReview, Span } from '../hooks/useNoteReview';
 import { formatKey } from '../library';
 import { Icon } from './Icon';
+import { Popover } from './Popover';
 
 export interface NoteReviewPanelProps {
   document: EpartDocument;
@@ -27,10 +28,10 @@ export interface NoteReviewPanelProps {
 }
 
 const STEP_LABELS: Record<NoteStep, string> = {
-  sixteenth: 'Semicolcheia (¼ de tempo)',
-  eighth: 'Colcheia (½ tempo)',
-  quarter: 'Semínima (1 tempo)',
-  triplet: 'Tercina de colcheia (⅓ de tempo)',
+  sixteenth: 'Semicolcheia',
+  eighth: 'Colcheia',
+  quarter: 'Semínima',
+  triplet: 'Tercina de colcheia',
 };
 
 const LENGTHS: ReadonlyArray<readonly [quarters: number, name: string]> = [
@@ -63,37 +64,35 @@ function lengthLabel(ticks: number): string {
 }
 
 function selectionLabel(doc: EpartDocument, { notes, rest }: NoteReview): string {
-  if (rest) {
-    const measure = Math.floor(rest.start / measureTicks(doc.time)) + 1;
-    return `Compasso ${measure} · Pausa · ${lengthLabel(rest.length)}`;
-  }
+  const measureOf = ({ start }: Span) => Math.floor(start / measureTicks(doc.time)) + 1;
+  if (rest) return `Pausa de ${lengthLabel(rest.length)} · compasso ${measureOf(rest)}`;
   if (notes.length === 0) return 'Clique em uma nota ou pausa da partitura';
-  if (notes.length === 1) return noteLabel(doc, notes[0]);
-  const measures = notes.map((note) => Math.floor(note.start / measureTicks(doc.time)) + 1);
+  if (notes.length === 1) return `${pitchLabel(notes[0])} · compasso ${measureOf(notes[0])}`;
+  const measures = notes.map(measureOf);
   const [from, to] = [Math.min(...measures), Math.max(...measures)];
-  const where = from === to ? `Compasso ${from}` : `Compassos ${from} a ${to}`;
-  return `${notes.length} notas selecionadas · ${where}`;
+  const where = from === to ? `compasso ${from}` : `compassos ${from} a ${to}`;
+  return `${notes.length} notas · ${where}`;
 }
 
-function noteLabel(doc: EpartDocument, note: LineNote): string {
-  const measure = Math.floor(note.start / measureTicks(doc.time)) + 1;
+function pitchLabel(note: LineNote): string {
   // "Dó♯ maior" → "Dó♯"
   const names = note.tones.map(({ pitch }) =>
-    pitch ? formatKey(pitch.replace(/-?\d+$/, '')).replace(' maior', '') : 'nota morta',
+    pitch ? formatKey(pitch.replace(/-?\d+$/, '')).replace(' maior', '') : 'Nota morta',
   );
-  return [`Compasso ${measure}`, names.join(' + '), lengthLabel(note.length)].join(' · ');
+  return names.join(' + ');
 }
 
-const Pair: React.FC<{
+type EditButton = [text: string, title: string, edit: NoteEdit];
+
+const EditGroup: React.FC<{
   label: string;
   disabled: boolean;
-  less: [text: string, title: string, edit: NoteEdit];
-  more: [text: string, title: string, edit: NoteEdit];
+  buttons: readonly EditButton[];
   onEdit: (edit: NoteEdit) => void;
-}> = ({ label, disabled, less, more, onEdit }) => (
-  <div className="review-pair" role="group" aria-label={label}>
+}> = ({ label, disabled, buttons, onEdit }) => (
+  <div className="review-group" role="group" aria-label={label}>
     <span>{label}</span>
-    {[less, more].map(([text, title, edit]) => (
+    {buttons.map(([text, title, edit]) => (
       <button
         key={title}
         type="button"
@@ -156,14 +155,12 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
   const place = single?.position && `${single.position.string}${single.position.fret}`;
 
   const stepSelect = (
-    <label className="review-pair">
-      Passo
+    <label className="review-group">
+      <span>{rest ? 'Duração' : 'Passo'}</span>
       <select
         className="field"
         value={by}
-        title={
-          rest ? 'Duração da nota nova' : 'Quanto Mover, Início e Fim andam a cada clique'
-        }
+        title={rest ? 'Duração da nota nova' : 'Quanto Mover, Início e Fim andam a cada clique'}
         onChange={(e) => setBy(e.target.value as NoteStep)}
       >
         {(Object.keys(NOTE_STEPS) as NoteStep[]).map((step) => (
@@ -178,107 +175,101 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
   return (
     <section className="panel-card review-panel" aria-label="Revisar notas">
       <div className="review-row">
-        <p className="review-title">
-          <strong>{selectionLabel(doc, review)}</strong>
-          <small>
-            {marks.length === 0
-              ? 'Nenhuma nota marcada para conferir'
-              : `${marks.length} ${marks.length === 1 ? 'nota marcada' : 'notas marcadas'} para conferir`}
-          </small>
-          {copied.length > 0 && (
-            <small role="status">
-              {copied.length === 1 ? '1 nota copiada' : `${copied.length} notas copiadas`}: clique
-              onde {copied.length === 1 ? 'ela deve' : 'elas devem'} começar e use Ctrl + V
-            </small>
-          )}
-        </p>
-        <button type="button" className="btn" disabled={review.spans.length === 0} onClick={onListen}>
-          <Icon name="play" />
-          Ouvir trecho
-        </button>
+        <strong className="review-title">{selectionLabel(doc, review)}</strong>
         <button
           type="button"
           className="btn"
-          disabled={nextMark === null}
-          onClick={() => nextMark !== null && onGoTo(nextMark)}
+          disabled={review.spans.length === 0}
+          title="Repetir o compasso do que está selecionado"
+          onClick={onListen}
         >
-          <Icon name="next" />
-          Próxima dúvida
+          <Icon name="play" />
+          Ouvir trecho
         </button>
-        <button type="button" className="btn" disabled={!undo || busy} onClick={() => void undo?.()}>
-          <Icon name="undo" />
-          Desfazer
-        </button>
-        <button type="button" className="btn btn-quiet btn-icon" title="Fechar revisão" onClick={onClose}>
-          <Icon name="close" />
-        </button>
-      </div>
-
-      {rest && (
-        <div className="review-row">
+        {rest ? (
           <button
             type="button"
             className="btn btn-primary"
             disabled={busy}
+            title="Pôr uma nota no lugar da pausa"
             onClick={() => void add(by)}
           >
             Adicionar nota
           </button>
-          {stepSelect}
-        </div>
-      )}
-      {notes.length > 0 && (
-        <div className="review-row">
+        ) : (
           <button
             type="button"
             className="btn btn-primary"
-            disabled={busy}
+            disabled={busy || notes.length === 0}
+            title="Confirmar e ir para a próxima dúvida"
             onClick={() => edit({ type: 'confirm' })}
           >
+            <Icon name="check" />
             {several ? 'Estão certas' : 'Está certa'}
           </button>
-          <button type="button" className="btn" disabled={busy} onClick={() => edit({ type: 'join' })}>
-            {several ? 'Juntar em uma só' : 'Juntar à anterior'}
-          </button>
-          <button type="button" className="btn" disabled={busy} onClick={() => edit({ type: 'split' })}>
-            Dividir
-          </button>
+        )}
+        <button
+          type="button"
+          className="btn"
+          disabled={nextMark === null}
+          title={
+            marks.length === 0
+              ? 'Nenhuma nota marcada para conferir'
+              : `${marks.length} ${marks.length === 1 ? 'nota marcada' : 'notas marcadas'} para conferir`
+          }
+          onClick={() => nextMark !== null && onGoTo(nextMark)}
+        >
+          <Icon name="next" />
+          Próxima dúvida
+          {marks.length > 0 && <span className="review-count">{marks.length}</span>}
+        </button>
+        {copied.length > 0 && (
           <button
             type="button"
             className="btn"
-            disabled={busy || !isTied}
-            title={
-              isTied
-                ? 'Tocar cada parte da ligadura como uma nota separada'
-                : 'Só para notas com ligadura'
-            }
-            onClick={() => edit({ type: 'untie' })}
+            disabled={busy || review.spans.length === 0}
+            title="Clique na nota ou pausa onde a cópia deve começar e cole (Ctrl + V)"
+            onClick={() => void paste()}
           >
-            Separar ligadura
+            {copied.length === 1 ? 'Colar nota' : `Colar ${copied.length} notas`}
           </button>
-          {stepSelect}
-          <Pair
-            label="Mover"
-            disabled={busy}
-            less={['←', 'Levar a nota inteira para trás', { type: 'move', steps: -1, by }]}
-            more={['→', 'Levar a nota inteira para a frente', { type: 'move', steps: 1, by }]}
+        )}
+        <button
+          type="button"
+          className="btn btn-quiet btn-icon"
+          disabled={!undo || busy}
+          title="Desfazer"
+          aria-label="Desfazer"
+          onClick={() => void undo?.()}
+        >
+          <Icon name="undo" />
+        </button>
+        <button
+          type="button"
+          className="btn btn-quiet btn-icon"
+          title="Fechar revisão"
+          aria-label="Fechar revisão"
+          onClick={onClose}
+        >
+          <Icon name="close" />
+        </button>
+      </div>
+
+      {rest && <div className="review-row review-tools">{stepSelect}</div>}
+      {notes.length > 0 && (
+        <div className="review-row review-tools">
+          <EditGroup
+            label="Altura"
+            disabled={busy || !canChangePitch}
+            buttons={[
+              ['−8ª', 'Uma oitava abaixo', { type: 'pitch', semitones: -12 }],
+              ['−½', 'Meio tom abaixo', { type: 'pitch', semitones: -1 }],
+              ['+½', 'Meio tom acima', { type: 'pitch', semitones: 1 }],
+              ['+8ª', 'Uma oitava acima', { type: 'pitch', semitones: 12 }],
+            ]}
             onEdit={edit}
           />
-          <Pair
-            label="Início"
-            disabled={busy}
-            less={['←', 'Começar antes', { type: 'start', steps: -1, by }]}
-            more={['→', 'Começar depois', { type: 'start', steps: 1, by }]}
-            onEdit={edit}
-          />
-          <Pair
-            label="Fim"
-            disabled={busy}
-            less={['←', 'Acabar antes', { type: 'end', steps: -1, by }]}
-            more={['→', 'Acabar depois', { type: 'end', steps: 1, by }]}
-            onEdit={edit}
-          />
-          <label className="review-pair">
+          <label className="review-group">
             Duração
             <select
               className="field"
@@ -293,34 +284,13 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
               )}
               {LENGTHS.map(([quarters, name]) => (
                 <option key={name} value={toTicks(quarters)}>
-                  {name} ({lengthLabel(toTicks(quarters))})
+                  {name}
                 </option>
               ))}
             </select>
           </label>
-          <Pair
-            label="Altura"
-            disabled={busy || !canChangePitch}
-            less={['−', 'Meio tom abaixo', { type: 'pitch', semitones: -1 }]}
-            more={['+', 'Meio tom acima', { type: 'pitch', semitones: 1 }]}
-            onEdit={edit}
-          />
-          <Pair
-            label="Oitava"
-            disabled={busy || !canChangePitch}
-            less={['−', 'Uma oitava abaixo', { type: 'pitch', semitones: -12 }]}
-            more={['+', 'Uma oitava acima', { type: 'pitch', semitones: 12 }]}
-            onEdit={edit}
-          />
-          <Pair
-            label="Corda"
-            disabled={busy || !canChangePitch}
-            less={['↓', 'Mesma altura na corda mais grave', { type: 'string', steps: -1 }]}
-            more={['↑', 'Mesma altura na corda mais aguda', { type: 'string', steps: 1 }]}
-            onEdit={edit}
-          />
           {place && (
-            <label className="review-pair">
+            <label className="review-group">
               Lugar
               <select
                 className="field"
@@ -342,14 +312,112 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
               </select>
             </label>
           )}
+          {/* Several notes have no single place to show, but can all go to the next string */}
+          {several && (
+            <EditGroup
+              label="Corda"
+              disabled={busy || !canChangePitch}
+              buttons={[
+                ['↓', 'Mesma altura na corda mais grave', { type: 'string', steps: -1 }],
+                ['↑', 'Mesma altura na corda mais aguda', { type: 'string', steps: 1 }],
+              ]}
+              onEdit={edit}
+            />
+          )}
+          <Popover
+            label="Ajustar o tempo"
+            title="Mover a nota ou mudar onde ela começa e acaba"
+            align="start"
+            trigger={
+              <>
+                Tempo
+                <Icon name="down" size={14} />
+              </>
+            }
+          >
+            <div className="review-timing">
+              {stepSelect}
+              <EditGroup
+                label="Mover"
+                disabled={busy}
+                buttons={[
+                  ['←', 'Levar a nota inteira para trás', { type: 'move', steps: -1, by }],
+                  ['→', 'Levar a nota inteira para a frente', { type: 'move', steps: 1, by }],
+                ]}
+                onEdit={edit}
+              />
+              <EditGroup
+                label="Início"
+                disabled={busy}
+                buttons={[
+                  ['←', 'Começar antes', { type: 'start', steps: -1, by }],
+                  ['→', 'Começar depois', { type: 'start', steps: 1, by }],
+                ]}
+                onEdit={edit}
+              />
+              <EditGroup
+                label="Fim"
+                disabled={busy}
+                buttons={[
+                  ['←', 'Acabar antes', { type: 'end', steps: -1, by }],
+                  ['→', 'Acabar depois', { type: 'end', steps: 1, by }],
+                ]}
+                onEdit={edit}
+              />
+            </div>
+          </Popover>
+          <Popover
+            label="Juntar e dividir"
+            title="Juntar, dividir ou separar uma ligadura"
+            align="start"
+            trigger={
+              <>
+                Mais
+                <Icon name="down" size={14} />
+              </>
+            }
+          >
+            {(close) => (
+              <div className="menu-list">
+                {(
+                  [
+                    [several ? 'Juntar em uma só' : 'Juntar à anterior', 'join', true],
+                    ['Dividir', 'split', true],
+                    ['Separar ligadura', 'untie', isTied],
+                  ] as const
+                ).map(([text, type, enabled]) => (
+                  <button
+                    key={type}
+                    type="button"
+                    className="menu-item"
+                    disabled={busy || !enabled}
+                    title={
+                      type !== 'untie'
+                        ? undefined
+                        : isTied
+                          ? 'Tocar cada parte da ligadura como uma nota separada'
+                          : 'Só para notas com ligadura'
+                    }
+                    onClick={() => {
+                      close();
+                      edit({ type });
+                    }}
+                  >
+                    {text}
+                  </button>
+                ))}
+              </div>
+            )}
+          </Popover>
           <button
             type="button"
-            className="btn btn-quiet"
+            className="btn btn-quiet btn-icon"
             disabled={busy}
+            title="Apagar"
+            aria-label="Apagar"
             onClick={() => edit({ type: 'remove' })}
           >
             <Icon name="trash" />
-            Apagar
           </button>
         </div>
       )}

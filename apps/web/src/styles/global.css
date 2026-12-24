@@ -341,8 +341,13 @@ textarea.field {
   cursor: pointer;
 }
 
-.menu-item:hover {
+.menu-item:hover:not(:disabled) {
   background: var(--epart-ui-surface-hover);
+}
+
+.menu-item:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 .menu-item.active {
@@ -2334,18 +2339,40 @@ kbd {
   gap: 8px;
 }
 
-.review-title {
-  display: flex;
-  flex: 1 1 260px;
-  flex-direction: column;
+.review-tools {
+  column-gap: 16px;
 }
 
-.review-pair {
+.review-title {
+  flex: 1 1 200px;
+}
+
+.review-count {
+  color: var(--epart-ui-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.review-group {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  margin-left: 8px;
   color: var(--epart-ui-text-secondary);
+}
+
+.review-group .btn-icon {
+  width: auto;
+  min-width: var(--control-height);
+  padding: 0 7px;
+}
+
+/* Names in one column and controls in the other */
+.review-timing {
+  display: grid;
+  gap: 8px;
+}
+
+.review-timing .review-group > span {
+  min-width: 52px;
 }
 
 .note-mark {

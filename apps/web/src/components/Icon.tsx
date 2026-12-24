@@ -7,6 +7,7 @@ const ICONS = {
   menu: <path d="M4 6h16M4 12h16M4 18h16" />,
   previous: <path d="m15 6-6 6 6 6" />,
   next: <path d="m9 6 6 6-6 6" />,
+  down: <path d="m6 9 6 6 6-6" />,
   play: <path d="M7 4.5v15l12-7.5z" fill="currentColor" />,
   pause: <path d="M8 5v14M16 5v14" strokeWidth="4" />,
   stop: <rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor" />,
