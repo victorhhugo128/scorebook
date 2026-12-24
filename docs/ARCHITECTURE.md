@@ -281,7 +281,7 @@ Componentes em `src/components/`:
 
 ### 5.5. Da Gravação à Tab
 
-Antes do envio, `src/recording-tempo.ts` sugere o BPM no próprio navegador: acha os ataques pelo brilho repentino da corda e procura o andamento cujas semínimas, colcheias e semicolcheias caem sobre eles. Metade e dobro contam como a mesma batida; se outro andamento encaixa quase tão bem, não sugere nenhum. Em *swing* costuma ficar em dúvida ou errar.
+Antes do envio, `src/recording-tempo.ts` sugere o BPM no próprio navegador: acha os ataques pelo brilho repentino da corda e procura o andamento cujas semínimas, colcheias e semicolcheias caem sobre eles. Metade e dobro contam como a mesma batida; se outro andamento encaixa quase tão bem, não sugere nenhum. Em *swing* costuma ficar em dúvida ou errar. `src/audio/RecordingTransport.ts` toca a gravação com o clique, separado do `AudioEngine`, que segue estudos: os dois sons usam o relógio do mesmo `AudioContext`, e pular ou mudar o BPM refaz só os cliques que ainda não soaram.
 
 1. `tools/transcribe/transcribe.py` ouve o WAV com dois métodos, pYIN (altura) e Basic Pitch (ataques), e devolve as notas em segundos, com o tipo de ataque de cada uma. Ele compila o pYIN antes de abrir processos paralelos: compilando ao mesmo tempo, eles corrompem o cache do numba e a transcrição trava.
 2. `packages/core/src/importers/recording.ts` põe as notas na grade de semicolcheias, junta ataques falsos de notas longas, usa compassos repetidos para resolver dúvidas, escolhe as casas pela frase inteira e escreve o `.epart.yaml`. O que continua duvidoso vai para `review`.

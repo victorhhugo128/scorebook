@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { validateEpartYaml } from '@epart/core';
 import { readTranscribeRequest, uniqueSongName } from '../vite-plugin-recordings';
-import { clickTimes, firstSound, mixDown, peaksOf } from './recording-preview';
+import { beatsBetween, boostFor, firstSound, mixDown, peaksOf } from './recording-preview';
 import { detectTempo, findAttacks } from './recording-tempo';
 import { countByStatus, filePath, formatDay, isSong, today } from './repertoire';
 import type { StudyEntry } from './types/studies';
@@ -109,6 +109,13 @@ describe('recording preview', () => {
     expect(firstSound(sound, rate)).toBeCloseTo(3, 1);
   });
 
+  it('brings recordings to one level, but not the noise of an empty one', () => {
+    expect(boostFor(0.0177) * 0.0177).toBeCloseTo(0.6);
+    expect(boostFor(0.9) * 0.9).toBeCloseTo(0.6);
+    expect(boostFor(0.0001)).toBe(40);
+    expect(boostFor(0)).toBe(1);
+  });
+
   it('joins the channels, as the bass may be on only one', () => {
     const joined = mixDown([Float32Array.of(0, 0), Float32Array.of(1, -0.5)]);
     expect([...joined]).toEqual([0.5, -0.25]);
@@ -119,12 +126,16 @@ describe('recording preview', () => {
   });
 
   it('puts the clicks on the beats, with an accent on the first of each measure', () => {
-    expect(clickTimes(120, 1, 3, 2.6)).toEqual([
-      { time: 1, accent: true },
-      { time: 1.5, accent: false },
-      { time: 2, accent: false },
-      { time: 2.5, accent: true },
+    const grid = { bpm: 120, offset: 1, beatsPerMeasure: 3 };
+    expect(beatsBetween(grid, 0, 2.6)).toEqual([
+      { index: 0, time: 1, accent: true },
+      { index: 1, time: 1.5, accent: false },
+      { index: 2, time: 2, accent: false },
+      { index: 3, time: 2.5, accent: true },
     ]);
+    // Stretches that touch neither repeat nor lose a beat
+    const parts = [0, 1, 1.5, 1.7, 2.5, 4].map((from, i, all) => beatsBetween(grid, from, all[i + 1] ?? from));
+    expect(parts.flat()).toEqual(beatsBetween(grid, 0, 4));
   });
 });
 

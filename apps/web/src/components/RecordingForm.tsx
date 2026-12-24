@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { INSTRUMENT_LIST, parseTimeSignature, type InstrumentId } from '@epart/core';
-import { clickTimes, firstSound, mixDown, peaksOf } from '../recording-preview';
+import { beatsBetween, firstSound, mixDown, peaksOf } from '../recording-preview';
 import { detectTempo, findAttacks } from '../recording-tempo';
 import { Icon } from './Icon';
 
@@ -98,7 +98,8 @@ export const RecordingForm: React.FC<RecordingFormProps> = ({ onCreated }) => {
     source.connect(context.destination);
     source.start(from, 0, PREVIEW_SEC);
     source.onended = () => contextRef.current === context && stopPreview();
-    for (const click of clickTimes(bpmValue, offsetValue, quartersPerMeasure(time), PREVIEW_SEC)) {
+    const grid = { bpm: bpmValue, offset: offsetValue, beatsPerMeasure: quartersPerMeasure(time) };
+    for (const click of beatsBetween(grid, 0, PREVIEW_SEC)) {
       const tone = context.createOscillator();
       const level = context.createGain();
       tone.frequency.value = click.accent ? 1760 : 1175;
