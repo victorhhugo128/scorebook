@@ -1,4 +1,4 @@
-import type { EpartDocument, ResolvedMeasure } from '@epart/core';
+import { toTicks, type EpartDocument, type ResolvedMeasure, type ResolvedNoteEvent } from '@epart/core';
 import type { ScaffoldingSettings } from './types/studies';
 
 export interface PlacedMeasure {
@@ -15,6 +15,32 @@ export function showsAsChart(doc: EpartDocument, scaffolding: ScaffoldingSetting
   const hasWrittenNotes = doc.measures.some((m) => m.events.length > 0);
   const showTab = scaffolding.showTab && doc.instrumentProfile.strings.length > 0;
   return !hasWrittenNotes || (!scaffolding.showScore && !showTab);
+}
+
+/** What three equal triplet notes add up to, from 32nds to half notes, in ticks. */
+const TRIPLET_GROUPS = [12, 24, 48, 96, 192];
+
+/** Complete triplet groups, of three equal notes or uneven as in a shuffle, as event indices. */
+export function findTriplets(
+  events: ReadonlyArray<Pick<ResolvedNoteEvent, 'duration'>>,
+): number[][] {
+  const groups: number[][] = [];
+  let from = 0;
+  while (from < events.length) {
+    let ticks = 0;
+    let to = from;
+    while (events[to]?.duration.triplet && !TRIPLET_GROUPS.includes(ticks)) {
+      ticks += toTicks(events[to].duration.beats);
+      to++;
+    }
+    if (TRIPLET_GROUPS.includes(ticks)) {
+      groups.push(Array.from({ length: to - from }, (_, i) => from + i));
+      from = to;
+    } else {
+      from++;
+    }
+  }
+  return groups;
 }
 
 /** Splits the music in rows that fit the width; the busier the measures, the fewer per row. */

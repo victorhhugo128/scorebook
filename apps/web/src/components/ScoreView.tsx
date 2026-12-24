@@ -33,7 +33,7 @@ import {
 } from '@epart/core';
 import { useFollowPlayhead } from '../hooks/useFollowPlayhead';
 import { getHarmonicFunctionColor, getIntervalColor, useTheme, type ThemeTokens } from '../theme';
-import { layoutScoreRows, showsAsChart } from '../score-layout';
+import { findTriplets, layoutScoreRows, showsAsChart } from '../score-layout';
 import type { ScaffoldingSettings } from '../types/studies';
 import { ChordChart } from './ChordChart';
 import { Icon } from './Icon';
@@ -177,25 +177,11 @@ function tonesLowToHigh(event: ResolvedNoteEvent) {
   return eventTones(event).sort((a, b) => (a.midi ?? 0) - (b.midi ?? 0));
 }
 
-/** Complete groups of three equal triplet notes, as event indices. */
-function findTriplets(events: ResolvedNoteEvent[]): number[][] {
-  const groups: number[][] = [];
-  let i = 0;
-  while (i < events.length) {
-    const { triplet, denom } = events[i].duration;
-    const group = [i];
-    while (
-      triplet &&
-      group.length < 3 &&
-      events[i + group.length]?.duration.triplet &&
-      events[i + group.length].duration.denom === denom
-    ) {
-      group.push(i + group.length);
-    }
-    if (group.length === 3) groups.push(group);
-    i += group.length;
-  }
-  return groups;
+/** Brackets with a "3", also over groups that do not have three notes. */
+function tripletBrackets(events: ResolvedNoteEvent[], notes: Note[]): Tuplet[] {
+  return findTriplets(events).map(
+    (group) => new Tuplet(group.map((idx) => notes[idx]), { num_notes: 3, notes_occupied: 2 }),
+  );
 }
 
 interface MeasureRenderMeta {
@@ -592,16 +578,9 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
       });
 
       // Group triplets
-      const triplets = findTriplets(events);
-      const scoreTuplets = showScore
-        ? triplets.map((group) => new Tuplet(group.map((idx) => staveNotes[idx])))
-        : [];
-      const tabTuplets = showTab
-        ? triplets.map((group) => new Tuplet(group.map((idx) => tabNotes[idx])))
-        : [];
-      const leftTuplets = findTriplets(leftEvents).map(
-        (group) => new Tuplet(group.map((idx) => leftNotes[idx])),
-      );
+      const scoreTuplets = showScore ? tripletBrackets(events, staveNotes) : [];
+      const tabTuplets = showTab ? tripletBrackets(events, tabNotes) : [];
+      const leftTuplets = tripletBrackets(leftEvents, leftNotes);
 
       // Format voices together so Score and Tab align vertically
       const voicesToFormat: Voice[] = [];
