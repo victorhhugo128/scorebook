@@ -1,5 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { measureTicks, type EpartDocument } from '@epart/core';
+import {
+  measureTicks,
+  noteAt,
+  readNoteLine,
+  TICKS_PER_QUARTER,
+  type EpartDocument,
+} from '@epart/core';
 import { DiagnosticsPanel } from './components/DiagnosticsPanel';
 import { FretboardView } from './components/FretboardView';
 import { KeyboardView } from './components/KeyboardView';
@@ -384,11 +390,36 @@ export function App() {
     activeDocument.measures.some((m) => m.events.length > 0);
   const isReviewing = canReview && reviewOpen;
 
+  /** Takes the music to where a note begins, letting go of a loop that leaves it out. */
+  const seekNote = (tick: number) => {
+    if (!activeDocument) return;
+    const size = measureTicks(activeDocument.time);
+    const index = Math.floor(tick / size);
+    const { enabled, startMeasure, endMeasure } = playback.loop;
+    if (enabled && (index < startMeasure || index > endMeasure)) handleResetLoop();
+    playback.seekMeasure(index, (tick % size) / TICKS_PER_QUARTER);
+  };
+
+  const pickNote = (tick: number) => {
+    if (!activeDocument) return;
+    review.select(tick);
+    // The click may fall on the end of a tied note
+    seekNote(noteAt(readNoteLine(activeDocument), tick)?.start ?? tick);
+  };
+
+  // An edit may move the note, and confirming it goes on to the next one
+  const reviewedStart = isReviewing ? review.note?.start : undefined;
+  useEffect(() => {
+    if (reviewedStart !== undefined && !isPlaying) seekNote(reviewedStart);
+    // Not when the music stops, which would bring it back to the note
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reviewedStart]);
+
   const goToNote = (tick: number) => {
     if (!activeDocument) return;
     review.select(tick);
     const index = Math.floor(tick / measureTicks(activeDocument.time));
-    if (!isPlaying) playback.seekMeasure(index);
+    if (!isPlaying) seekNote(tick);
     window.document
       .querySelector(`.score-card [data-measure="${index}"]`)
       ?.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -463,7 +494,7 @@ export function App() {
                   start: review.note.start,
                   end: review.note.start + review.note.length,
                 },
-                onSelect: review.select,
+                onSelect: pickNote,
               }
             : undefined
         }

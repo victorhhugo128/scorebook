@@ -974,7 +974,7 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
         onClick={handleClick}
         title={
           onNoteClick
-            ? `Compasso ${measure.number} — Clique em uma nota para revisar`
+            ? `Compasso ${measure.number} — Clique em uma nota para revisar e ouvir a partir dela`
             : measure.tip
             ? `Compasso ${measure.number}: ${measure.tip}`
             : `Compasso ${measure.number} — Clique para definir loop`
@@ -1082,6 +1082,9 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
     (index: number, shiftKey: boolean) => onMeasureClickRef.current(index, shiftKey),
     [],
   );
+  const onSelectRef = useRef(review?.onSelect);
+  onSelectRef.current = review?.onSelect;
+  const clickNote = useCallback((tick: number) => onSelectRef.current?.(tick), []);
   const { clef, strings } = document.instrumentProfile;
   const showTab = scaffolding.showTab && strings.length > 0;
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -1175,7 +1178,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
           <span className="score-hint">
             {loopEnabled && 'Repetindo a música toda · '}
             {review
-              ? 'Clique em uma nota para revisar'
+              ? 'Clique em uma nota para revisar e ouvir a partir dela'
               : 'Clique em um compasso para repetir um trecho'}
           </span>
         )}
@@ -1225,7 +1228,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
                     }
                     inLoop={inSelection(measure.index)}
                     onMeasureClick={clickMeasure}
-                    onNoteClick={review?.onSelect}
+                    onNoteClick={review && clickNote}
                     selectedNote={selectedIn(measure.index)}
                   />
                 ))}
