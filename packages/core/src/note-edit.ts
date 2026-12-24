@@ -394,14 +394,3 @@ export function editNotes(
   }
   return { yaml, starts: selected };
 }
-
-/** Changes one note, and tells where the one to keep selected starts. */
-export function editNote(
-  yamlText: string,
-  doc: EpartDocument,
-  start: NoteStart,
-  edit: NoteEdit,
-): { yaml: string; start: NoteStart } {
-  const { yaml, starts } = editNotes(yamlText, doc, [start], edit);
-  return { yaml, start: starts[0] ?? 0 };
-}

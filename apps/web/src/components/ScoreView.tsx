@@ -24,11 +24,13 @@ import {
   analyzeChordFunction,
   eventTones,
   measureTicks,
+  noteAt,
   toTicks,
   type DurationDenom,
   type EpartDocument,
   type HarmonicFunctionInfo,
   type InstrumentProfile,
+  type LineNote,
   type ResolvedMeasure,
   type ResolvedNoteEvent,
 } from '@epart/core';
@@ -59,9 +61,9 @@ export interface ScoreViewProps {
 }
 
 export interface ScoreReview {
-  /** Start and end of the selected note, in ticks since the beginning. */
-  selected: { start: number; end: number } | null;
-  onSelect: (tick: number) => void;
+  selected: readonly LineNote[];
+  /** With Ctrl, the note joins the selected ones or leaves them. */
+  onSelect: (tick: number, add: boolean) => void;
 }
 
 const KEY_SIGNATURE_ACCIDENTALS: Record<string, Record<string, '#' | 'b'>> = {
@@ -211,9 +213,13 @@ interface SingleMeasureSvgProps {
   inLoop?: boolean;
   onMeasureClick?: (measureIndex: number, shiftKey: boolean) => void;
   /** Picks a note by the tick where it is; undefined when the notes are not being reviewed. */
-  onNoteClick?: (tick: number) => void;
-  selectedNote?: ScoreReview['selected'];
+  onNoteClick?: (tick: number, add: boolean) => void;
+  /** The selected notes that sound in this measure. */
+  selectedNotes?: readonly LineNote[];
 }
+
+/** Always the same list, or the measures without selected notes would be drawn again. */
+const NO_NOTES: readonly LineNote[] = [];
 
 /** Whether a measure begins with the note the one before is still holding. */
 function isHeldInto(document: EpartDocument, measureIndex: number): boolean {
@@ -264,7 +270,7 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
     inLoop = false,
     onMeasureClick,
     onNoteClick,
-    selectedNote = null,
+    selectedNotes = NO_NOTES,
   }) => {
     const isFirstOverall = measure.index === 0;
     const isLastOverall = measure.index === document.measures.length - 1;
@@ -926,7 +932,8 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
       // The staves may be zoomed, so the click is brought to their own scale
       const x = ((e.clientX - box.left) / box.width) * meta.width;
       const distance = (ev: ResolvedNoteEvent) => Math.abs((meta.eventPositions[ev.id] ?? 0) - x);
-      onNoteClick(tickOf(notes.reduce((a, b) => (distance(b) < distance(a) ? b : a))));
+      const nearest = notes.reduce((a, b) => (distance(b) < distance(a) ? b : a));
+      onNoteClick(tickOf(nearest), e.ctrlKey || e.metaKey);
     };
 
     const noteMarks =
@@ -934,10 +941,7 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
         ? measure.events.flatMap((ev) => {
             const tick = tickOf(ev);
             const selected =
-              ev.kind !== 'rest' &&
-              selectedNote !== null &&
-              tick >= selectedNote.start &&
-              tick < selectedNote.end;
+              ev.kind !== 'rest' && noteAt(selectedNotes, tick) !== undefined;
             const doubtful = measure.review?.some((beat) => toTicks(beat) === tick - firstTick);
             if (!selected && !doubtful) return [];
             const kind = `${selected ? ' is-selected' : ''}${doubtful ? ' is-doubtful' : ''}`;
@@ -1071,7 +1075,10 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
   );
   const onSelectRef = useRef(review?.onSelect);
   onSelectRef.current = review?.onSelect;
-  const clickNote = useCallback((tick: number) => onSelectRef.current?.(tick), []);
+  const clickNote = useCallback(
+    (tick: number, add: boolean) => onSelectRef.current?.(tick, add),
+    [],
+  );
   const { clef, strings } = document.instrumentProfile;
   const showTab = scaffolding.showTab && strings.length > 0;
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -1112,12 +1119,18 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
     isPartialLoop && index >= loopStart && index <= loopEnd;
 
   const ticks = measureTicks(document.time);
-  const selected = review?.selected ?? null;
-  /** Only the measures that show the selected note hear about it, so the others are not redrawn. */
-  const selectedIn = (index: number) =>
-    selected && selected.start < (index + 1) * ticks && selected.end > index * ticks
-      ? selected
-      : null;
+  const selected = review?.selected ?? NO_NOTES;
+  /** Only the measures that show a selected note hear about it, so the others are not redrawn. */
+  const selectedIn = useMemo(() => {
+    const byMeasure = new Map<number, LineNote[]>();
+    for (const note of selected) {
+      const last = Math.floor((note.start + note.length - 1) / ticks);
+      for (let index = Math.floor(note.start / ticks); index <= last; index++) {
+        byMeasure.set(index, [...(byMeasure.get(index) ?? []), note]);
+      }
+    }
+    return byMeasure;
+  }, [selected, ticks]);
 
   const asChart = showsAsChart(document, scaffolding);
   const activeMeasure = document.measures[activeMeasureIndex];
@@ -1165,7 +1178,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
           <span className="score-hint">
             {loopEnabled && 'Repetindo a música toda · '}
             {review
-              ? 'Clique em uma nota para revisar e ouvir a partir dela'
+              ? 'Clique em uma nota para revisar e ouvir a partir dela · Ctrl + clique seleciona várias'
               : 'Clique em um compasso para repetir um trecho'}
           </span>
         )}
@@ -1216,7 +1229,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
                     inLoop={inSelection(measure.index)}
                     onMeasureClick={clickMeasure}
                     onNoteClick={review && clickNote}
-                    selectedNote={selectedIn(measure.index)}
+                    selectedNotes={selectedIn.get(measure.index)}
                   />
                 ))}
               </div>

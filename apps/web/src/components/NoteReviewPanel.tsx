@@ -20,7 +20,7 @@ export interface NoteReviewPanelProps {
   document: EpartDocument;
   review: NoteReview;
   onGoTo: (tick: number) => void;
-  /** Repeats the measures of the selected note. */
+  /** Repeats the measures of the selected notes. */
   onListen: () => void;
   onClose: () => void;
 }
@@ -46,6 +46,15 @@ function lengthLabel(ticks: number): string {
   const whole = Math.floor(ticks / TICKS_PER_QUARTER);
   const part = ['', '¼', '½', '¾'][(ticks % TICKS_PER_QUARTER) / SIXTEENTH];
   return `${whole || ''}${part} ${ticks > TICKS_PER_QUARTER ? 'tempos' : 'tempo'}`;
+}
+
+function selectionLabel(doc: EpartDocument, notes: readonly LineNote[]): string {
+  if (notes.length === 0) return 'Clique em uma nota da partitura';
+  if (notes.length === 1) return noteLabel(doc, notes[0]);
+  const measures = notes.map((note) => Math.floor(note.start / measureTicks(doc.time)) + 1);
+  const [from, to] = [Math.min(...measures), Math.max(...measures)];
+  const where = from === to ? `Compasso ${from}` : `Compassos ${from} a ${to}`;
+  return `${notes.length} notas selecionadas · ${where}`;
 }
 
 function noteLabel(doc: EpartDocument, note: LineNote): string {
@@ -90,26 +99,29 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
   onListen,
   onClose,
 }) => {
-  const { note, marks, busy, error, nextMark, apply, undo } = review;
+  const { notes, marks, busy, error, nextMark, apply, undo } = review;
   const [by, setBy] = useState<NoteStep>('sixteenth');
   const edit = (change: NoteEdit) => void apply(change);
-  const single = note?.kind === 'note' && note.tones.length === 1 ? note.tones[0] : null;
+  const several = notes.length > 1;
+  // Chords and dead notes keep their pitches
+  const canChangePitch = notes.every((note) => note.kind === 'note' && note.tones.length === 1);
+  const single = !several && canChangePitch ? notes[0]?.tones[0] : undefined;
   const places = single?.midi === undefined ? [] : findPositionsForPitch(doc.instrument, single.midi);
-  const isTied = note !== null && tiedStarts(doc, note).length > 0;
+  const isTied = notes.some((note) => tiedStarts(doc, note).length > 0);
   const place = single?.position && `${single.position.string}${single.position.fret}`;
 
   return (
     <section className="panel-card review-panel" aria-label="Revisar notas">
       <div className="review-row">
         <p className="review-title">
-          <strong>{note ? noteLabel(doc, note) : 'Clique em uma nota da partitura'}</strong>
+          <strong>{selectionLabel(doc, notes)}</strong>
           <small>
             {marks.length === 0
               ? 'Nenhuma nota marcada para conferir'
               : `${marks.length} ${marks.length === 1 ? 'nota marcada' : 'notas marcadas'} para conferir`}
           </small>
         </p>
-        <button type="button" className="btn" disabled={!note} onClick={onListen}>
+        <button type="button" className="btn" disabled={notes.length === 0} onClick={onListen}>
           <Icon name="play" />
           Ouvir trecho
         </button>
@@ -131,7 +143,7 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
         </button>
       </div>
 
-      {note && (
+      {notes.length > 0 && (
         <div className="review-row">
           <button
             type="button"
@@ -139,10 +151,10 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
             disabled={busy}
             onClick={() => edit({ type: 'confirm' })}
           >
-            Está certa
+            {several ? 'Estão certas' : 'Está certa'}
           </button>
           <button type="button" className="btn" disabled={busy} onClick={() => edit({ type: 'join' })}>
-            Juntar à anterior
+            {several ? 'Juntar em uma só' : 'Juntar à anterior'}
           </button>
           <button type="button" className="btn" disabled={busy} onClick={() => edit({ type: 'split' })}>
             Dividir
@@ -198,14 +210,14 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
           />
           <Pair
             label="Altura"
-            disabled={busy || !single}
+            disabled={busy || !canChangePitch}
             less={['−', 'Meio tom abaixo', { type: 'pitch', semitones: -1 }]}
             more={['+', 'Meio tom acima', { type: 'pitch', semitones: 1 }]}
             onEdit={edit}
           />
           <Pair
             label="Oitava"
-            disabled={busy || !single}
+            disabled={busy || !canChangePitch}
             less={['−', 'Uma oitava abaixo', { type: 'pitch', semitones: -12 }]}
             more={['+', 'Uma oitava acima', { type: 'pitch', semitones: 12 }]}
             onEdit={edit}

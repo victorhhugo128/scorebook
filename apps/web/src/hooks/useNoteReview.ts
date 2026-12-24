@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  editNote,
+  editNotes,
   noteAt,
   NoteEditError,
   readNoteLine,
@@ -15,18 +15,21 @@ import type { UpdateStudyResponse } from './useStudies';
 interface Change {
   before: string;
   after: string;
-  /** Note selected before the change, to go back to when it is undone. */
-  start: number | null;
+  /** Notes selected before the change, to go back to when it is undone. */
+  starts: number[];
 }
 
 export interface NoteReview {
-  note: LineNote | null;
+  /** The selected notes, in the order they were picked. */
+  notes: readonly LineNote[];
   /** Starts of the notes still to be checked. */
   marks: number[];
   busy: boolean;
   error: string | null;
   select: (tick: number) => void;
-  /** Next note to be checked after the selected one, going around at the end. */
+  /** Adds a note to the selected ones, or takes it out. */
+  toggle: (tick: number) => void;
+  /** Next note to be checked after the selected ones, going around at the end. */
   nextMark: number | null;
   apply: (edit: NoteEdit) => Promise<void>;
   /** Undefined when there is nothing to undo. */
@@ -41,24 +44,29 @@ export function useNoteReview(
   doc: EpartDocument | null,
   onUpdate: (relativePath: string, yaml: string, expected: string) => Promise<UpdateStudyResponse>,
 ): NoteReview {
-  const [selected, setSelected] = useState<number | null>(null);
+  const [selected, setSelected] = useState<readonly number[]>([]);
   const [history, setHistory] = useState<Change[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const id = entry?.id;
   useEffect(() => {
-    setSelected(null);
+    setSelected([]);
     setHistory([]);
     setError(null);
   }, [id]);
 
   const line = useMemo(() => (doc ? readNoteLine(doc) : []), [doc]);
   const marks = useMemo(() => (doc ? reviewMarks(doc) : []), [doc]);
-  const note = (selected !== null && noteAt(line, selected)) || null;
+  const notes = useMemo(
+    () => [...new Set(selected.flatMap((tick) => noteAt(line, tick) ?? []))],
+    [line, selected],
+  );
 
-  const after = (tick: number) => marks.find((m) => m > tick) ?? marks.find((m) => m !== tick);
-  const nextMark = after(note?.start ?? -1) ?? null;
+  const starts = notes.map((note) => note.start);
+  const lastStart = Math.max(-1, ...starts);
+  const nextMark =
+    marks.find((m) => m > lastStart) ?? marks.find((m) => !starts.includes(m)) ?? null;
 
   const save = async (yaml: string, expected: string): Promise<boolean> => {
     if (!entry) return false;
@@ -70,17 +78,18 @@ export function useNoteReview(
   };
 
   const apply = async (edit: NoteEdit) => {
-    if (!entry || !doc || !note || busy) return;
+    if (!entry || !doc || notes.length === 0 || busy) return;
     const before = entry.rawYaml;
     try {
-      const changed = editNote(before, doc, note.start, edit);
-      const settled = edit.type === 'confirm' ? (nextMark ?? changed.start) : changed.start;
+      const changed = editNotes(before, doc, starts, edit);
+      const settled =
+        edit.type === 'confirm' && nextMark !== null ? [nextMark] : changed.starts;
       if (changed.yaml === before) {
         setSelected(settled);
         return;
       }
       if (!(await save(changed.yaml, before))) return;
-      setHistory((prev) => [...prev, { before, after: changed.yaml, start: note.start }]);
+      setHistory((prev) => [...prev, { before, after: changed.yaml, starts }]);
       setSelected(settled);
     } catch (e) {
       if (!(e instanceof NoteEditError)) throw e;
@@ -93,20 +102,34 @@ export function useNoteReview(
   const undo = async () => {
     if (busy || !(await save(last.before, last.after))) return;
     setHistory((prev) => prev.slice(0, -1));
-    setSelected(last.start);
+    setSelected(last.starts);
   };
 
   const select = useCallback((tick: number) => {
     setError(null);
-    setSelected(tick);
+    setSelected([tick]);
   }, []);
 
+  const toggle = useCallback(
+    (tick: number) => {
+      const note = noteAt(line, tick);
+      if (!note) return;
+      setError(null);
+      setSelected((prev) => {
+        const others = prev.filter((other) => noteAt(line, other) !== note);
+        return others.length < prev.length ? others : [...prev, tick];
+      });
+    },
+    [line],
+  );
+
   return {
-    note,
+    notes,
     marks,
     busy,
     error,
     select,
+    toggle,
     nextMark,
     apply,
     undo: canUndo ? undo : undefined,

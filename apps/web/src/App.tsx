@@ -400,15 +400,16 @@ export function App() {
     playback.seekMeasure(index, (tick % size) / TICKS_PER_QUARTER);
   };
 
-  const pickNote = (tick: number) => {
+  const pickNote = (tick: number, add: boolean) => {
     if (!activeDocument) return;
+    if (add) return review.toggle(tick);
     review.select(tick);
     // The click may fall on the end of a tied note
     seekNote(noteAt(readNoteLine(activeDocument), tick)?.start ?? tick);
   };
 
   // An edit may move the note, and confirming it goes on to the next one
-  const reviewedStart = isReviewing ? review.note?.start : undefined;
+  const reviewedStart = isReviewing ? review.notes[0]?.start : undefined;
   useEffect(() => {
     if (reviewedStart !== undefined && !isPlaying) seekNote(reviewedStart);
     // Not when the music stops, which would bring it back to the note
@@ -426,11 +427,11 @@ export function App() {
   };
 
   const listenToNote = () => {
-    const { note } = review;
-    if (!activeDocument || !note) return;
+    const { notes } = review;
+    if (!activeDocument || notes.length === 0) return;
     const size = measureTicks(activeDocument.time);
-    const startMeasure = Math.floor(note.start / size);
-    const endMeasure = Math.floor((note.start + note.length - 1) / size);
+    const startMeasure = Math.floor(Math.min(...notes.map((n) => n.start)) / size);
+    const endMeasure = Math.floor((Math.max(...notes.map((n) => n.start + n.length)) - 1) / size);
     playback.setLoop({ enabled: true, startMeasure, endMeasure });
     playback.stop();
     playback.play(startMeasure, { skipCountIn: true });
@@ -487,17 +488,7 @@ export function App() {
         loopEnd={playback.loop.endMeasure}
         onMeasureClick={handleMeasureClick}
         onResetLoop={handleResetLoop}
-        review={
-          isReviewing
-            ? {
-                selected: review.note && {
-                  start: review.note.start,
-                  end: review.note.start + review.note.length,
-                },
-                onSelect: pickNote,
-              }
-            : undefined
-        }
+        review={isReviewing ? { selected: review.notes, onSelect: pickNote } : undefined}
       />
     </>
   );
