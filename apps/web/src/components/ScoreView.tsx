@@ -13,6 +13,7 @@ import {
   StaveConnector,
   StaveNote,
   StaveTie,
+  Stem,
   TabNote,
   TabStave,
   TabTie,
@@ -675,7 +676,14 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
         );
         voice.draw(context, target);
         beams.forEach((b) => b.setContext(context).draw());
-        tuplets.forEach((t) => t.setContext(context).draw());
+        tuplets.forEach((t) => {
+          // Beaming sends the brackets of stems that go down below the staff, over the note names
+          t.setTupletLocation(Tuplet.LOCATION_TOP);
+          if (t.getNotes().some((n) => !n.isRest() && n.getStemDirection() === Stem.DOWN)) {
+            t.setBracketed(true);
+          }
+          t.setContext(context).draw();
+        });
 
         for (let idx = 0; idx < voiceEvents.length - 1; idx++) {
           if (!voiceEvents[idx].tie) continue;
