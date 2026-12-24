@@ -9,10 +9,15 @@ export function peaksOf(samples: Float32Array, count: number): number[] {
   });
 }
 
+/** How loud the loud parts are. A bump or two on the instrument are louder, but do not count. */
+export function usualPeak(peaks: readonly number[]): number {
+  const loudest = peaks.reduce((a, b) => Math.max(a, b), 0);
+  const sounding = peaks.filter((peak) => peak > loudest * 0.01).sort((a, b) => a - b);
+  return sounding[Math.floor(sounding.length * 0.95)] ?? 0;
+}
+
 /** When the first note begins, in seconds: the first moment with a good part of the loudness. */
 export function firstSound(samples: Float32Array, sampleRate: number): number {
-  const peak = peaksOf(samples, 1)[0];
-  if (peak === 0) return 0;
   const step = Math.max(1, Math.round(sampleRate / 100));
   const loudness: number[] = [];
   for (let at = 0; at < samples.length; at += step) {
@@ -21,8 +26,10 @@ export function firstSound(samples: Float32Array, sampleRate: number): number {
     for (let i = at; i < end; i++) sum += samples[i] * samples[i];
     loudness.push(Math.sqrt(sum / (end - at)));
   }
+  const threshold = usualPeak(loudness) * 0.2;
+  if (threshold === 0) return 0;
   // A short click is loud for one slice only
-  const index = loudness.findIndex((v, i) => v > peak * 0.15 && (loudness[i + 2] ?? 0) > peak * 0.15);
+  const index = loudness.findIndex((v, i) => v > threshold && (loudness[i + 2] ?? 0) > threshold);
   return Math.max(0, index) * (step / sampleRate);
 }
 

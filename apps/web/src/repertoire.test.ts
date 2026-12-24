@@ -98,6 +98,16 @@ describe('recording preview', () => {
     expect(firstSound(new Float32Array(500), rate)).toBe(0);
   });
 
+  it('does not skip a soft beginning because of a bump later on', () => {
+    const rate = 1000;
+    const sound = Float32Array.from({ length: 20000 }, (_, i) => {
+      if (i > 9000 && i < 9060) return Math.sin(i);
+      if (i < 3000) return 0.0005 * Math.sin(i);
+      return (i < 5000 ? 0.03 : 0.08) * Math.sin(i / 2);
+    });
+    expect(firstSound(sound, rate)).toBeCloseTo(3, 1);
+  });
+
   it('draws the loudest sample of each slice', () => {
     expect(peaksOf(Float32Array.of(0, -0.5, 0.25, 0), 2)).toEqual([0.5, 0.25]);
   });
