@@ -410,7 +410,7 @@ export function App() {
   };
 
   // An edit may move the note, and confirming it goes on to the next one
-  const reviewedStart = isReviewing ? review.notes[0]?.start : undefined;
+  const reviewedStart = isReviewing ? review.spans[0]?.start : undefined;
   useEffect(() => {
     if (reviewedStart !== undefined && !isPlaying) seekNote(reviewedStart);
     // Not when the music stops, which would bring it back to the note
@@ -428,11 +428,11 @@ export function App() {
   };
 
   const listenToNote = () => {
-    const { notes } = review;
-    if (!activeDocument || notes.length === 0) return;
+    const { spans } = review;
+    if (!activeDocument || spans.length === 0) return;
     const size = measureTicks(activeDocument.time);
-    const startMeasure = Math.floor(Math.min(...notes.map((n) => n.start)) / size);
-    const endMeasure = Math.floor((Math.max(...notes.map((n) => n.start + n.length)) - 1) / size);
+    const startMeasure = Math.floor(Math.min(...spans.map((s) => s.start)) / size);
+    const endMeasure = Math.floor((Math.max(...spans.map((s) => s.start + s.length)) - 1) / size);
     playback.setLoop({ enabled: true, startMeasure, endMeasure });
     playback.stop();
     playback.play(startMeasure, { skipCountIn: true });
@@ -489,7 +489,7 @@ export function App() {
         loopEnd={playback.loop.endMeasure}
         onMeasureClick={handleMeasureClick}
         onResetLoop={handleResetLoop}
-        review={isReviewing ? { selected: review.notes, onSelect: pickNote } : undefined}
+        review={isReviewing ? { selected: review.spans, onSelect: pickNote } : undefined}
       />
     </>
   );

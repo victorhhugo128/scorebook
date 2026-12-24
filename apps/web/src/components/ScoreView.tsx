@@ -24,19 +24,18 @@ import {
   analyzeChordFunction,
   eventTones,
   measureTicks,
-  noteAt,
   toTicks,
   type DurationDenom,
   type EpartDocument,
   type HarmonicFunctionInfo,
   type InstrumentProfile,
-  type LineNote,
   type ResolvedMeasure,
   type ResolvedNoteEvent,
 } from '@epart/core';
 import { useFollowPlayhead } from '../hooks/useFollowPlayhead';
 import { getHarmonicFunctionColor, getIntervalColor, useTheme, type ThemeTokens } from '../theme';
 import { findTriplets, layoutScoreRows, showsAsChart } from '../score-layout';
+import type { Span } from '../hooks/useNoteReview';
 import type { ScaffoldingSettings } from '../types/studies';
 import { ChordChart } from './ChordChart';
 import { Icon } from './Icon';
@@ -64,7 +63,8 @@ export interface ScoreViewProps {
 export type NotePick = 'only' | 'toggle' | 'range';
 
 export interface ScoreReview {
-  selected: readonly LineNote[];
+  /** The selected notes, or a rest. */
+  selected: readonly Span[];
   onSelect: (tick: number, pick: NotePick) => void;
 }
 
@@ -216,12 +216,12 @@ interface SingleMeasureSvgProps {
   onMeasureClick?: (measureIndex: number, shiftKey: boolean) => void;
   /** Picks a note by the tick where it is; undefined when the notes are not being reviewed. */
   onNoteClick?: (tick: number, pick: NotePick) => void;
-  /** The selected notes that sound in this measure. */
-  selectedNotes?: readonly LineNote[];
+  /** What is selected in this measure. */
+  selectedSpans?: readonly Span[];
 }
 
-/** Always the same list, or the measures without selected notes would be drawn again. */
-const NO_NOTES: readonly LineNote[] = [];
+/** Always the same list, or the measures with nothing selected would be drawn again. */
+const NOTHING: readonly Span[] = [];
 
 /** Whether a measure begins with the note the one before is still holding. */
 function isHeldInto(document: EpartDocument, measureIndex: number): boolean {
@@ -272,7 +272,7 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
     inLoop = false,
     onMeasureClick,
     onNoteClick,
-    selectedNotes = NO_NOTES,
+    selectedSpans = NOTHING,
   }) => {
     const isFirstOverall = measure.index === 0;
     const isLastOverall = measure.index === document.measures.length - 1;
@@ -929,13 +929,14 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
     const handleClick = (e: React.MouseEvent) => {
       if (!onNoteClick || !meta) return onMeasureClick?.(measure.index, e.shiftKey);
       const box = containerRef.current?.getBoundingClientRect();
-      const notes = measure.events.filter((ev) => ev.kind !== 'rest');
-      if (!box || notes.length === 0) return;
+      const pick = e.shiftKey ? 'range' : e.ctrlKey || e.metaKey ? 'toggle' : 'only';
+      // A rest is only picked by itself, to put a note there
+      const events = measure.events.filter((ev) => pick === 'only' || ev.kind !== 'rest');
+      if (!box || events.length === 0) return;
       // The staves may be zoomed, so the click is brought to their own scale
       const x = ((e.clientX - box.left) / box.width) * meta.width;
       const distance = (ev: ResolvedNoteEvent) => Math.abs((meta.eventPositions[ev.id] ?? 0) - x);
-      const nearest = notes.reduce((a, b) => (distance(b) < distance(a) ? b : a));
-      const pick = e.shiftKey ? 'range' : e.ctrlKey || e.metaKey ? 'toggle' : 'only';
+      const nearest = events.reduce((a, b) => (distance(b) < distance(a) ? b : a));
       onNoteClick(tickOf(nearest), pick);
     };
 
@@ -944,7 +945,7 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
         ? measure.events.flatMap((ev) => {
             const tick = tickOf(ev);
             const selected =
-              ev.kind !== 'rest' && noteAt(selectedNotes, tick) !== undefined;
+              selectedSpans.some((s) => tick >= s.start && tick < s.start + s.length);
             const doubtful = measure.review?.some((beat) => toTicks(beat) === tick - firstTick);
             if (!selected && !doubtful) return [];
             const kind = `${selected ? ' is-selected' : ''}${doubtful ? ' is-doubtful' : ''}`;
@@ -1124,14 +1125,14 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
     isPartialLoop && index >= loopStart && index <= loopEnd;
 
   const ticks = measureTicks(document.time);
-  const selected = review?.selected ?? NO_NOTES;
-  /** Only the measures that show a selected note hear about it, so the others are not redrawn. */
+  const selected = review?.selected ?? NOTHING;
+  /** Only the measures that show something selected hear about it, so the others are not redrawn. */
   const selectedIn = useMemo(() => {
-    const byMeasure = new Map<number, LineNote[]>();
-    for (const note of selected) {
-      const last = Math.floor((note.start + note.length - 1) / ticks);
-      for (let index = Math.floor(note.start / ticks); index <= last; index++) {
-        byMeasure.set(index, [...(byMeasure.get(index) ?? []), note]);
+    const byMeasure = new Map<number, Span[]>();
+    for (const span of selected) {
+      const last = Math.floor((span.start + span.length - 1) / ticks);
+      for (let index = Math.floor(span.start / ticks); index <= last; index++) {
+        byMeasure.set(index, [...(byMeasure.get(index) ?? []), span]);
       }
     }
     return byMeasure;
@@ -1183,7 +1184,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
           <span className="score-hint">
             {loopEnabled && 'Repetindo a música toda · '}
             {review
-              ? 'Clique em uma nota para revisar e ouvir a partir dela · Ctrl ou Shift + clique seleciona várias'
+              ? 'Clique em uma nota para revisar, ou em uma pausa para pôr uma nota · Ctrl ou Shift + clique seleciona várias'
               : 'Clique em um compasso para repetir um trecho'}
           </span>
         )}
@@ -1234,7 +1235,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
                     inLoop={inSelection(measure.index)}
                     onMeasureClick={clickMeasure}
                     onNoteClick={review && clickNote}
-                    selectedNotes={selectedIn.get(measure.index)}
+                    selectedSpans={selectedIn.get(measure.index)}
                   />
                 ))}
               </div>

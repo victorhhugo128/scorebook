@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  addNote,
   editNotes,
   noteAt,
   NoteEditError,
   readNoteLine,
+  restAt,
   reviewMarks,
   type EpartDocument,
   type LineNote,
   type NoteEdit,
+  type NoteStep,
 } from '@epart/core';
 import type { StudyEntry } from '../types/studies';
 import type { UpdateStudyResponse } from './useStudies';
@@ -15,13 +18,20 @@ import type { UpdateStudyResponse } from './useStudies';
 interface Change {
   before: string;
   after: string;
-  /** Notes selected before the change, to go back to when it is undone. */
-  starts: number[];
+  /** What was selected before the change, to go back to when it is undone. */
+  selected: readonly number[];
 }
+
+/** A stretch of the music, in ticks since the beginning. */
+export type Span = Pick<LineNote, 'start' | 'length'>;
 
 export interface NoteReview {
   /** The selected notes, in the order they were picked. */
   notes: readonly LineNote[];
+  /** The selected rest, when there are no notes selected. */
+  rest: Span | null;
+  /** Whatever is selected, the notes or the rest. */
+  spans: readonly Span[];
   /** Starts of the notes still to be checked. */
   marks: number[];
   busy: boolean;
@@ -34,6 +44,8 @@ export interface NoteReview {
   /** Next note to be checked after the selected ones, going around at the end. */
   nextMark: number | null;
   apply: (edit: NoteEdit) => Promise<void>;
+  /** Puts a note in place of the selected rest. */
+  add: (by: NoteStep) => Promise<void>;
   /** Undefined when there is nothing to undo. */
   undo?: () => Promise<void>;
 }
@@ -65,7 +77,13 @@ export function useNoteReview(
     [line, selected],
   );
 
-  const starts = notes.map((note) => note.start);
+  const rest = useMemo(
+    () => (doc && notes.length === 0 && selected.length > 0 && restAt(doc, selected[0])) || null,
+    [doc, notes, selected],
+  );
+  const spans = useMemo(() => (rest ? [rest] : notes), [rest, notes]);
+
+  const starts = spans.map((span) => span.start);
   const lastStart = Math.max(-1, ...starts);
   const nextMark =
     marks.find((m) => m > lastStart) ?? marks.find((m) => !starts.includes(m)) ?? null;
@@ -79,19 +97,18 @@ export function useNoteReview(
     return saved.ok;
   };
 
-  const apply = async (edit: NoteEdit) => {
-    if (!entry || !doc || notes.length === 0 || busy) return;
+  /** Saves a change and selects what it says. */
+  const commit = async (
+    change: (yaml: string, doc: EpartDocument) => { yaml: string; starts: readonly number[] },
+  ) => {
+    if (!entry || !doc || busy) return;
     const before = entry.rawYaml;
     try {
-      const changed = editNotes(before, doc, starts, edit);
-      const settled =
-        edit.type === 'confirm' && nextMark !== null ? [nextMark] : changed.starts;
-      if (changed.yaml === before) {
-        setSelected(settled);
-        return;
+      const { yaml: after, starts: settled } = change(before, doc);
+      if (after !== before) {
+        if (!(await save(after, before))) return;
+        setHistory((prev) => [...prev, { before, after, selected }]);
       }
-      if (!(await save(changed.yaml, before))) return;
-      setHistory((prev) => [...prev, { before, after: changed.yaml, starts }]);
       setSelected(settled);
     } catch (e) {
       if (!(e instanceof NoteEditError)) throw e;
@@ -99,12 +116,26 @@ export function useNoteReview(
     }
   };
 
+  const apply = async (edit: NoteEdit) => {
+    if (notes.length === 0) return;
+    await commit((yaml, current) => {
+      const changed = editNotes(yaml, current, starts, edit);
+      return edit.type === 'confirm' && nextMark !== null
+        ? { ...changed, starts: [nextMark] }
+        : changed;
+    });
+  };
+
+  const add = async (by: NoteStep) => {
+    if (rest) await commit((yaml, current) => addNote(yaml, current, rest.start, by));
+  };
+
   const last = history[history.length - 1];
   const canUndo = last && entry && sameText(last.after, entry.rawYaml);
   const undo = async () => {
     if (busy || !(await save(last.before, last.after))) return;
     setHistory((prev) => prev.slice(0, -1));
-    setSelected(last.starts);
+    setSelected(last.selected);
   };
 
   const select = useCallback((tick: number) => {
@@ -144,6 +175,8 @@ export function useNoteReview(
 
   return {
     notes,
+    rest,
+    spans,
     marks,
     busy,
     error,
@@ -152,6 +185,7 @@ export function useNoteReview(
     selectTo,
     nextMark,
     apply,
+    add,
     undo: canUndo ? undo : undefined,
   };
 }

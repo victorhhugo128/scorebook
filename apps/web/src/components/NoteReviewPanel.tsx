@@ -21,7 +21,7 @@ export interface NoteReviewPanelProps {
   document: EpartDocument;
   review: NoteReview;
   onGoTo: (tick: number) => void;
-  /** Repeats the measures of the selected notes. */
+  /** Repeats the measures of what is selected. */
   onListen: () => void;
   onClose: () => void;
 }
@@ -62,8 +62,12 @@ function lengthLabel(ticks: number): string {
   return `${whole || ''}${part} ${ticks > TICKS_PER_QUARTER ? 'tempos' : 'tempo'}`;
 }
 
-function selectionLabel(doc: EpartDocument, notes: readonly LineNote[]): string {
-  if (notes.length === 0) return 'Clique em uma nota da partitura';
+function selectionLabel(doc: EpartDocument, { notes, rest }: NoteReview): string {
+  if (rest) {
+    const measure = Math.floor(rest.start / measureTicks(doc.time)) + 1;
+    return `Compasso ${measure} · Pausa · ${lengthLabel(rest.length)}`;
+  }
+  if (notes.length === 0) return 'Clique em uma nota ou pausa da partitura';
   if (notes.length === 1) return noteLabel(doc, notes[0]);
   const measures = notes.map((note) => Math.floor(note.start / measureTicks(doc.time)) + 1);
   const [from, to] = [Math.min(...measures), Math.max(...measures)];
@@ -113,7 +117,7 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
   onListen,
   onClose,
 }) => {
-  const { notes, marks, busy, error, nextMark, apply, undo } = review;
+  const { notes, rest, marks, busy, error, nextMark, apply, add, undo } = review;
   const [by, setBy] = useState<NoteStep>('sixteenth');
   const edit = (change: NoteEdit) => void apply(change);
   const several = notes.length > 1;
@@ -127,18 +131,38 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
   const isTied = notes.some((note) => tiedStarts(doc, note).length > 0);
   const place = single?.position && `${single.position.string}${single.position.fret}`;
 
+  const stepSelect = (
+    <label className="review-pair">
+      Passo
+      <select
+        className="field"
+        value={by}
+        title={
+          rest ? 'Duração da nota nova' : 'Quanto Mover, Início e Fim andam a cada clique'
+        }
+        onChange={(e) => setBy(e.target.value as NoteStep)}
+      >
+        {(Object.keys(NOTE_STEPS) as NoteStep[]).map((step) => (
+          <option key={step} value={step}>
+            {STEP_LABELS[step]}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+
   return (
     <section className="panel-card review-panel" aria-label="Revisar notas">
       <div className="review-row">
         <p className="review-title">
-          <strong>{selectionLabel(doc, notes)}</strong>
+          <strong>{selectionLabel(doc, review)}</strong>
           <small>
             {marks.length === 0
               ? 'Nenhuma nota marcada para conferir'
               : `${marks.length} ${marks.length === 1 ? 'nota marcada' : 'notas marcadas'} para conferir`}
           </small>
         </p>
-        <button type="button" className="btn" disabled={notes.length === 0} onClick={onListen}>
+        <button type="button" className="btn" disabled={review.spans.length === 0} onClick={onListen}>
           <Icon name="play" />
           Ouvir trecho
         </button>
@@ -160,6 +184,19 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
         </button>
       </div>
 
+      {rest && (
+        <div className="review-row">
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={busy}
+            onClick={() => void add(by)}
+          >
+            Adicionar nota
+          </button>
+          {stepSelect}
+        </div>
+      )}
       {notes.length > 0 && (
         <div className="review-row">
           <button
@@ -189,21 +226,7 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
           >
             Separar ligadura
           </button>
-          <label className="review-pair">
-            Passo
-            <select
-              className="field"
-              value={by}
-              title="Quanto Mover, Início e Fim andam a cada clique"
-              onChange={(e) => setBy(e.target.value as NoteStep)}
-            >
-              {(Object.keys(NOTE_STEPS) as NoteStep[]).map((step) => (
-                <option key={step} value={step}>
-                  {STEP_LABELS[step]}
-                </option>
-              ))}
-            </select>
-          </label>
+          {stepSelect}
           <Pair
             label="Mover"
             disabled={busy}
