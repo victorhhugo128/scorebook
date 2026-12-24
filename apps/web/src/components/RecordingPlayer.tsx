@@ -78,7 +78,7 @@ function barsFrom(peaks: readonly number[], first: number, barSec: number, count
   });
 }
 
-/** Whether it is on the screen. */
+/** Whether it is on the screen; unlike `offsetParent`, this also holds in full screen. */
 const isShown = (element: HTMLElement | null) => Boolean(element?.getClientRects().length);
 
 const linesPath = (places: readonly number[]) => places.map((x) => `M${x} 0V100`).join('');
@@ -193,16 +193,41 @@ export const RecordingPlayer: React.FC<RecordingPlayerProps> = ({
     transport?.play();
   };
 
-  // Space plays and pauses, as on the other pages
+  const [isFull, setIsFull] = useState(false);
+  useEffect(() => {
+    const onChange = () => setIsFull(document.fullscreenElement === rootRef.current);
+    // The browser's back button would leave an empty screen behind
+    const onLeave = () => {
+      if (document.fullscreenElement === rootRef.current) void document.exitFullscreen();
+    };
+    document.addEventListener('fullscreenchange', onChange);
+    window.addEventListener('hashchange', onLeave);
+    return () => {
+      document.removeEventListener('fullscreenchange', onChange);
+      window.removeEventListener('hashchange', onLeave);
+    };
+  }, []);
+  const toggleFull = () => {
+    const change = isFull ? document.exitFullscreen() : rootRef.current?.requestFullscreen();
+    // The browser may refuse; the player goes on as it was
+    change?.catch(() => {});
+  };
+
+  // Space plays and pauses, as on the other pages, and F fills the screen
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || !isShown(rootRef.current)) return;
       const target = e.target as HTMLElement | null;
       if (target?.closest('input:not([type="range"]), textarea, select')) return;
-      // It already activates the others
-      if (e.code !== 'Space' || locked || target?.closest('button, summary, a')) return;
-      e.preventDefault();
-      toggle();
+      if (e.code === 'Space') {
+        // It already activates these
+        if (locked || target?.closest('button, summary, a')) return;
+        e.preventDefault();
+        toggle();
+      } else if (e.key.toLowerCase() === 'f' && document.fullscreenEnabled) {
+        e.preventDefault();
+        toggleFull();
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -340,6 +365,17 @@ export const RecordingPlayer: React.FC<RecordingPlayerProps> = ({
           >
             +
           </button>
+          {document.fullscreenEnabled && (
+            <button
+              type="button"
+              className="btn btn-icon"
+              aria-label={isFull ? 'Sair da tela cheia' : 'Tela cheia'}
+              title={isFull ? 'Sair da tela cheia (F ou Esc)' : 'Tela cheia (F)'}
+              onClick={toggleFull}
+            >
+              <Icon name={isFull ? 'shrink' : 'expand'} />
+            </button>
+          )}
         </div>
       </div>
 

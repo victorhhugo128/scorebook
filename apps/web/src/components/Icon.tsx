@@ -10,6 +10,8 @@ const ICONS = {
   play: <path d="M7 4.5v15l12-7.5z" fill="currentColor" />,
   pause: <path d="M8 5v14M16 5v14" strokeWidth="4" />,
   stop: <rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor" />,
+  expand: <path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5" />,
+  shrink: <path d="M4 9h5V4M20 9h-5V4M4 15h5v5M20 15h-5v5" />,
   loop: (
     <>
       <path d="m17 2 4 4-4 4" />

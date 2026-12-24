@@ -2270,6 +2270,31 @@ kbd {
   opacity: 0;
 }
 
+.recording-player:fullscreen {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  border: 0;
+  border-radius: 0;
+}
+
+.recording-player:fullscreen > * {
+  flex-shrink: 0;
+}
+
+.recording-player:fullscreen .recording-player-wave {
+  flex: 1 0 136px;
+}
+
+.recording-player:fullscreen .recording-player-overview {
+  height: 72px;
+}
+
+/* The same bars, further apart */
+.recording-player:fullscreen svg:not(.icon) path:not([class]) {
+  stroke-width: 2px;
+}
+
 .recording-player-field {
   display: flex;
   align-items: center;
