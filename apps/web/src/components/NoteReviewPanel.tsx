@@ -146,6 +146,13 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
             Separar ligadura
           </button>
           <Pair
+            label="Mover"
+            disabled={busy}
+            less={['←', 'Levar a nota inteira para trás', { type: 'move', steps: -1 }]}
+            more={['→', 'Levar a nota inteira para a frente', { type: 'move', steps: 1 }]}
+            onEdit={edit}
+          />
+          <Pair
             label="Início"
             disabled={busy}
             less={['←', 'Começar antes', { type: 'start', steps: -1 }]}
