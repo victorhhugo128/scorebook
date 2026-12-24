@@ -19,6 +19,8 @@ export type NoteEdit =
   /** The previous note is held through this one. */
   | { type: 'join' }
   | { type: 'split' }
+  /** Each figure of a tied note becomes a note of its own. */
+  | { type: 'untie' }
   /** Moves the attack, giving to or taking from what comes before. */
   | { type: 'start'; steps: 1 | -1 }
   /** Moves the end, giving to or taking from what comes after. */
@@ -44,6 +46,16 @@ export function reviewMarks(doc: EpartDocument): NoteStart[] {
 /** The note that is sounding at a place of the piece. */
 export function noteAt(line: readonly LineNote[], tick: number): LineNote | undefined {
   return line.find((n) => tick >= n.start && tick < n.start + n.length);
+}
+
+/** Where a note goes on in another tied figure, in its own measure or in the next ones. */
+export function tiedStarts(doc: EpartDocument, note: LineNote): NoteStart[] {
+  const size = measureTicks(doc.time);
+  const end = note.start + note.length;
+  return doc.measures
+    .slice(Math.floor(note.start / size), Math.ceil(end / size))
+    .flatMap((m) => m.events.map((event) => m.index * size + toTicks(event.startBeat)))
+    .filter((start) => start > note.start && start < end);
 }
 
 /** Sixteenths, or triplet eighths for the notes that are off that grid. */
@@ -87,6 +99,19 @@ function applyEdit(line: LineNote[], index: number, edit: NoteEdit, doc: EpartDo
         techniques: [],
       });
       note.length = half;
+      return note.start;
+    }
+
+    case 'untie': {
+      const starts = [note.start, ...tiedStarts(doc, note)];
+      if (starts.length === 1) throw new NoteEditError('Esta nota não tem ligadura para separar.');
+      const parts = starts.map((start, i) => ({
+        ...note,
+        start,
+        length: (starts[i + 1] ?? end) - start,
+        techniques: i === 0 ? note.techniques : [],
+      }));
+      line.splice(index, 1, ...parts);
       return note.start;
     }
 

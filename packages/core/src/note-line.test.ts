@@ -89,6 +89,26 @@ describe('note edits', () => {
     expect([section, tip]).toEqual(['B', 'fica']);
   });
 
+  it('makes a note of each tied figure, also over the barline', () => {
+    const tied = song([
+      '  - { notes: "D2/2.@A5 E2/8@A7[S]_ E2@A7_" }',
+      '  - { notes: "E2/4@A7 E2/2.@A7" }',
+    ]);
+    const { yaml, start } = edit(tied, 3, { type: 'untie' });
+    expect(start).toBe(3 * 48);
+    const notes = readNoteLine(read(yaml)).slice(1);
+    expect(notes.map((n) => [n.start / 48, n.length / 48])).toEqual([
+      [3, 0.5],
+      [3.5, 0.5],
+      [4, 1],
+      [5, 3],
+    ]);
+    // Only the first one is attacked as before
+    expect(notes.map((n) => n.techniques)).toEqual([['S'], [], [], []]);
+    expect(notesOf(yaml).join()).not.toContain('_');
+    expect(() => edit(base, 1, { type: 'untie' })).toThrow('ligadura');
+  });
+
   it('keeps the text of the measures it does not touch', () => {
     const { yaml } = edit(base, 0.5, { type: 'confirm' });
     expect(yaml).toContain('    tip: "fica"\n    notes: "G2/1@D5"');
