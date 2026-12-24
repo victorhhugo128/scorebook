@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   findPositionsForPitch,
   measureTicks,
@@ -15,6 +15,7 @@ import {
 } from '@epart/core';
 import type { NoteReview, Span } from '../hooks/useNoteReview';
 import { formatKey } from '../library';
+import { shortcutEdit } from '../review-shortcuts';
 import { Icon } from './Icon';
 import { Popover } from './Popover';
 
@@ -119,29 +120,8 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
   const { notes, rest, marks, busy, error, nextMark, apply, add, copied, copy, paste, undo } =
     review;
   const [by, setBy] = useState<NoteStep>('sixteenth');
+  const panelRef = useRef<HTMLElement | null>(null);
   const edit = (change: NoteEdit) => void apply(change);
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.repeat) return;
-      const target = e.target as HTMLElement | null;
-      if (target?.closest('input, textarea, [contenteditable="true"]')) return;
-      const key = e.key.toLowerCase();
-      if (key === 'c' && notes.length > 0) {
-        // Text selected on the page is what the player wants to copy, unless it is in the score
-        const text = window.getSelection();
-        const score = window.document.querySelector('.score-card');
-        if (text && !text.isCollapsed && !score?.contains(text.anchorNode)) return;
-        e.preventDefault();
-        copy();
-      } else if (key === 'v' && copied.length > 0) {
-        e.preventDefault();
-        void paste();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  });
 
   const several = notes.length > 1;
   // Chords and dead notes keep their pitches
@@ -154,6 +134,56 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
   const isTied = notes.some((note) => tiedStarts(doc, note).length > 0);
   const place = single?.position && `${single.position.string}${single.position.fret}`;
 
+  // A list keeps the focus after the mouse picks something, and would take the next arrow keys
+  const byMouse = useRef(false);
+  const letGo = (select: HTMLSelectElement) => {
+    if (byMouse.current) select.blur();
+  };
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.altKey || e.repeat || e.defaultPrevented) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('input, textarea, [contenteditable="true"]')) return;
+
+      if (e.ctrlKey || e.metaKey) {
+        if (e.shiftKey) return;
+        const key = e.key.toLowerCase();
+        if (key === 'c' && notes.length > 0) {
+          // Text selected on the page is what the player wants to copy, unless it is in the score
+          const text = window.getSelection();
+          const score = window.document.querySelector('.score-card');
+          if (text && !text.isCollapsed && !score?.contains(text.anchorNode)) return;
+          e.preventDefault();
+          copy();
+        } else if (key === 'v' && copied.length > 0) {
+          e.preventDefault();
+          void paste();
+        } else if (key === 'z' && undo) {
+          e.preventDefault();
+          void undo();
+        }
+        return;
+      }
+
+      // These keys already do something in lists and in other panels, and Enter does in buttons
+      if (target?.closest('select')) return;
+      if (target?.closest('[role="dialog"]') && !panelRef.current?.contains(target)) return;
+      if (e.key === 'Enter' && target?.closest('button, summary, a')) return;
+      if (rest && e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        void add(by);
+        return;
+      }
+      const change = notes.length > 0 ? shortcutEdit(e.key, e.shiftKey, by) : null;
+      if (!change || (change.type === 'pitch' && !canChangePitch)) return;
+      e.preventDefault();
+      edit(change);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
+
   const stepSelect = (
     <label className="review-group">
       <span>{rest ? 'Duração' : 'Passo'}</span>
@@ -161,7 +191,10 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
         className="field"
         value={by}
         title={rest ? 'Duração da nota nova' : 'Quanto Mover, Início e Fim andam a cada clique'}
-        onChange={(e) => setBy(e.target.value as NoteStep)}
+        onChange={(e) => {
+          setBy(e.target.value as NoteStep);
+          letGo(e.currentTarget);
+        }}
       >
         {(Object.keys(NOTE_STEPS) as NoteStep[]).map((step) => (
           <option key={step} value={step}>
@@ -173,7 +206,17 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
   );
 
   return (
-    <section className="panel-card review-panel" aria-label="Revisar notas">
+    <section
+      ref={panelRef}
+      className="panel-card review-panel"
+      aria-label="Revisar notas"
+      onPointerDown={() => (byMouse.current = true)}
+      onKeyDown={() => (byMouse.current = false)}
+      // A button clicked with the mouse does not take the focus, so Enter does not press it again
+      onMouseDown={(e) => {
+        if ((e.target as HTMLElement).closest('button')) e.preventDefault();
+      }}
+    >
       <div className="review-row">
         <strong className="review-title">{selectionLabel(doc, review)}</strong>
         <button
@@ -191,7 +234,7 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
             type="button"
             className="btn btn-primary"
             disabled={busy}
-            title="Pôr uma nota no lugar da pausa"
+            title="Pôr uma nota no lugar da pausa (Enter)"
             onClick={() => void add(by)}
           >
             Adicionar nota
@@ -201,7 +244,7 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
             type="button"
             className="btn btn-primary"
             disabled={busy || notes.length === 0}
-            title="Confirmar e ir para a próxima dúvida"
+            title="Confirmar e ir para a próxima dúvida (Enter)"
             onClick={() => edit({ type: 'confirm' })}
           >
             <Icon name="check" />
@@ -238,7 +281,7 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
           type="button"
           className="btn btn-quiet btn-icon"
           disabled={!undo || busy}
-          title="Desfazer"
+          title="Desfazer (Ctrl + Z)"
           aria-label="Desfazer"
           onClick={() => void undo?.()}
         >
@@ -262,10 +305,10 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
             label="Altura"
             disabled={busy || !canChangePitch}
             buttons={[
-              ['−8ª', 'Uma oitava abaixo', { type: 'pitch', semitones: -12 }],
-              ['−½', 'Meio tom abaixo', { type: 'pitch', semitones: -1 }],
-              ['+½', 'Meio tom acima', { type: 'pitch', semitones: 1 }],
-              ['+8ª', 'Uma oitava acima', { type: 'pitch', semitones: 12 }],
+              ['−8ª', 'Uma oitava abaixo (Shift + ↓)', { type: 'pitch', semitones: -12 }],
+              ['−½', 'Meio tom abaixo (↓)', { type: 'pitch', semitones: -1 }],
+              ['+½', 'Meio tom acima (↑)', { type: 'pitch', semitones: 1 }],
+              ['+8ª', 'Uma oitava acima (Shift + ↑)', { type: 'pitch', semitones: 12 }],
             ]}
             onEdit={edit}
           />
@@ -275,7 +318,10 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
               className="field"
               value={length}
               disabled={busy}
-              onChange={(e) => edit({ type: 'length', ticks: Number(e.target.value) })}
+              onChange={(e) => {
+                edit({ type: 'length', ticks: Number(e.target.value) });
+                letGo(e.currentTarget);
+              }}
             >
               {!LENGTHS.some(([quarters]) => toTicks(quarters) === length) && (
                 <option value={length} disabled>
@@ -296,13 +342,14 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
                 className="field"
                 value={place}
                 disabled={busy}
-                onChange={(e) =>
+                onChange={(e) => {
                   edit({
                     type: 'place',
                     string: e.target.value[0] as StringName,
                     fret: Number(e.target.value.slice(1)),
-                  })
-                }
+                  });
+                  letGo(e.currentTarget);
+                }}
               >
                 {places.map((p) => (
                   <option key={p.string} value={`${p.string}${p.fret}`}>
@@ -341,8 +388,8 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
                 label="Mover"
                 disabled={busy}
                 buttons={[
-                  ['←', 'Levar a nota inteira para trás', { type: 'move', steps: -1, by }],
-                  ['→', 'Levar a nota inteira para a frente', { type: 'move', steps: 1, by }],
+                  ['←', 'Levar a nota inteira para trás (←)', { type: 'move', steps: -1, by }],
+                  ['→', 'Levar a nota inteira para a frente (→)', { type: 'move', steps: 1, by }],
                 ]}
                 onEdit={edit}
               />
@@ -413,7 +460,7 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
             type="button"
             className="btn btn-quiet btn-icon"
             disabled={busy}
-            title="Apagar"
+            title="Apagar (Delete)"
             aria-label="Apagar"
             onClick={() => edit({ type: 'remove' })}
           >

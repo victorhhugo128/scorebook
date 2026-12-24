@@ -44,6 +44,7 @@ import { favoriteIds, toggleFavorite } from './practice-data';
 import { practiceStore } from './practice-store';
 import { loopAfterClick } from './loop-selection';
 import { isSong } from './repertoire';
+import { REVIEW_SHORTCUTS } from './review-shortcuts';
 import type { ScaffoldingSettings, StudyEntry } from './types/studies';
 
 const SCAFFOLDING_STORAGE_KEY = 'epart-scaffolding-v1';
@@ -692,7 +693,7 @@ export function App() {
           onPlay={() => playback.play()}
           onPause={() => playback.pause()}
           onStop={() => playback.stop()}
-          extraShortcuts={isLabMode ? LAB_SHORTCUTS : undefined}
+          extraShortcuts={isLabMode ? LAB_SHORTCUTS : isReviewing ? REVIEW_SHORTCUTS : undefined}
         />
       )}
 
