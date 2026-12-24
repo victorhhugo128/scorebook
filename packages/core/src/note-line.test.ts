@@ -178,6 +178,17 @@ describe('note edits', () => {
     expect(reviewMarks(read(yaml))).toEqual([48]);
   });
 
+  it('leaves alone a measure whose notes are written the same after the change', () => {
+    const line = song([
+      '  - { notes: "D2/2.@A5 E2/4@A7_" }',
+      '  - notes: "E2/2@A7 r/2" # kept',
+      '    review: [0]',
+    ]);
+    const { yaml } = edit(line, 3, { type: 'untie' });
+    expect(notesOf(yaml)[0]).toBe('D2/2.@A5 E2/4@A7');
+    expect(yaml).toContain('  - notes: "E2/2@A7 r/2" # kept\n    review: [0]');
+  });
+
   it('moves attacks and ends, taking from the neighbours', () => {
     expect(notesOf(edit(base, 1, { type: 'start', steps: 1 }).yaml)[0]).toBe(
       'D2/8@A5 D2/16@A5 D2@A5_ D2@A5 E2/8.@A7 r/2',

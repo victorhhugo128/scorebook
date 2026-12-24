@@ -1,6 +1,5 @@
-import { parseDocument } from 'yaml';
 import { findPositionsForPitch, getInstrument, midiToPitch, suggestPosition } from './instruments.js';
-import { replaceMeasures } from './measure-edit.js';
+import { updateMeasures } from './measure-edit.js';
 import {
   measureTicks,
   readNoteLine,
@@ -347,6 +346,29 @@ function applyToAll(
   return notes.map((note) => note.start);
 }
 
+/** The measures where the two lines do not have the same notes. */
+function changedMeasures(before: readonly LineNote[], after: readonly LineNote[], size: number) {
+  const measures = new Set<number>();
+  const compare = (line: readonly LineNote[], other: readonly LineNote[]) => {
+    const others = new Map(other.map((note) => [note.start, note]));
+    for (const note of line) {
+      const twin = others.get(note.start);
+      if (
+        twin?.length === note.length &&
+        twin.tones === note.tones &&
+        twin.techniques === note.techniques
+      ) {
+        continue;
+      }
+      const last = Math.floor((note.start + note.length - 1) / size);
+      for (let i = Math.floor(note.start / size); i <= last; i++) measures.add(i);
+    }
+  };
+  compare(before, after);
+  compare(after, before);
+  return measures;
+}
+
 /**
  * Changes notes of a study, all of them or none, and rewrites only the measures they touch.
  * Returns the new source and where the notes to keep selected start.
@@ -368,29 +390,38 @@ export function editNotes(
   }
   const selected = applyToAll(line, notes, edit, doc);
   // The note selected after a removal was not checked
-  const settled = new Set(edit.type === 'remove' ? starts : [...starts, ...selected]);
+  const settled = edit.type === 'remove' ? starts : [...starts, ...selected];
+  return { yaml: writeLine(yamlText, doc, before, line, settled), starts: selected };
+}
+
+/** Writes the measures that changed, without the marks of the notes that were settled. */
+function writeLine(
+  yamlText: string,
+  doc: EpartDocument,
+  before: readonly LineNote[],
+  line: readonly LineNote[],
+  settled: readonly NoteStart[],
+): string {
   const left = new Set(line.map((note) => note.start));
-  const marks = reviewMarks(doc).filter((mark) => !settled.has(mark) && left.has(mark));
+  const marks = reviewMarks(doc).filter((mark) => !settled.includes(mark) && left.has(mark));
 
   const size = measureTicks(doc.time);
-  const raw = (parseDocument(yamlText).toJS() as { measures: Record<string, unknown>[] }).measures;
-  let yaml = yamlText;
-  for (let i = doc.measures.length - 1; i >= 0; i--) {
-    const notes = writeMeasureNotes(line, i, doc.time);
-    const notesChanged = notes !== writeMeasureNotes(before, i, doc.time);
+  const changed = changedMeasures(before, line, size);
+  const updates = new Map<number, (measure: Record<string, unknown>) => Record<string, unknown>>();
+  for (const { index: i, review: oldReview } of doc.measures) {
     const review = marks
       .filter((mark) => mark >= i * size && mark < (i + 1) * size)
       .map((mark) => Number(((mark - i * size) / TICKS_PER_QUARTER).toFixed(4)));
-    if (!notesChanged && review.length === (doc.measures[i].review?.length ?? 0)) continue;
+    const notes = changed.has(i) ? writeMeasureNotes(line, i, doc.time) : undefined;
+    // A note untied from the measure before is still written the same way in this one
+    const notesChanged = notes !== undefined && notes !== writeMeasureNotes(before, i, doc.time);
+    if (!notesChanged && review.length === (oldReview?.length ?? 0)) continue;
     if (notes === null) throw new NoteEditError('Não há figura para esta duração.');
-    const { review: _old, ...measure } = raw[i];
-    const next = {
+    updates.set(i, ({ review: _old, ...measure }) => ({
       ...measure,
       ...(notesChanged ? { notes } : {}),
       ...(review.length > 0 ? { review } : {}),
-    };
-    // JSON is YAML too
-    yaml = replaceMeasures(yaml, i, i, JSON.stringify([next]));
+    }));
   }
-  return { yaml, starts: selected };
+  return updates.size > 0 ? updateMeasures(yamlText, updates) : yamlText;
 }
