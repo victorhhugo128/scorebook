@@ -201,6 +201,17 @@ describe('note edits', () => {
     expect(notesOf(edit(base, 1, { type: 'place', string: 'D', fret: 2 }).yaml)[0]).toContain('E2/4@D2');
   });
 
+  it('takes a note to the next string at the same pitch', () => {
+    const line = song(['  - { notes: "D2/4@A5:1 D2@D0 G1@E3 A1@A0" }']);
+    const string = (beat: number, steps: 1 | -1) =>
+      notesOf(edit(line, beat, { type: 'string', steps }).yaml)[0];
+    expect(string(0, 1)).toBe('D2/4@D0 D2@D0 G1@E3 A1@A0');
+    expect(string(0, -1)).toBe('D2/4@E10 D2@D0 G1@E3 A1@A0');
+    expect(string(3, -1)).toBe('D2/4@A5:1 D2@D0 G1@E3 A1@E5');
+    expect(() => string(1, 1)).toThrow('não existe na corda G');
+    expect(() => string(2, -1)).toThrow('corda mais grave');
+  });
+
   it('refuses what cannot be written, without changing anything', () => {
     const refused: Array<[number, NoteEdit]> = [
       [0, { type: 'join' }],

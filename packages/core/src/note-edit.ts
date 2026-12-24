@@ -43,6 +43,8 @@ export type NoteEdit =
   /** By a half step, or by an octave. */
   | { type: 'pitch'; semitones: 1 | -1 | 12 | -12 }
   | { type: 'place'; string: StringName; fret: number }
+  /** The same pitch on the next string, up to the thinner ones or down to the thicker ones. */
+  | { type: 'string'; steps: 1 | -1 }
   | { type: 'remove' }
   /** The note was checked and is right. */
   | { type: 'confirm' };
@@ -270,6 +272,25 @@ function applyEdit(line: LineNote[], index: number, edit: NoteEdit, doc: EpartDo
         );
       if (!fits) throw new NoteEditError('Esta nota não existe nessa casa.');
       note.tones = [{ ...tone, position: { string: edit.string, fret: edit.fret }, finger: undefined }];
+      return note.start;
+    }
+
+    case 'string': {
+      const [tone] = note.tones;
+      const from = tone.position?.string;
+      if (note.tones.length > 1 || tone.midi === undefined || !from) {
+        throw new NoteEditError('Só dá para mudar a corda de uma nota sozinha.');
+      }
+      const strings = [...doc.instrumentProfile.strings].sort((a, b) => a.openMidi - b.openMidi);
+      const to = strings[strings.findIndex((s) => s.name === from) + edit.steps];
+      if (!to) {
+        throw new NoteEditError(`A nota já está na corda mais ${edit.steps > 0 ? 'aguda' : 'grave'}.`);
+      }
+      const place = findPositionsForPitch(doc.instrument, tone.midi).find((p) => p.string === to.name);
+      if (!place) throw new NoteEditError(`Esta nota não existe na corda ${to.name}.`);
+      note.tones = [
+        { ...tone, position: { string: place.string, fret: place.fret }, finger: undefined },
+      ];
       return note.start;
     }
 
