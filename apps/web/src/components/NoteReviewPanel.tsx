@@ -6,6 +6,7 @@ import {
   SIXTEENTH,
   TICKS_PER_QUARTER,
   tiedStarts,
+  toTicks,
   type EpartDocument,
   type LineNote,
   type NoteEdit,
@@ -31,6 +32,19 @@ const STEP_LABELS: Record<NoteStep, string> = {
   quarter: 'Semínima (1 tempo)',
   triplet: 'Tercina de colcheia (⅓ de tempo)',
 };
+
+const LENGTHS: ReadonlyArray<readonly [quarters: number, name: string]> = [
+  [1 / 4, 'Semicolcheia'],
+  [1 / 2, 'Colcheia'],
+  [3 / 4, 'Colcheia pontuada'],
+  [1, 'Semínima'],
+  [3 / 2, 'Semínima pontuada'],
+  [2, 'Mínima'],
+  [3, 'Mínima pontuada'],
+  [4, 'Semibreve'],
+  [1 / 3, 'Tercina de colcheia'],
+  [2 / 3, 'Tercina de semínima'],
+];
 
 function lengthLabel(ticks: number): string {
   if (ticks === SIXTEENTH / 2) return '⅛ tempo';
@@ -107,6 +121,9 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
   const canChangePitch = notes.every((note) => note.kind === 'note' && note.tones.length === 1);
   const single = !several && canChangePitch ? notes[0]?.tones[0] : undefined;
   const places = single?.midi === undefined ? [] : findPositionsForPitch(doc.instrument, single.midi);
+  const lengths = new Set(notes.map((note) => note.length));
+  // Zero when the selected notes do not have the same length
+  const length = lengths.size === 1 ? notes[0].length : 0;
   const isTied = notes.some((note) => tiedStarts(doc, note).length > 0);
   const place = single?.position && `${single.position.string}${single.position.fret}`;
 
@@ -208,6 +225,26 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
             more={['→', 'Acabar depois', { type: 'end', steps: 1, by }]}
             onEdit={edit}
           />
+          <label className="review-pair">
+            Duração
+            <select
+              className="field"
+              value={length}
+              disabled={busy}
+              onChange={(e) => edit({ type: 'length', ticks: Number(e.target.value) })}
+            >
+              {!LENGTHS.some(([quarters]) => toTicks(quarters) === length) && (
+                <option value={length} disabled>
+                  {length === 0 ? 'Diferentes' : lengthLabel(length)}
+                </option>
+              )}
+              {LENGTHS.map(([quarters, name]) => (
+                <option key={name} value={toTicks(quarters)}>
+                  {name} ({lengthLabel(toTicks(quarters))})
+                </option>
+              ))}
+            </select>
+          </label>
           <Pair
             label="Altura"
             disabled={busy || !canChangePitch}
