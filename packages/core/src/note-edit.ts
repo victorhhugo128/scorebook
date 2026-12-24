@@ -459,6 +459,37 @@ export function addNote(
   return { yaml: writeLine(yamlText, doc, before, line, [tick]), starts: [tick] };
 }
 
+/**
+ * Puts copies of notes where a note or a rest starts, as far from each other as they were. What was
+ * there gives way, from the start of the first one to the end of the last one.
+ */
+export function pasteNotes(
+  yamlText: string,
+  doc: EpartDocument,
+  tick: NoteStart,
+  copied: readonly LineNote[],
+): { yaml: string; starts: NoteStart[] } {
+  if (doc.instrumentProfile.strings.length === 0) {
+    throw new NoteEditError('A edição de notas só existe para instrumentos de corda.');
+  }
+  if (copied.length === 0) throw new NoteEditError('Nenhuma nota foi copiada.');
+  const from = Math.min(...copied.map((note) => note.start));
+  const pasted = copied
+    .map((note) => ({ ...note, start: note.start - from + tick }))
+    .sort((a, b) => a.start - b.start);
+  const end = Math.max(...pasted.map((note) => note.start + note.length));
+  if (end > doc.measures.length * measureTicks(doc.time)) {
+    throw new NoteEditError('As notas copiadas não cabem: a música acaba antes.');
+  }
+
+  const before = readNoteLine(doc);
+  const line = [...before.filter((note) => note.start < tick || note.start >= end), ...pasted].sort(
+    (a, b) => a.start - b.start,
+  );
+  const starts = pasted.map((note) => note.start);
+  return { yaml: writeLine(yamlText, doc, before, line, starts), starts };
+}
+
 /** Writes the measures that changed, without the marks of the notes that were settled. */
 function writeLine(
   yamlText: string,

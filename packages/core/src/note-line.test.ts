@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addNote, editNotes, NoteEditError, reviewMarks, type NoteEdit, type NoteStep } from './note-edit.js';
+import { addNote, editNotes, NoteEditError, pasteNotes, reviewMarks, type NoteEdit, type NoteStep } from './note-edit.js';
 import { readNoteLine, SIXTEENTH, splitInFigures, writeMeasureNotes } from './note-line.js';
 import { parseTimeSignature } from './parser.js';
 import type { EpartDocument } from './types.js';
@@ -255,6 +255,38 @@ describe('note edits', () => {
 
     const empty = song(['  - { notes: "r/1" }']);
     expect(notesOf(addNote(empty, read(empty), 0, 'quarter').yaml)).toEqual(['E1/4@E0 r/2.']);
+  });
+
+  it('pastes notes over what is there, as far apart as they were', () => {
+    const yaml = song([
+      '  - { notes: "D2/8@A5:1[S] r E2/4@A7 r/2" }',
+      '  - { notes: "G2/4@D5 G2@D5 A2/2@D7", review: [0, 1, 2] }',
+      '  - { notes: "r/1" }',
+    ]);
+    const doc = read(yaml);
+    const copied = readNoteLine(doc).slice(0, 2);
+    const paste = (beat: number, notes = copied) => pasteNotes(yaml, doc, beat * 48, notes);
+
+    const over = paste(4);
+    expect(over.starts).toEqual([192, 240]);
+    expect(notesOf(over.yaml)[1]).toBe('D2/8@A5:1[S] r E2/4@A7 A2/2@D7');
+    expect(reviewMarks(read(over.yaml))).toEqual([288]);
+
+    // On a rest, over a barline, and in any order
+    const across = paste(7 + 1, [copied[1], copied[0]]);
+    expect(notesOf(across.yaml)[2]).toBe('D2/8@A5:1[S] r E2/4@A7 r/2');
+    const held = readNoteLine(read(paste(6).yaml)).slice(4);
+    expect(held.map((n) => [n.start / 48, n.length / 48])).toEqual([
+      [6, 0.5],
+      [7, 1],
+    ]);
+    // A note that starts under the copies is gone, even if it was longer
+    expect(notesOf(paste(5, [copied[0], { ...copied[1], start: 24 }]).yaml)[1]).toBe(
+      'G2/4@D5 D2/8@A5:1[S] E2@A7_ E2@A7 r r/4',
+    );
+    expect(paste(0).yaml).toBe(yaml);
+    expect(() => paste(11)).toThrow('acaba antes');
+    expect(() => paste(4, [])).toThrow('copiada');
   });
 
   it('takes a note to the next string at the same pitch', () => {
