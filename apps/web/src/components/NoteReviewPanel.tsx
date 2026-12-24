@@ -4,6 +4,7 @@ import {
   measureTicks,
   SIXTEENTH,
   TICKS_PER_QUARTER,
+  tiedStarts,
   type EpartDocument,
   type LineNote,
   type NoteEdit,
@@ -79,6 +80,7 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
   const edit = (change: NoteEdit) => void apply(change);
   const single = note?.kind === 'note' && note.tones.length === 1 ? note.tones[0] : null;
   const places = single?.midi === undefined ? [] : findPositionsForPitch(doc.instrument, single.midi);
+  const isTied = note !== null && tiedStarts(doc, note).length > 0;
   const place = single?.position && `${single.position.string}${single.position.fret}`;
 
   return (
@@ -129,6 +131,19 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
           </button>
           <button type="button" className="btn" disabled={busy} onClick={() => edit({ type: 'split' })}>
             Dividir
+          </button>
+          <button
+            type="button"
+            className="btn"
+            disabled={busy || !isTied}
+            title={
+              isTied
+                ? 'Tocar cada parte da ligadura como uma nota separada'
+                : 'Só para notas com ligadura'
+            }
+            onClick={() => edit({ type: 'untie' })}
+          >
+            Separar ligadura
           </button>
           <Pair
             label="Início"
