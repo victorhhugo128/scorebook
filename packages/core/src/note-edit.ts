@@ -367,7 +367,8 @@ export function editNotes(
     throw new NoteEditError('A nota não existe mais.');
   }
   const selected = applyToAll(line, notes, edit, doc);
-  const settled = new Set([...starts, ...selected]);
+  // The note selected after a removal was not checked
+  const settled = new Set(edit.type === 'remove' ? starts : [...starts, ...selected]);
   const left = new Set(line.map((note) => note.start));
   const marks = reviewMarks(doc).filter((mark) => !settled.has(mark) && left.has(mark));
 

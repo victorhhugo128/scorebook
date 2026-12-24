@@ -254,6 +254,8 @@ describe('note edits', () => {
     const removed = editAll(line, [1, 2], { type: 'remove' });
     expect(readNoteLine(read(removed.yaml)).map((n) => n.start / 48)).toEqual([0, 1.5, 3.5]);
     expect(removed.starts).toEqual([0]);
+    // The neighbour that gets selected is still to be checked
+    expect(reviewMarks(read(removed.yaml))).toEqual([0]);
 
     const untied = editAll(line, [0, 2], { type: 'untie' });
     expect(readNoteLine(read(untied.yaml))).toHaveLength(6);
