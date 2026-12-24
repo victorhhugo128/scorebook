@@ -248,6 +248,17 @@ function collectYamlFiles(dir: string, baseDir: string): string[] {
   );
 }
 
+/** Last result for each file, as only one changes at a time and checking them all is slow. */
+const validated = new Map<string, { rawYaml: string; validation: ValidationResult }>();
+
+function validateFile(filePath: string, rawYaml: string): ValidationResult {
+  const known = validated.get(filePath);
+  if (known?.rawYaml === rawYaml) return known.validation;
+  const validation = validateEpartYaml(rawYaml);
+  validated.set(filePath, { rawYaml, validation });
+  return validation;
+}
+
 function loadFolder(studiesDir: string): StudyEntry[] {
   const files = collectYamlFiles(studiesDir, studiesDir);
   return files.map((filePath) => {
@@ -282,7 +293,7 @@ function loadFolder(studiesDir: string): StudyEntry[] {
       };
     }
 
-    const validation = validateEpartYaml(rawYaml);
+    const validation = validateFile(filePath, rawYaml);
     return {
       id,
       filename,
