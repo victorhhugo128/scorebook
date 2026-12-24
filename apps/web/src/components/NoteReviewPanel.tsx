@@ -1,13 +1,15 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   findPositionsForPitch,
   measureTicks,
+  NOTE_STEPS,
   SIXTEENTH,
   TICKS_PER_QUARTER,
   tiedStarts,
   type EpartDocument,
   type LineNote,
   type NoteEdit,
+  type NoteStep,
   type StringName,
 } from '@epart/core';
 import type { NoteReview } from '../hooks/useNoteReview';
@@ -23,9 +25,21 @@ export interface NoteReviewPanelProps {
   onClose: () => void;
 }
 
+const STEP_LABELS: Record<NoteStep, string> = {
+  sixteenth: 'Semicolcheia (¼ de tempo)',
+  eighth: 'Colcheia (½ tempo)',
+  quarter: 'Semínima (1 tempo)',
+  triplet: 'Tercina de colcheia (⅓ de tempo)',
+};
+
 function lengthLabel(ticks: number): string {
   if (ticks === SIXTEENTH / 2) return '⅛ tempo';
   if (ticks % SIXTEENTH !== 0) {
+    if (ticks % NOTE_STEPS.triplet === 0) {
+      const whole = Math.floor(ticks / TICKS_PER_QUARTER);
+      const part = ['', '⅓', '⅔'][(ticks % TICKS_PER_QUARTER) / NOTE_STEPS.triplet];
+      return `${whole || ''}${part} ${whole ? 'tempos' : 'tempo'}`;
+    }
     const quarters = (ticks / TICKS_PER_QUARTER).toFixed(2).replace('.', ',');
     return `${quarters} ${ticks > TICKS_PER_QUARTER ? 'tempos' : 'tempo'}`;
   }
@@ -77,6 +91,7 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
   onClose,
 }) => {
   const { note, marks, busy, error, nextMark, apply, undo } = review;
+  const [by, setBy] = useState<NoteStep>('sixteenth');
   const edit = (change: NoteEdit) => void apply(change);
   const single = note?.kind === 'note' && note.tones.length === 1 ? note.tones[0] : null;
   const places = single?.midi === undefined ? [] : findPositionsForPitch(doc.instrument, single.midi);
@@ -145,25 +160,40 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
           >
             Separar ligadura
           </button>
+          <label className="review-pair">
+            Passo
+            <select
+              className="field"
+              value={by}
+              title="Quanto Mover, Início e Fim andam a cada clique"
+              onChange={(e) => setBy(e.target.value as NoteStep)}
+            >
+              {(Object.keys(NOTE_STEPS) as NoteStep[]).map((step) => (
+                <option key={step} value={step}>
+                  {STEP_LABELS[step]}
+                </option>
+              ))}
+            </select>
+          </label>
           <Pair
             label="Mover"
             disabled={busy}
-            less={['←', 'Levar a nota inteira para trás', { type: 'move', steps: -1 }]}
-            more={['→', 'Levar a nota inteira para a frente', { type: 'move', steps: 1 }]}
+            less={['←', 'Levar a nota inteira para trás', { type: 'move', steps: -1, by }]}
+            more={['→', 'Levar a nota inteira para a frente', { type: 'move', steps: 1, by }]}
             onEdit={edit}
           />
           <Pair
             label="Início"
             disabled={busy}
-            less={['←', 'Começar antes', { type: 'start', steps: -1 }]}
-            more={['→', 'Começar depois', { type: 'start', steps: 1 }]}
+            less={['←', 'Começar antes', { type: 'start', steps: -1, by }]}
+            more={['→', 'Começar depois', { type: 'start', steps: 1, by }]}
             onEdit={edit}
           />
           <Pair
             label="Fim"
             disabled={busy}
-            less={['←', 'Acabar antes', { type: 'end', steps: -1 }]}
-            more={['→', 'Acabar depois', { type: 'end', steps: 1 }]}
+            less={['←', 'Acabar antes', { type: 'end', steps: -1, by }]}
+            more={['→', 'Acabar depois', { type: 'end', steps: 1, by }]}
             onEdit={edit}
           />
           <Pair
