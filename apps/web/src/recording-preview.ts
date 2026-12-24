@@ -1,3 +1,9 @@
+/** All channels as one: a bass may have been recorded on only one side. */
+export function mixDown(channels: readonly Float32Array[]): Float32Array {
+  if (channels.length === 1) return channels[0];
+  return channels[0].map((_, i) => channels.reduce((sum, c) => sum + c[i], 0) / channels.length);
+}
+
 /** Loudest sample of each of `count` equal slices of the sound. */
 export function peaksOf(samples: Float32Array, count: number): number[] {
   const size = samples.length / count;

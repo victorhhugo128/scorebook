@@ -4,7 +4,8 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { validateEpartYaml } from '@epart/core';
 import { readTranscribeRequest, uniqueSongName } from '../vite-plugin-recordings';
-import { clickTimes, firstSound, peaksOf } from './recording-preview';
+import { clickTimes, firstSound, mixDown, peaksOf } from './recording-preview';
+import { detectTempo, findAttacks } from './recording-tempo';
 import { countByStatus, filePath, formatDay, isSong, today } from './repertoire';
 import type { StudyEntry } from './types/studies';
 
@@ -108,6 +109,11 @@ describe('recording preview', () => {
     expect(firstSound(sound, rate)).toBeCloseTo(3, 1);
   });
 
+  it('joins the channels, as the bass may be on only one', () => {
+    const joined = mixDown([Float32Array.of(0, 0), Float32Array.of(1, -0.5)]);
+    expect([...joined]).toEqual([0.5, -0.25]);
+  });
+
   it('draws the loudest sample of each slice', () => {
     expect(peaksOf(Float32Array.of(0, -0.5, 0.25, 0), 2)).toEqual([0.5, 0.25]);
   });
@@ -119,5 +125,63 @@ describe('recording preview', () => {
       { time: 2, accent: false },
       { time: 2.5, accent: true },
     ]);
+  });
+});
+
+describe('tempo of a recording', () => {
+  const RATE = 8000;
+  const FUNK = [0, 0.75, 1, 1.75, 2.5, 2.75, 3.25, 3.75];
+  /** Uneven as a hand is, but the same every time. */
+  const sway = (i: number) => 0.01 * Math.sin(i * 2.4);
+
+  /** Plucks at these quarters of each 4/4 measure: a bright instant over a low note that rings. */
+  function pluck(quarters: number[], bpm: number, seconds: number): Float32Array {
+    const sound = new Float32Array(seconds * RATE);
+    const quarter = 60 / bpm;
+    let index = 0;
+    for (let measure = 0; (measure + 1) * 4 * quarter < seconds - 1; measure++) {
+      for (const at of quarters) {
+        const begin = Math.round((0.7 + (measure * 4 + at) * quarter + sway(index++)) * RATE);
+        for (let i = 0; i < 0.3 * RATE && begin + i < sound.length; i++) {
+          const t = i / RATE;
+          sound[begin + i] +=
+            0.5 * Math.sin(2 * Math.PI * 60 * t) * Math.exp(-6 * t) +
+            0.3 * Math.sin(2 * Math.PI * 2100 * t) * Math.exp(-80 * t);
+        }
+      }
+    }
+    return sound;
+  }
+  const tempoOf = (sound: Float32Array) => detectTempo(findAttacks(sound, RATE));
+
+  it('finds when each note is plucked', () => {
+    const attacks = findAttacks(pluck([0, 1.5, 3], 120, 6), RATE);
+    const expected = [0.7, 1.45, 2.2, 2.7, 3.45, 4.2];
+    expect(attacks).toHaveLength(expected.length);
+    attacks.forEach(({ time }, i) => expect(Math.abs(time - expected[i])).toBeLessThan(0.02));
+  });
+
+  it.each([92, 104, 120, 137])('hears %i BPM', (bpm) => {
+    expect(tempoOf(pluck(FUNK, bpm, 40))).toBe(bpm);
+  });
+
+  it('hears a quiet recording with a loud bump in it', () => {
+    const sound = pluck(FUNK, 104, 40).map((v) => v * 0.02);
+    for (let i = 0; i < 100; i++) sound[20 * RATE + i] = i % 2 ? 0.9 : -0.9;
+    expect(tempoOf(sound)).toBe(104);
+  });
+
+  it('keeps a tempo that is not a whole number', () => {
+    expect(tempoOf(pluck(FUNK, 110.5, 60))).toBeCloseTo(110.5, 1);
+  });
+
+  it('does not guess without a steady beat, or with too little sound', () => {
+    const loose = Array.from({ length: 80 }, (_, i) => ({
+      time: i * 0.5 + 0.24 * Math.sin(i * i),
+      strength: 10,
+    }));
+    expect(detectTempo(loose)).toBeNull();
+    expect(tempoOf(pluck(FUNK, 120, 5))).toBeNull();
+    expect(tempoOf(new Float32Array(20 * RATE))).toBeNull();
   });
 });

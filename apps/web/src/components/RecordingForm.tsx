@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { INSTRUMENT_LIST, parseTimeSignature, type InstrumentId } from '@epart/core';
-import { clickTimes, firstSound, peaksOf } from '../recording-preview';
+import { clickTimes, firstSound, mixDown, peaksOf } from '../recording-preview';
+import { detectTempo, findAttacks } from '../recording-tempo';
 import { Icon } from './Icon';
 
 export interface RecordingFormProps {
@@ -72,9 +73,12 @@ export const RecordingForm: React.FC<RecordingFormProps> = ({ onCreated }) => {
     const context = new AudioContext();
     try {
       const audio = await context.decodeAudioData(await file.arrayBuffer());
-      const samples = audio.getChannelData(0);
+      const channels = Array.from({ length: audio.numberOfChannels }, (_, i) => audio.getChannelData(i));
+      const samples = mixDown(channels);
+      const detectedBpm = detectTempo(findAttacks(samples, audio.sampleRate));
       const shown = samples.subarray(0, PREVIEW_SEC * audio.sampleRate);
       setTake({ file, audio, peaks: peaksOf(shown, PEAKS) });
+      setBpm(detectedBpm === null ? '' : String(detectedBpm));
       setOffset(firstSound(samples, audio.sampleRate).toFixed(2));
       setTitle((prev) => prev || file.name.replace(/\.wav$/i, ''));
     } catch {
