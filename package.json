@@ -13,6 +13,7 @@
     "build:all": "npm run build -w @epart/core && npm run build -w @epart/cli && npm run build -w @epart/web",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:e2e": "vitest run --config vitest.e2e.config.ts",
     "dev": "npm run dev -w @epart/web",
     "epart": "node packages/cli/dist/index.js",
     "transcribe:setup": "node tools/transcribe/setup.mjs"

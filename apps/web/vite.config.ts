@@ -7,8 +7,8 @@ import { recordingsPlugin } from './vite-plugin-recordings.ts';
 import { studiesPlugin } from './vite-plugin-studies.ts';
 
 const rootDir = path.resolve(__dirname, '../..');
-// Personal, so out of git
-const dataDir = path.join(rootDir, 'data');
+// Personal, so out of git. The browser tests use a folder of their own
+const dataDir = process.env.EPART_DATA_DIR ?? path.join(rootDir, 'data');
 const repertoireDir = path.join(dataDir, 'repertoire');
 
 export default defineConfig(({ mode }) => ({
