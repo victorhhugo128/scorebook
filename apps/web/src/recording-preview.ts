@@ -48,7 +48,8 @@ const TARGET_PEAK = 0.6;
 const MAX_BOOST = 40;
 
 /** How much to turn a recording up, or down, given how loud it usually is. */
-export const boostFor = (peak: number) => (peak > 0 ? Math.min(MAX_BOOST, TARGET_PEAK / peak) : 1);
+export const boostFor = (peak: number, target = TARGET_PEAK) =>
+  peak > 0 ? Math.min(MAX_BOOST, target / peak) : 1;
 
 /** When the first note begins, in seconds: the first moment with a good part of the loudness. */
 export function firstSound(samples: Float32Array, sampleRate: number): number {

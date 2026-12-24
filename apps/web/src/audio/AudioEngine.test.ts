@@ -316,6 +316,9 @@ describe('AudioEngine recording', () => {
     engine.play();
     advanceTo((samples / 100) * 1.5);
     const slices = sources.filter((s) => s.buffer && s.buffer.length >= samples);
+    // The "file" peaks around 950, and its bus brings that to a level that leaves the tab heard
+    const bus = slices[0].output!.output!.output!;
+    expect(bus.gain.value * 950).toBeCloseTo(0.3 * 0.8, 1);
     expect(slices).toHaveLength(2);
     // Beat 1 is one second into the recording, and a measure of it lasts two
     expect(slices.map((s) => Math.round(s.buffer!.getChannelData()[0] / 10) * 10)).toEqual([100, 300]);

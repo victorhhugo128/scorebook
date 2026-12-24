@@ -14,6 +14,7 @@ import {
   type TimeScaleMultiplier,
 } from '@epart/core';
 import { DrumSynth, replaceVoiceBus } from './DrumSynth';
+import { boostFor, peaksOf, usualPeak } from '../recording-preview';
 import { stretch } from './time-stretch';
 
 export type PlaybackStatus = 'stopped' | 'playing' | 'paused';
@@ -81,6 +82,9 @@ interface ScheduledMeasureSpan {
   loopIteration: number;
 }
 
+/** A real bass is brighter than the one that plays the tab, and covers it at the same level. */
+const RECORDING_PEAK = 0.3;
+
 /** Sound of the player's own instrument. */
 const LEAD_SOUNDS: Record<InstrumentId, { name: string; volume: number }> = {
   bass_5_beadg: { name: 'electric_bass_finger', volume: 115 },
@@ -136,7 +140,8 @@ export class AudioEngine {
   private guideBassEvents: Map<number, ResolvedNoteEvent[]> = new Map();
   private status: PlaybackStatus = 'stopped';
 
-  private recording: { file: string; buffer: AudioBuffer } | null = null;
+  /** The boost brings any recording to a level where the tab is still heard. */
+  private recording: { file: string; buffer: AudioBuffer; boost: number } | null = null;
   private recordingRequest: string | null = null;
   /** Measure whose first note is already sounding, held from the one before. */
   private heldIntoMeasure: number | null = null;
@@ -218,7 +223,13 @@ export class AudioEngine {
       const res = await fetch(`/api/recordings/${encodeURIComponent(file)}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const buffer = await this.ctx.decodeAudioData(await res.arrayBuffer());
-      if (this.recordingRequest === file) this.recording = { file, buffer };
+      if (this.recordingRequest !== file) return;
+      const slices = Math.max(1, Math.ceil((buffer.length / buffer.sampleRate) * 200));
+      const channels = Array.from({ length: buffer.numberOfChannels }, (_, i) =>
+        usualPeak(peaksOf(buffer.getChannelData(i), slices)),
+      );
+      this.recording = { file, buffer, boost: boostFor(Math.max(...channels), RECORDING_PEAK) };
+      this.applyMixerGains();
     } catch {
       // Tried again the next time the song is played
       if (this.recordingRequest === file) this.recordingRequest = null;
@@ -466,7 +477,7 @@ export class AudioEngine {
     this.compGain.gain.setTargetAtTime(cVal, now, 0.015);
     this.drumsGain.gain.setTargetAtTime(dVal, now, 0.015);
     this.recordingGain?.gain.setTargetAtTime(
-      this.mixer.muteRecording ? 0 : this.mixer.recording,
+      this.mixer.muteRecording ? 0 : this.mixer.recording * (this.recording?.boost ?? 1),
       now,
       0.015,
     );
