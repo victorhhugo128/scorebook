@@ -236,7 +236,7 @@ Detalhes-chave do `AudioEngine.ts`:
   - Loop preciso de compassos (`startMeasure..endMeasure`) sem lacunas temporais.
   - **Rampa de BPM:** ao completar o último compasso do loop, incrementa `this.bpm` em `stepBpm` até `targetBpm` e notifica a UI via `onBpmChange`.
   - Ligaduras (*ties*) fundidas em uma única nota contínua de áudio, também através da barra de compasso (menos onde o loop começa ou termina); *staccato* (`[.]`) encurta a duração sonora para `45%`.
-- **Gravação:** cada compasso agenda o seu pedaço do WAV, localizado por `recording.offset` e `recording.bpm`. Em outro andamento, `time-stretch.ts` (WSOLA) muda a duração sem mudar a afinação. O volume é ajustado pelo pico do WAV (`boostFor`), para uma gravação baixa não sumir atrás dos outros canais.
+- **Gravação:** cada compasso agenda o seu pedaço do WAV, localizado por `recording.offset` e `recording.bpm`. O WAV é carregado ao abrir a música; se o play vier antes, ele entra no meio do compasso, já alinhado. Em outro andamento, `time-stretch.ts` (WSOLA) muda a duração sem mudar a afinação. O volume é ajustado pelo pico do WAV (`boostFor`), para uma gravação baixa não sumir atrás dos outros canais.
 - **Sincronização visual:** `getSnapshot()` consulta `ctx.currentTime` contra o array `spans[]`, determinando em tempo real `currentMeasureIndex`, `currentBeat`, `activeEventId`, `activeEvent` e `activeChord` sem sofrer com *jitter* de timers JS.
 
 ### 5.4. Páginas e Componentes de Interface

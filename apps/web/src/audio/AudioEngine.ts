@@ -84,6 +84,7 @@ interface ScheduledMeasureSpan {
 
 /** A real bass is brighter than the one that plays the tab, and covers it at the same level. */
 const RECORDING_PEAK = 0.3;
+const RECORDING_SAMPLE_RATE = 44100;
 
 /** Sound of the player's own instrument. */
 const LEAD_SOUNDS: Record<InstrumentId, { name: string; volume: number }> = {
@@ -213,16 +214,21 @@ export class AudioEngine {
     });
   }
 
-  /** Fetches the recording of the open song; without it, the rest plays as usual. */
+  /**
+   * Fetches the recording as soon as its song is opened, since a long one takes a while to be
+   * ready; without it, the rest plays as usual.
+   */
   private async loadRecording(): Promise<void> {
     const file = this.doc?.recording?.file ?? null;
-    if (!this.ctx || !file || this.recordingRequest === file) return;
+    if (!file || this.recordingRequest === file) return;
     this.recordingRequest = file;
     this.recording = null;
     try {
       const res = await fetch(`/api/recordings/${encodeURIComponent(file)}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const buffer = await this.ctx.decodeAudioData(await res.arrayBuffer());
+      // Unlike the context that plays, this one may exist before the player touches the page
+      const decoder = new window.OfflineAudioContext(1, 1, RECORDING_SAMPLE_RATE);
+      const buffer = await decoder.decodeAudioData(await res.arrayBuffer());
       if (this.recordingRequest !== file) return;
       const slices = Math.max(1, Math.ceil((buffer.length / buffer.sampleRate) * 200));
       const channels = Array.from({ length: buffer.numberOfChannels }, (_, i) =>
@@ -230,6 +236,7 @@ export class AudioEngine {
       );
       this.recording = { file, buffer, boost: boostFor(Math.max(...channels), RECORDING_PEAK) };
       this.applyMixerGains();
+      this.joinRecording();
     } catch {
       // Tried again the next time the song is played
       if (this.recordingRequest === file) this.recordingRequest = null;
@@ -279,6 +286,7 @@ export class AudioEngine {
       this.stop();
     }
     this.doc = doc;
+    void this.loadRecording();
     this.rebuildDerivedTracks();
     this.idleMeasureIndex = 0;
     this.idleBeat = 0;
@@ -802,6 +810,18 @@ export class AudioEngine {
           hit.velocity,
         );
       }
+    }
+  }
+
+  /** Brings the recording into the measures that were scheduled before it was ready. */
+  private joinRecording(): void {
+    if (!this.ctx || this.status !== 'playing') return;
+    const soon = this.ctx.currentTime + 0.05;
+    for (const span of this.spans) {
+      if (span.isCountIn || span.endTime <= soon) continue;
+      const secPerQuarter = 60 / span.effectiveBpm;
+      const beat = Math.max(span.fromBeat, (soon - span.startTime) / secPerQuarter);
+      this.scheduleRecording(span.measureIndex, span.startTime, secPerQuarter, beat);
     }
   }
 

@@ -128,6 +128,7 @@ beforeEach(() => {
   sources = [];
   vi.stubGlobal('window', {
     AudioContext: FakeAudioContext,
+    OfflineAudioContext: FakeAudioContext,
     setInterval: (fn: () => void) => {
       tick = fn;
       return 1;
@@ -296,6 +297,55 @@ describe('AudioEngine picked note', () => {
 });
 
 describe('AudioEngine recording', () => {
+  const openSong = () => {
+    const engine = new AudioEngine();
+    engine.setDocument(
+      validateEpartYaml(
+        `${SONG}recording: { file: take.wav, bpm: 120, offset: 1 }\nmeasures:\n  - { notes: "C2/1" }\n  - { notes: "D2/1" }\n`,
+      ).document!,
+    );
+    engine.setCountIn(false);
+    engine.setBpm(120);
+    return engine;
+  };
+  /** Place in the "file" and moment of each slice of the recording. */
+  const slices = () =>
+    sources
+      .filter((s) => s.buffer && s.buffer.length > 20 && s.buffer.getChannelData()[0] >= 100)
+      .map((s) => ({ from: s.buffer!.getChannelData()[0], at: s.startTime }));
+
+  it('is ready for the first play when the song was already open', async () => {
+    vi.stubGlobal('fetch', async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) }));
+    const engine = openSong();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    engine.play();
+    expect(slices()[0].from).toBe(100);
+    expect(slices()[0].at).toBeCloseTo(0.06);
+  });
+
+  it('joins in the middle of the measure when it is late, in time with the tab', async () => {
+    let arrive = () => {};
+    const file = new Promise<void>((resolve) => (arrive = resolve));
+    vi.stubGlobal('fetch', async () => {
+      await file;
+      return { ok: true, arrayBuffer: async () => new ArrayBuffer(8) };
+    });
+    openSong().play();
+    advanceTo(0.76);
+    expect(slices()).toEqual([]);
+    arrive();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const [joined] = slices();
+    expect(joined.at).toBeGreaterThan(clock);
+    expect(joined.at).toBeLessThan(clock + 0.1);
+    // The song began at 0.06, one second into the "file" of 100 samples per second
+    expect(Math.abs(joined.from - (100 + (joined.at - 0.06) * 100))).toBeLessThanOrEqual(1);
+    advanceTo(2);
+    expect(slices()).toHaveLength(2);
+    expect(slices()[1].from).toBe(300);
+  });
+
   it.each([
     [120, 200],
     [60, 400],
