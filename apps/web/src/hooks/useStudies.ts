@@ -1,25 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { analyzeProgression } from '@epart/core';
+import { analyzeProgression, validateEpartYaml } from '@epart/core';
 import { initialStudiesPayload } from 'virtual:epart-studies';
-import { reuseUnchanged } from '../library';
+import { reuseMeasures, reuseUnchanged } from '../library';
 import type { StudiesPayload, StudyEntry } from '../types/studies';
 
-function hydrateStudyHarmonicFunctions(studies: StudyEntry[]): StudyEntry[] {
-  return studies.map((entry) => {
-    const doc = entry.validation.document;
-    if (!doc || !doc.key) return entry;
-    const allSegments = doc.measures.flatMap((m) => m.chords);
-    if (!allSegments.some((seg) => !seg.harmonicFunction)) return entry;
+/** One change of a file is told more than once, by the server and by the watcher of the folder. */
+const RELOAD_DELAY_MS = 150;
 
-    const functions = analyzeProgression(
-      allSegments.map((seg) => seg.symbol),
-      doc.key,
-    );
-    allSegments.forEach((seg, idx) => {
-      seg.harmonicFunction ??= functions[idx];
-    });
-    return entry;
+function hydrateHarmonicFunctions(entry: StudyEntry): StudyEntry {
+  const doc = entry.validation.document;
+  if (!doc || !doc.key) return entry;
+  const allSegments = doc.measures.flatMap((m) => m.chords);
+  if (!allSegments.some((seg) => !seg.harmonicFunction)) return entry;
+
+  const functions = analyzeProgression(
+    allSegments.map((seg) => seg.symbol),
+    doc.key,
+  );
+  allSegments.forEach((seg, idx) => {
+    seg.harmonicFunction ??= functions[idx];
   });
+  return entry;
 }
 
 export interface DeleteStudyResponse {
@@ -69,7 +70,7 @@ export interface UseStudiesReturn {
 
 export function useStudies(): UseStudiesReturn {
   const [studies, setStudies] = useState<StudyEntry[]>(() =>
-    hydrateStudyHarmonicFunctions(initialStudiesPayload.studies),
+    initialStudiesPayload.studies.map(hydrateHarmonicFunctions),
   );
   const [updatedAt, setUpdatedAt] = useState<number>(initialStudiesPayload.updatedAt);
   const [lastChangeLabel, setLastChangeLabel] = useState<string | null>(null);
@@ -91,7 +92,7 @@ export function useStudies(): UseStudiesReturn {
       const data = (await res.json()) as StudiesPayload;
       if (request < requests.applied) return;
       requests.applied = request;
-      setStudies((prev) => hydrateStudyHarmonicFunctions(reuseUnchanged(prev, data.studies)));
+      setStudies((prev) => reuseUnchanged(prev, data.studies, hydrateHarmonicFunctions));
       setUpdatedAt(data.updatedAt);
       if (reason) {
         setLastChangeLabel(reason);
@@ -210,13 +211,26 @@ export function useStudies(): UseStudiesReturn {
         });
         const data = (await res.json()) as UpdateStudyResponse;
         if (!data.ok) return { ok: false, error: data.error ?? 'Não foi possível salvar.' };
-        await fetchStudies(`Alterado: ${relativePath}`);
+        // Shown right away, without waiting for the whole list, which the server announces next.
+        // An answer asked for before this change would bring the old text back
+        const requests = requestsRef.current;
+        requests.applied = ++requests.sent;
+        const validation = validateEpartYaml(yaml);
+        setStudies((prev) =>
+          prev.map((entry) =>
+            entry.relativePath === relativePath
+              ? reuseMeasures(entry, hydrateHarmonicFunctions({ ...entry, rawYaml: yaml, validation }))
+              : entry,
+          ),
+        );
+        setUpdatedAt(Date.now());
+        setLastChangeLabel(`Alterado: ${relativePath}`);
         return { ok: true };
       } catch {
         return { ok: false, error: 'O servidor local não respondeu.' };
       }
     },
-    [fetchStudies],
+    [],
   );
 
   useEffect(() => {
@@ -227,14 +241,17 @@ export function useStudies(): UseStudiesReturn {
   useEffect(() => {
     if (!import.meta.hot) return;
 
+    let timer: number | undefined;
     const handler = (payload: { event?: string; file?: string }) => {
       const prefix = payload?.event === 'unlink' ? 'Removido' : 'Atualizado';
       const label = payload?.file ? `${prefix}: ${payload.file}` : 'Estudos atualizados';
-      void fetchStudies(label);
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => void fetchStudies(label), RELOAD_DELAY_MS);
     };
 
     import.meta.hot.on('epart:studies-updated', handler);
     return () => {
+      window.clearTimeout(timer);
       import.meta.hot?.off('epart:studies-updated', handler);
     };
   }, [fetchStudies]);
