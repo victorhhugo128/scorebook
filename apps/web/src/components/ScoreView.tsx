@@ -60,10 +60,12 @@ export interface ScoreViewProps {
   review?: ScoreReview;
 }
 
+/** What a click does: picks one note, adds or takes it out (Ctrl), or goes up to it (Shift). */
+export type NotePick = 'only' | 'toggle' | 'range';
+
 export interface ScoreReview {
   selected: readonly LineNote[];
-  /** With Ctrl, the note joins the selected ones or leaves them. */
-  onSelect: (tick: number, add: boolean) => void;
+  onSelect: (tick: number, pick: NotePick) => void;
 }
 
 const KEY_SIGNATURE_ACCIDENTALS: Record<string, Record<string, '#' | 'b'>> = {
@@ -213,7 +215,7 @@ interface SingleMeasureSvgProps {
   inLoop?: boolean;
   onMeasureClick?: (measureIndex: number, shiftKey: boolean) => void;
   /** Picks a note by the tick where it is; undefined when the notes are not being reviewed. */
-  onNoteClick?: (tick: number, add: boolean) => void;
+  onNoteClick?: (tick: number, pick: NotePick) => void;
   /** The selected notes that sound in this measure. */
   selectedNotes?: readonly LineNote[];
 }
@@ -933,7 +935,8 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
       const x = ((e.clientX - box.left) / box.width) * meta.width;
       const distance = (ev: ResolvedNoteEvent) => Math.abs((meta.eventPositions[ev.id] ?? 0) - x);
       const nearest = notes.reduce((a, b) => (distance(b) < distance(a) ? b : a));
-      onNoteClick(tickOf(nearest), e.ctrlKey || e.metaKey);
+      const pick = e.shiftKey ? 'range' : e.ctrlKey || e.metaKey ? 'toggle' : 'only';
+      onNoteClick(tickOf(nearest), pick);
     };
 
     const noteMarks =
@@ -962,6 +965,8 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
         }`}
         data-measure={measure.index}
         style={{ width: measureWidth }}
+        // Shift would also select the text on the page
+        onMouseDown={(e) => e.shiftKey && e.preventDefault()}
         onClick={handleClick}
         title={
           onNoteClick
@@ -1076,7 +1081,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
   const onSelectRef = useRef(review?.onSelect);
   onSelectRef.current = review?.onSelect;
   const clickNote = useCallback(
-    (tick: number, add: boolean) => onSelectRef.current?.(tick, add),
+    (tick: number, pick: NotePick) => onSelectRef.current?.(tick, pick),
     [],
   );
   const { clef, strings } = document.instrumentProfile;
@@ -1178,7 +1183,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
           <span className="score-hint">
             {loopEnabled && 'Repetindo a música toda · '}
             {review
-              ? 'Clique em uma nota para revisar e ouvir a partir dela · Ctrl + clique seleciona várias'
+              ? 'Clique em uma nota para revisar e ouvir a partir dela · Ctrl ou Shift + clique seleciona várias'
               : 'Clique em um compasso para repetir um trecho'}
           </span>
         )}

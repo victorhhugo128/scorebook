@@ -29,6 +29,8 @@ export interface NoteReview {
   select: (tick: number) => void;
   /** Adds a note to the selected ones, or takes it out. */
   toggle: (tick: number) => void;
+  /** Selects everything from the first note that was picked to this one. */
+  selectTo: (tick: number) => void;
   /** Next note to be checked after the selected ones, going around at the end. */
   nextMark: number | null;
   apply: (edit: NoteEdit) => Promise<void>;
@@ -123,6 +125,23 @@ export function useNoteReview(
     [line],
   );
 
+  const selectTo = useCallback(
+    (tick: number) => {
+      const note = noteAt(line, tick);
+      if (!note) return;
+      setError(null);
+      setSelected((prev) => {
+        const anchor = (prev.length > 0 && noteAt(line, prev[0])) || note;
+        const from = Math.min(anchor.start, note.start);
+        const to = Math.max(anchor.start, note.start);
+        const others = line.filter((n) => n !== anchor && n.start >= from && n.start <= to);
+        // The anchor stays first, so another click makes the range longer or shorter
+        return [anchor, ...others].map((n) => n.start);
+      });
+    },
+    [line],
+  );
+
   return {
     notes,
     marks,
@@ -130,6 +149,7 @@ export function useNoteReview(
     error,
     select,
     toggle,
+    selectTo,
     nextMark,
     apply,
     undo: canUndo ? undo : undefined,

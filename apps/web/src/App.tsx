@@ -16,7 +16,7 @@ import { PrintSheet, type PrintJob } from './components/PrintSheet';
 import { ProgressPage } from './components/ProgressPage';
 import { RecordingForm } from './components/RecordingForm';
 import { RepertoirePage } from './components/RepertoirePage';
-import { ScoreView } from './components/ScoreView';
+import { ScoreView, type NotePick } from './components/ScoreView';
 import { SongInfo } from './components/SongInfo';
 import { StudyChat } from './components/StudyChat';
 import { StudyDrawer } from './components/StudyDrawer';
@@ -400,9 +400,10 @@ export function App() {
     playback.seekMeasure(index, (tick % size) / TICKS_PER_QUARTER);
   };
 
-  const pickNote = (tick: number, add: boolean) => {
+  const pickNote = (tick: number, pick: NotePick) => {
     if (!activeDocument) return;
-    if (add) return review.toggle(tick);
+    if (pick === 'toggle') return review.toggle(tick);
+    if (pick === 'range') return review.selectTo(tick);
     review.select(tick);
     // The click may fall on the end of a tied note
     seekNote(noteAt(readNoteLine(activeDocument), tick)?.start ?? tick);
