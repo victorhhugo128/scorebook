@@ -237,6 +237,29 @@ function isHeldInto(document: EpartDocument, measureIndex: number): boolean {
   return sound(last) !== '' && sound(last) === sound(first);
 }
 
+/**
+ * Whether a measure would look the same. Of the document it only reads what is compared here, so
+ * that changing one measure does not draw all the others again.
+ */
+function isSameMeasure(a: SingleMeasureSvgProps, b: SingleMeasureSvgProps): boolean {
+  const { document: before, ...rest } = a;
+  const { document: after, ...nextRest } = b;
+  const keys = Object.keys({ ...rest, ...nextRest }) as Array<keyof typeof rest>;
+  if (!keys.every((key) => Object.is(rest[key], nextRest[key]))) return false;
+  if (before === after) return true;
+  const { length } = after.measures;
+  const { index } = b.measure;
+  return (
+    before.measures.length === length &&
+    before.key === after.key &&
+    before.time === after.time &&
+    before.instrumentProfile === after.instrumentProfile &&
+    // Ties and chords look at the neighbors
+    before.measures[index - 1] === after.measures[index - 1] &&
+    before.measures[(index + 1) % length] === after.measures[(index + 1) % length]
+  );
+}
+
 export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
   ({
     document,
@@ -822,7 +845,8 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
         eventPositions,
       });
     }, [
-      document,
+      document.time,
+      document.instrumentProfile,
       measure,
       isFirstInRow,
       isLastInRow,
@@ -1029,6 +1053,7 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
       </div>
     );
   },
+  isSameMeasure,
 );
 
 SingleMeasureSvg.displayName = 'SingleMeasureSvg';
