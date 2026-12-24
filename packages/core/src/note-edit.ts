@@ -21,6 +21,8 @@ export type NoteEdit =
   | { type: 'split' }
   /** Each figure of a tied note becomes a note of its own. */
   | { type: 'untie' }
+  /** Takes the whole note elsewhere, as long as it was, leaving a rest where it no longer is. */
+  | { type: 'move'; steps: 1 | -1 }
   /** Moves the attack, giving to or taking from what comes before. */
   | { type: 'start'; steps: 1 | -1 }
   /** Moves the end, giving to or taking from what comes after. */
@@ -113,6 +115,31 @@ function applyEdit(line: LineNote[], index: number, edit: NoteEdit, doc: EpartDo
       }));
       line.splice(index, 1, ...parts);
       return note.start;
+    }
+
+    case 'move': {
+      const shift = edit.steps * stepFor(note);
+      const start = note.start + shift;
+      if (start < 0) throw new NoteEditError('A nota já está no início da música.');
+      if (end + shift > doc.measures.length * measureTicks(doc.time)) {
+        throw new NoteEditError('A música acaba aqui.');
+      }
+      if (previous && previous.start + previous.length > start) {
+        if (start <= previous.start) {
+          throw new NoteEditError('A nota anterior ficaria sem duração. Junte as duas.');
+        }
+        previous.length = start - previous.start;
+      }
+      if (next && end + shift > next.start) {
+        const nextEnd = next.start + next.length;
+        if (end + shift >= nextEnd) {
+          throw new NoteEditError('A próxima nota ficaria sem duração. Junte as duas.');
+        }
+        next.start = end + shift;
+        next.length = nextEnd - next.start;
+      }
+      note.start = start;
+      return start;
     }
 
     case 'start': {

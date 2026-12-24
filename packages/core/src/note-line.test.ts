@@ -89,6 +89,33 @@ describe('note edits', () => {
     expect([section, tip]).toEqual(['B', 'fica']);
   });
 
+  it('moves a whole note, leaving a rest instead of holding the one before', () => {
+    const line = song([
+      '  - { notes: "A1/2.@A0 D2/4@D0" }',
+      '  - { notes: "D2/4@D0 r/8 D2/8@D0 E2/4@D2 r/4" }',
+    ]);
+    const later = edit(line, 4, { type: 'move', steps: 1 });
+    expect(later.start).toBe(4.25 * 48);
+    expect(notesOf(later.yaml)).toEqual([
+      'A1/2.@A0 D2/4@D0',
+      'r/16 D2/8.@D0_ D2/16@D0 r D2/8@D0 E2/4@D2 r',
+    ]);
+    const back = edit(later.yaml, 4.25, { type: 'move', steps: -1 }).yaml;
+    expect(readNoteLine(read(back))).toEqual(readNoteLine(read(line)));
+
+    // Over the barline and back in time, what is in the way gets shorter
+    const earlier = readNoteLine(read(edit(line, 4, { type: 'move', steps: -1 }).yaml));
+    expect(earlier.slice(1, 3).map((n) => [n.start / 48, n.length / 48])).toEqual([
+      [3, 0.75],
+      [3.75, 1],
+    ]);
+    const pushed = readNoteLine(read(edit(line, 5.5, { type: 'move', steps: 1 }).yaml));
+    expect(pushed.slice(3).map((n) => [n.start / 48, n.length / 48])).toEqual([
+      [5.75, 0.5],
+      [6.25, 0.75],
+    ]);
+  });
+
   it('makes a note of each tied figure, also over the barline', () => {
     const tied = song([
       '  - { notes: "D2/2.@A5 E2/8@A7[S]_ E2@A7_" }',
@@ -147,6 +174,10 @@ describe('note edits', () => {
     const refused: Array<[number, NoteEdit]> = [
       [0, { type: 'join' }],
       [0, { type: 'start', steps: -1 }],
+      [0, { type: 'move', steps: -1 }],
+      [0, { type: 'move', steps: 1 }],
+      [0.75, { type: 'move', steps: -1 }],
+      [4, { type: 'move', steps: 1 }],
       [0, { type: 'end', steps: 1 }],
       [0.5, { type: 'end', steps: -1 }],
       [4, { type: 'end', steps: 1 }],
