@@ -68,7 +68,8 @@ export interface UsePlaybackReturn {
   pause: () => void;
   stop: () => void;
   togglePlayPause: () => void;
-  seekMeasure: (measureIndex: number) => void;
+  /** Goes to a measure or, with a beat (in quarters), to a place inside it. */
+  seekMeasure: (measureIndex: number, beat?: number) => void;
 }
 
 const DEFAULT_MIXER: MixerState = {
@@ -184,9 +185,12 @@ export function usePlayback(
 
     const preservePlayback = !isNewStudy && Boolean(options.preservePlaybackOnDocChange);
     const { currentMeasureIndex } = engine.getSnapshot();
+    const cuedBeat = engine.getCuedBeat();
     engine.setDocument(doc, { preservePlayback });
     // An edit to the open study does not lose the place
-    if (!isNewStudy && engine.getStatus() !== 'playing') engine.seekMeasure(currentMeasureIndex);
+    if (!isNewStudy && engine.getStatus() !== 'playing') {
+      engine.seekMeasure(currentMeasureIndex, cuedBeat);
+    }
 
     if (doc) {
       const maxIdx = Math.max(0, doc.measures.length - 1);
@@ -375,10 +379,10 @@ export function usePlayback(
     setSnapshot(engine.getSnapshot());
   }, []);
 
-  const seekMeasure = useCallback((measureIndex: number) => {
+  const seekMeasure = useCallback((measureIndex: number, beat?: number) => {
     const engine = engineRef.current;
     if (!engine) return;
-    engine.seekMeasure(measureIndex);
+    engine.seekMeasure(measureIndex, beat);
     setSnapshot(engine.getSnapshot());
   }, []);
 
