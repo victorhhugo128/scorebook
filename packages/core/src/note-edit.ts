@@ -303,29 +303,73 @@ function applyEdit(line: LineNote[], index: number, edit: NoteEdit, doc: EpartDo
   }
 }
 
+/** Changes several notes in the line and returns where the ones to keep selected start. */
+function applyToAll(
+  line: LineNote[],
+  notes: readonly LineNote[],
+  edit: NoteEdit,
+  doc: EpartDocument,
+): NoteStart[] {
+  if (notes.length === 1) return [applyEdit(line, line.indexOf(notes[0]), edit, doc)];
+
+  let targets = [...notes];
+  if (edit.type === 'join') {
+    // They become one note, instead of also joining the one before them
+    const first = line.indexOf(notes[0]);
+    if (notes.some((note, i) => line[first + i] !== note)) {
+      throw new NoteEditError('Só dá para juntar notas vizinhas.');
+    }
+    targets.shift();
+  } else if (edit.type === 'untie') {
+    const tied = targets.filter((note) => tiedStarts(doc, note).length > 0);
+    if (tied.length > 0) targets = tied;
+  } else if ('steps' in edit && edit.steps > 0) {
+    // The last one goes first, to make room for the others
+    targets.reverse();
+  }
+
+  const size = measureTicks(doc.time);
+  const results = targets.map((note) => {
+    const measure = Math.floor(note.start / size) + 1;
+    try {
+      return applyEdit(line, line.indexOf(note), edit, doc);
+    } catch (e) {
+      if (!(e instanceof NoteEditError)) throw e;
+      throw new NoteEditError(`Compasso ${measure}: ${e.message}`);
+    }
+  });
+  if (edit.type === 'join') return [notes[0].start];
+  if (edit.type === 'remove') {
+    // One neighbour is enough to go on from
+    return results.filter((start) => line.some((note) => note.start === start)).slice(0, 1);
+  }
+  // Read at the end, as a note may be pushed by the next one to change
+  return notes.map((note) => note.start);
+}
+
 /**
- * Changes one note of a study and rewrites only the measures it touches. Returns the new source
- * and where the note to keep selected starts.
+ * Changes notes of a study, all of them or none, and rewrites only the measures they touch.
+ * Returns the new source and where the notes to keep selected start.
  */
-export function editNote(
+export function editNotes(
   yamlText: string,
   doc: EpartDocument,
-  start: NoteStart,
+  starts: readonly NoteStart[],
   edit: NoteEdit,
-): { yaml: string; start: NoteStart } {
+): { yaml: string; starts: NoteStart[] } {
   if (doc.instrumentProfile.strings.length === 0) {
     throw new NoteEditError('A edição de notas só existe para instrumentos de corda.');
   }
   const before = readNoteLine(doc);
   const line = before.map((note) => ({ ...note }));
-  const index = line.findIndex((note) => note.start === start);
-  if (index < 0) throw new NoteEditError('A nota não existe mais.');
-  const selected = applyEdit(line, index, edit, doc);
-
-  const starts = new Set(line.map((note) => note.start));
-  const marks = reviewMarks(doc).filter(
-    (mark) => mark !== start && mark !== selected && starts.has(mark),
-  );
+  const notes = line.filter((note) => starts.includes(note.start));
+  if (notes.length === 0 || notes.length < new Set(starts).size) {
+    throw new NoteEditError('A nota não existe mais.');
+  }
+  const selected = applyToAll(line, notes, edit, doc);
+  const settled = new Set([...starts, ...selected]);
+  const left = new Set(line.map((note) => note.start));
+  const marks = reviewMarks(doc).filter((mark) => !settled.has(mark) && left.has(mark));
 
   const size = measureTicks(doc.time);
   const raw = (parseDocument(yamlText).toJS() as { measures: Record<string, unknown>[] }).measures;
@@ -347,5 +391,16 @@ export function editNote(
     // JSON is YAML too
     yaml = replaceMeasures(yaml, i, i, JSON.stringify([next]));
   }
-  return { yaml, start: selected };
+  return { yaml, starts: selected };
+}
+
+/** Changes one note, and tells where the one to keep selected starts. */
+export function editNote(
+  yamlText: string,
+  doc: EpartDocument,
+  start: NoteStart,
+  edit: NoteEdit,
+): { yaml: string; start: NoteStart } {
+  const { yaml, starts } = editNotes(yamlText, doc, [start], edit);
+  return { yaml, start: starts[0] ?? 0 };
 }

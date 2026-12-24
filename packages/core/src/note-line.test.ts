@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { editNote, NoteEditError, reviewMarks, type NoteEdit, type NoteStep } from './note-edit.js';
+import { editNotes, NoteEditError, reviewMarks, type NoteEdit, type NoteStep } from './note-edit.js';
 import { readNoteLine, SIXTEENTH, splitInFigures, writeMeasureNotes } from './note-line.js';
 import { parseTimeSignature } from './parser.js';
 import type { EpartDocument } from './types.js';
@@ -72,8 +72,12 @@ describe('note edits', () => {
     '    tip: "fica"',
     '    notes: "G2/1@D5"',
   ]);
-  const edit = (yaml: string, beat: number, change: NoteEdit) =>
-    editNote(yaml, read(yaml), beat * 48, change);
+  const editAll = (yaml: string, beats: number[], change: NoteEdit) =>
+    editNotes(yaml, read(yaml), beats.map((beat) => beat * 48), change);
+  const edit = (yaml: string, beat: number, change: NoteEdit) => {
+    const { yaml: changed, starts } = editAll(yaml, [beat], change);
+    return { yaml: changed, start: starts[0] };
+  };
 
   it('joins with the previous note and settles its doubt', () => {
     const { yaml, start } = edit(base, 0.5, { type: 'join' });
@@ -210,6 +214,51 @@ describe('note edits', () => {
     expect(string(3, -1)).toBe('D2/4@A5:1 D2@D0 G1@E3 A1@E5');
     expect(() => string(1, 1)).toThrow('não existe na corda G');
     expect(() => string(2, -1)).toThrow('corda mais grave');
+  });
+
+  it('changes several notes at once, or none', () => {
+    const line = song([
+      '  - { notes: "D2/8@A5 E2@A7 F2/4@A8 r/2", review: [0, 0.5, 1] }',
+      '  - { notes: "G2/4@D5 r/2." }',
+    ]);
+    const higher = editAll(line, [0, 1, 4], { type: 'pitch', semitones: 1 });
+    expect(higher.starts).toEqual([0, 48, 192]);
+    expect(notesOf(higher.yaml)).toEqual(['D#2/8@A6 E2@A7 F#2/4@A9 r/2', 'G#2/4@D6 r/2.']);
+    expect(reviewMarks(read(higher.yaml))).toEqual([24]);
+
+    // Neighbours do not get in each other's way, forwards or backwards
+    const later = editAll(line, [0, 0.5, 1], { type: 'move', steps: 1, by: 'eighth' });
+    expect(later.starts).toEqual([24, 48, 72]);
+    expect(notesOf(later.yaml)[0]).toBe('r/8 D2@A5 E2@A7 F2@A8_ F2@A8 r r/4');
+    const back = editAll(later.yaml, [0.5, 1, 1.5], { type: 'move', steps: -1, by: 'eighth' });
+    expect(readNoteLine(read(back.yaml))).toEqual(readNoteLine(read(line)));
+
+    expect(notesOf(editAll(line, [0, 4], { type: 'string', steps: 1 }).yaml)).toEqual([
+      'D2/8@D0 E2@A7 F2/4@A8 r/2',
+      'G2/4@G0 r/2.',
+    ]);
+    expect(() => editAll(line, [1, 4.5], { type: 'confirm' })).toThrow('não existe mais');
+    expect(() => editAll(line, [0, 0.5, 4], { type: 'move', steps: -1 })).toThrow('Compasso 1: ');
+  });
+
+  it('joins, removes and unties the selected notes only', () => {
+    const line = song([
+      '  - { notes: "D2/4@A5 E2/8@A7 F2@A8 G2/4@D5_ G2/8@D5 A2@D7", review: [0, 1, 2] }',
+    ]);
+    const joined = editAll(line, [1, 1.5], { type: 'join' });
+    expect(notesOf(joined.yaml)[0]).toMatch(/^D2\/4@A5 E2@A7 G2/);
+    expect(joined.starts).toEqual([48]);
+    expect(reviewMarks(read(joined.yaml))).toEqual([0, 96]);
+    expect(() => editAll(line, [0, 1.5], { type: 'join' })).toThrow('vizinhas');
+
+    const removed = editAll(line, [1, 2], { type: 'remove' });
+    expect(readNoteLine(read(removed.yaml)).map((n) => n.start / 48)).toEqual([0, 1.5, 3.5]);
+    expect(removed.starts).toEqual([0]);
+
+    const untied = editAll(line, [0, 2], { type: 'untie' });
+    expect(readNoteLine(read(untied.yaml))).toHaveLength(6);
+    expect(untied.starts).toEqual([0, 96]);
+    expect(editAll(line, [0, 1, 1.5, 2, 3.5], { type: 'remove' }).starts).toEqual([]);
   });
 
   it('refuses what cannot be written, without changing anything', () => {
