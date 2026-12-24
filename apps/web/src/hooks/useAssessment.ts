@@ -3,7 +3,7 @@ import type { EpartDocument } from '@epart/core';
 import { align, REACH_SEC, type Alignment, type Judgement, type Verdict } from '../assessment/align';
 import {
   inputErrorMessage,
-  listInputs,
+  listDevices,
   openInput,
   type AudioInput,
   type InputDevice,
@@ -19,9 +19,10 @@ import {
   type TrainingStep,
 } from '../assessment/training';
 import type { LoopConfig, ScheduledMeasure } from '../audio/AudioEngine';
-import { newId, recordTake } from '../practice-data';
+import { discardTake, newId, recordTake } from '../practice-data';
 import { practiceStore } from '../practice-store';
 import type { UsePlaybackReturn } from './usePlayback';
+import { usePractice } from './usePractice';
 import { useStored } from './useStored';
 
 export type Tolerance = 'relaxed' | 'normal' | 'strict';
@@ -32,7 +33,7 @@ const SENSITIVITY: Record<Sensitivity, number> = { low: 0.7, medium: 1, high: 1.
 
 export interface AssessmentSettings {
   deviceId: string | null;
-  /** Measured or chosen delay of each input, in seconds. */
+  /** Measured or chosen delay of each input with each output, in seconds; see `delayKey`. */
   delays: Record<string, number>;
   tolerance: Tolerance;
   sensitivity: Sensitivity;
@@ -47,6 +48,13 @@ const DEFAULT_SETTINGS: AssessmentSettings = {
   sensitivity: 'medium',
   hearLead: false,
 };
+
+/** Headphones, speakers and Bluetooth take different times to sound with the same input. */
+const delayKey = (deviceId: string, output: string) =>
+  output ? `${deviceId}|${output}` : deviceId;
+
+/** How often to check that the sound still goes out through the same place. */
+const OUTPUT_CHECK_MS = 3000;
 
 /** What each measure shows: the verdict of its figures, by event id. */
 export type ScoreVerdicts = Readonly<Record<number, Readonly<Record<string, Verdict>>>>;
@@ -133,6 +141,8 @@ export interface Assessment {
   /** Delay in use, in seconds, and whether it was measured or only estimated. */
   delay: number;
   isCalibrated: boolean;
+  /** The delay was measured with this input, but through another output. */
+  outputChanged: boolean;
   setDelay: (delay: number) => void;
   open: (deviceId?: string) => void;
   calibrate: () => void;
@@ -150,12 +160,17 @@ export interface Assessment {
   report: TakeReport | null;
   /** Counts the usual delay of the last take as being of the equipment, and judges it again. */
   discountBias: () => void;
+  /** Whether the player left the take of the report out of the progress. */
+  isDiscarded: boolean;
+  toggleDiscarded: () => void;
   training: TrainingStatus | null;
   startTraining: () => void;
   resumeTraining: () => void;
   endTraining: () => void;
   /** Whether a click on the score would get in the way. */
   isBusy: boolean;
+  /** Whether tempo and loop belong to the assessment for now, and must not be changed. */
+  locksTempo: boolean;
 }
 
 /** Listens to the player and compares what they play with the open study. */
@@ -171,6 +186,7 @@ export function useAssessment(
   const [phase, setPhase] = useState<AssessmentPhase>('off');
   const [error, setError] = useState<string | null>(null);
   const [devices, setDevices] = useState<InputDevice[]>([]);
+  const [output, setOutput] = useState('');
   const [input, setInput] = useState<AudioInput | null>(null);
   const [calibration, setCalibration] = useState<Assessment['calibration']>(undefined);
   const [verdicts, setVerdicts] = useState<ScoreVerdicts>(NO_VERDICTS);
@@ -191,7 +207,10 @@ export function useAssessment(
   const openingRef = useRef(0);
 
   const deviceId = input?.deviceId ?? settings.deviceId ?? '';
-  const measured = settings.delays[deviceId];
+  const measured = settings.delays[delayKey(deviceId, output)];
+  const outputChanged =
+    measured === undefined &&
+    Object.keys(settings.delays).some((key) => key === deviceId || key.startsWith(`${deviceId}|`));
   const delay = measured ?? input?.estimatedDelay ?? 0;
   const tolerance = TOLERANCE_SEC[settings.tolerance] ?? TOLERANCE_SEC.normal;
   // The timers read these when they fire
@@ -222,10 +241,21 @@ export function useAssessment(
     [storeSettings],
   );
 
-  const setDelay = (next: number, id = deviceId) => {
+  const setDelay = (next: number) => {
     judgingRef.current.delay = next;
-    storeSettings((prev) => ({ ...prev, delays: { ...prev.delays, [id]: next } }));
+    const key = delayKey(deviceId, output);
+    storeSettings((prev) => ({ ...prev, delays: { ...prev.delays, [key]: next } }));
   };
+
+  const readDevices = useCallback(async () => {
+    const request = openingRef.current;
+    const found = await listDevices().catch(() => null);
+    if (!found || openingRef.current !== request) return;
+    setDevices((prev) =>
+      JSON.stringify(prev) === JSON.stringify(found.inputs) ? prev : found.inputs,
+    );
+    setOutput(found.output);
+  }, []);
 
   /** Forgets the take under way, if any, without judging it. */
   const drop = useCallback(() => {
@@ -271,11 +301,12 @@ export function useAssessment(
       })
       .then(async (opened) => {
         if (!isCurrent()) return opened.close();
+        // Before it is ready, so the first take already uses the delay of this output
+        await readDevices();
+        if (!isCurrent()) return opened.close();
         setInput(opened);
         setPhase('ready');
         changeSettings({ deviceId: opened.deviceId });
-        const inputs = await listInputs();
-        if (isCurrent()) setDevices(inputs);
       })
       .catch((reason: unknown) => {
         if (!isCurrent()) return;
@@ -283,6 +314,20 @@ export function useAssessment(
         setError(inputErrorMessage(reason));
       });
   };
+
+  // Not in the middle of a take, which has to be judged with a single delay. A timer because
+  // browsers do not always tell when only the default output changes.
+  const canReadDevices = phase === 'ready';
+  useEffect(() => {
+    if (!canReadDevices) return;
+    const read = () => void readDevices();
+    const timer = window.setInterval(read, OUTPUT_CHECK_MS);
+    navigator.mediaDevices.addEventListener('devicechange', read);
+    return () => {
+      window.clearInterval(timer);
+      navigator.mediaDevices.removeEventListener('devicechange', read);
+    };
+  }, [canReadDevices, readDevices]);
 
   const { pause, tryOut } = playback;
   const restoreTempo = useCallback(() => {
@@ -526,6 +571,19 @@ export function useAssessment(
     save(take, result);
   };
 
+  const { takes } = usePractice();
+  const reportedId = report ? takeRef.current?.id : undefined;
+  const isDiscarded = Boolean(reportedId && takes[reportedId]?.discarded);
+  const toggleDiscarded = () => {
+    if (reportedId) practiceStore().change((data) => discardTake(data, reportedId, !isDiscarded));
+  };
+
+  const isBusy =
+    phase === 'calibrating' ||
+    phase === 'playing' ||
+    phase === 'judging' ||
+    Boolean(training && !training.paused && !training.finished);
+
   return {
     phase,
     error,
@@ -534,6 +592,7 @@ export function useAssessment(
     changeSettings,
     delay,
     isCalibrated: measured !== undefined,
+    outputChanged,
     setDelay,
     open,
     calibrate,
@@ -551,14 +610,13 @@ export function useAssessment(
     live,
     report,
     discountBias,
+    isDiscarded,
+    toggleDiscarded,
     training,
     startTraining,
     resumeTraining,
     endTraining,
-    isBusy:
-      phase === 'calibrating' ||
-      phase === 'playing' ||
-      phase === 'judging' ||
-      Boolean(training && !training.paused && !training.finished),
+    isBusy,
+    locksTempo: isBusy || Boolean(training && !training.finished),
   };
 }

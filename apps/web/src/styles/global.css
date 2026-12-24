@@ -2276,3 +2276,24 @@ kbd {
   padding-left: 20px;
   overflow-y: auto;
 }
+
+.take-list {
+  max-height: 220px;
+  margin: 8px 0 0;
+  padding: 0;
+  overflow-y: auto;
+  font-size: var(--text-s);
+  list-style: none;
+}
+
+.take-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.take-list .is-discarded {
+  color: var(--epart-ui-text-secondary);
+  text-decoration: line-through;
+}

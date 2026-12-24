@@ -139,8 +139,11 @@ export interface PrecisionPoint {
   precision: number;
 }
 
+const counts = (take: PracticeTake) => !take.discarded && take.notes > 0;
+
 /** Share of right notes in some takes, where the longer ones weigh more; null without any. */
-export function takesPrecision(takes: ReadonlyArray<PracticeTake>): number | null {
+export function takesPrecision(all: ReadonlyArray<PracticeTake>): number | null {
+  const takes = all.filter(counts);
   const notes = takes.reduce((sum, t) => sum + t.notes, 0);
   return notes === 0 ? null : takes.reduce((sum, t) => sum + t.right, 0) / notes;
 }
@@ -150,7 +153,7 @@ export function precisionHistory(
   takes: PracticeData['takes'],
 ): Readonly<Record<string, PrecisionPoint[]>> {
   const days: Record<string, Map<number, PracticeTake[]>> = {};
-  for (const take of Object.values(takes).sort((a, b) => a.at - b.at)) {
+  for (const take of Object.values(takes).filter(counts).sort((a, b) => a.at - b.at)) {
     const day = startOfDay(take.at);
     const byDay = (days[take.studyId] ??= new Map());
     byDay.set(day, [...(byDay.get(day) ?? []), take]);

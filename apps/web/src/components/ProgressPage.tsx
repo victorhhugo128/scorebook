@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import { useStored } from '../hooks/useStored';
 import { studyTitle } from '../library';
-import type { PracticeData } from '../practice-data';
+import { discardTake, type PracticeData, type PracticeTake } from '../practice-data';
+import { practiceStore } from '../practice-store';
 import {
   formatLastPracticed,
   formatPracticeTime,
@@ -38,6 +39,7 @@ const TIMELINES: Record<TimelineUnit, { label: string; count: number; labelEvery
 };
 
 const MAX_IDLE = 6;
+const MAX_TAKES = 20;
 
 const shortDate = (time: number) =>
   new Date(time).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
@@ -259,29 +261,68 @@ const Trend: React.FC<TrendProps> = (props) =>
     <small>O gráfico aparece quando houver outro dia para comparar.</small>
   );
 
-const PrecisionCard: React.FC<{ entry: StudyEntry; points: PrecisionPoint[] }> = ({
-  entry,
-  points,
-}) => {
-  const last = points[points.length - 1];
+type TakeEntry = [id: string, take: PracticeTake];
+
+/** Each assessment of a study, so one that went wrong can be left out. */
+const TakeList: React.FC<{ takes: TakeEntry[] }> = ({ takes }) => (
+  <details className="chart-table">
+    <summary>Ver avaliações</summary>
+    <ul className="take-list">
+      {takes.slice(0, MAX_TAKES).map(([id, take]) => (
+        <li key={id}>
+          <span className={take.discarded ? 'is-discarded' : undefined}>
+            {new Date(take.at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}
+            {' · '}
+            {take.from === take.to
+              ? `compasso ${take.from + 1}`
+              : `compassos ${take.from + 1} a ${take.to + 1}`}
+            {' · '}
+            {formatPrecision(take.notes > 0 ? take.right / take.notes : 0)}
+          </span>
+          <button
+            type="button"
+            className="btn btn-quiet"
+            onClick={() => practiceStore().change((data) => discardTake(data, id, !take.discarded))}
+          >
+            {take.discarded ? 'Voltar a contar' : 'Descartar'}
+          </button>
+        </li>
+      ))}
+    </ul>
+  </details>
+);
+
+const PrecisionCard: React.FC<{
+  entry: StudyEntry;
+  points: PrecisionPoint[];
+  takes: TakeEntry[];
+}> = ({ entry, points, takes }) => {
+  const last = points.at(-1);
   return (
     <article className="panel-card tempo-card">
       <a className="study-card-title" href={routeHref({ page: 'practice', studyId: entry.id })}>
         {studyTitle(entry)}
       </a>
-      <p>
-        <strong className="tempo-card-best">{formatPrecision(last.precision)}</strong>{' '}
-        <small>
-          em {fullDate(last.day)}
-          {points.length > 1 && `, ${formatPrecision(points[0].precision)} no começo`}
-        </small>
-      </p>
-      <Trend
-        points={points.map(({ day, precision }) => ({ day, value: precision }))}
-        title={studyTitle(entry)}
-        measure="Notas certas"
-        format={formatPrecision}
-      />
+      {last ? (
+        <>
+          <p>
+            <strong className="tempo-card-best">{formatPrecision(last.precision)}</strong>{' '}
+            <small>
+              em {fullDate(last.day)}
+              {points.length > 1 && `, ${formatPrecision(points[0].precision)} no começo`}
+            </small>
+          </p>
+          <Trend
+            points={points.map(({ day, precision }) => ({ day, value: precision }))}
+            title={studyTitle(entry)}
+            measure="Notas certas"
+            format={formatPrecision}
+          />
+        </>
+      ) : (
+        <small>Todas as avaliações deste estudo foram descartadas.</small>
+      )}
+      <TakeList takes={takes} />
     </article>
   );
 };
@@ -335,7 +376,14 @@ export const ProgressPage: React.FC<ProgressPageProps> = ({
     [studies, progress, history],
   );
   const precisions = useMemo(() => precisionHistory(takes), [takes]);
-  const assessed = sortByRecent(studies, progress).filter((entry) => precisions[entry.id]);
+  const takesOf = useMemo(() => {
+    const byStudy: Record<string, TakeEntry[]> = {};
+    for (const entry of Object.entries(takes).sort(([, a], [, b]) => b.at - a.at)) {
+      (byStudy[entry[1].studyId] ??= []).push(entry);
+    }
+    return byStudy;
+  }, [takes]);
+  const assessed = sortByRecent(studies, progress).filter((entry) => takesOf[entry.id]);
   const all = Object.values(sessions);
 
   if (all.length === 0) {
@@ -471,7 +519,12 @@ export const ProgressPage: React.FC<ProgressPageProps> = ({
           </div>
           <div className="library-grid">
             {assessed.map((entry) => (
-              <PrecisionCard key={entry.id} entry={entry} points={precisions[entry.id]} />
+              <PrecisionCard
+                key={entry.id}
+                entry={entry}
+                points={precisions[entry.id] ?? []}
+                takes={takesOf[entry.id]}
+              />
             ))}
           </div>
         </section>

@@ -323,6 +323,8 @@ export function App() {
 
       if (e.code === 'Space') {
         e.preventDefault();
+        // Between the passes of a training there is nothing to pause, and playing would mix them up
+        if (assessment.isBusy && !isPlaying) return;
         if (e.shiftKey && !isPlaying) playback.play(undefined, { skipCountIn: true });
         else playback.togglePlayPause();
       } else if (isLabMode && !e.repeat && (e.key === 'g' || e.key === 'G')) {
@@ -335,6 +337,8 @@ export function App() {
       } else if (e.key === 'r' || e.key === 'R') {
         e.preventDefault();
         playback.stop();
+      } else if (assessment.locksTempo && 'hdl[]'.includes(e.key.toLowerCase())) {
+        e.preventDefault();
       } else if (e.key === 'h' || e.key === 'H') {
         e.preventDefault();
         playback.setTimeScale(playback.timeScale === 0.5 ? 1 : 0.5);
@@ -369,7 +373,7 @@ export function App() {
 
   const handleMeasureClick = useCallback(
     (measureIndex: number, shiftKey: boolean) => {
-      if (!activeDocument || assessment.isBusy) return;
+      if (!activeDocument || assessment.locksTempo) return;
 
       const { length } = activeDocument.measures;
       const next = loopAfterClick(playback.loop, measureIndex, length, shiftKey);
@@ -379,17 +383,17 @@ export function App() {
       const wasOnlyThis = startMeasure === measureIndex && endMeasure === measureIndex;
       if (!shiftKey && !wasOnlyThis) playback.seekMeasure(next.startMeasure);
     },
-    [activeDocument, playback, assessment.isBusy],
+    [activeDocument, playback, assessment.locksTempo],
   );
 
   const handleResetLoop = useCallback(() => {
-    if (!activeDocument || assessment.isBusy) return;
+    if (!activeDocument || assessment.locksTempo) return;
     playback.setLoop({
       enabled: true,
       startMeasure: 0,
       endMeasure: Math.max(0, activeDocument.measures.length - 1),
     });
-  }, [activeDocument, playback, assessment.isBusy]);
+  }, [activeDocument, playback, assessment.locksTempo]);
 
   const review = useNoteReview(selectedEntry, isLabMode ? null : activeDocument, updateStudy);
   const canReview =
@@ -720,6 +724,8 @@ export function App() {
           onPlay={() => playback.play()}
           onPause={() => playback.pause()}
           onStop={() => playback.stop()}
+          tempoLocked={assessment.locksTempo}
+          playLocked={assessment.isBusy}
           extraShortcuts={
             isLabMode ? LAB_SHORTCUTS : isAssessing ? ASSESSMENT_SHORTCUTS : undefined
           }

@@ -123,7 +123,7 @@ const Settings: React.FC<{ assessment: Assessment }> = ({ assessment }) => {
       <label className="settings-row">
         <span>
           Atraso do som
-          <small>{assessment.isCalibrated ? 'Medido neste aparelho' : 'Estimado, calibre para medir'}</small>
+          <small>{assessment.isCalibrated ? 'Medido com a saída de som atual' : 'Estimado, calibre para medir'}</small>
         </span>
         <span>
           <input
@@ -223,6 +223,7 @@ const Report: React.FC<{
   const weak = weakMeasures(report);
   const equipment = likelyEquipmentDelay(report);
   const { mistakes, bias } = report;
+  const { isDiscarded, toggleDiscarded } = assessment;
   return (
     <>
       <div className="review-row">
@@ -234,6 +235,18 @@ const Report: React.FC<{
           </span>
         </p>
         <Counts counts={report.counts} extras={report.extras} />
+        <button
+          type="button"
+          className="btn btn-quiet"
+          onClick={toggleDiscarded}
+          title={
+            isDiscarded
+              ? 'Voltar a contar este resultado na página Progresso'
+              : 'Tirar este resultado da página Progresso'
+          }
+        >
+          {isDiscarded ? 'Fora do progresso · Desfazer' : 'Descartar'}
+        </button>
       </div>
       {equipment !== null && (
         <div className="review-row assessment-hint">
@@ -313,7 +326,14 @@ export const AssessmentPanel: React.FC<AssessmentPanelProps> = ({
   onGoToMeasure,
   onClose,
 }) => {
-  const { phase, error, live, report, training, calibration, isBusy, isCalibrated } = assessment;
+  const { phase, error, live, report, training, calibration, isBusy } = assessment;
+  const { isCalibrated, outputChanged } = assessment;
+  const asksToCalibrate =
+    phase === 'ready' &&
+    !isCalibrated &&
+    !training &&
+    calibration === undefined &&
+    (outputChanged || !report);
   const isOpen = phase !== 'off' && phase !== 'opening';
   const isTaking = phase === 'playing' || phase === 'judging';
   const liveCounts = live && {
@@ -420,11 +440,18 @@ export const AssessmentPanel: React.FC<AssessmentPanelProps> = ({
 
       {isTaking && live && liveCounts && <Counts counts={liveCounts} extras={live.extras.length} />}
 
-      {phase === 'ready' && !isCalibrated && !report && !training && calibration === undefined && (
+      {phase === 'ready' && !report && !training && (
+        <p className="assessment-hint">
+          O app não devolve o som do seu baixo: ouça pelo monitor direto da interface ou pelo
+          amplificador. Use fones, para o microfone não captar o clique e a bateria.
+        </p>
+      )}
+      {asksToCalibrate && (
         <div className="review-row assessment-hint">
           <p>
-            O atraso do som ainda é uma estimativa. Calibre uma vez para o app não confundir a demora
-            do aparelho com a sua.
+            {outputChanged
+              ? 'A saída de som mudou, e o atraso muda com ela. Calibre de novo antes de avaliar.'
+              : 'O atraso do som ainda é uma estimativa. Calibre uma vez para o app não confundir a demora do aparelho com a sua.'}
           </p>
           <button type="button" className="btn" onClick={assessment.calibrate}>
             <Icon name="metronome" />

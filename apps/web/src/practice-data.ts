@@ -36,6 +36,8 @@ export interface PracticeTake {
   bias?: number;
   /** How many times it was judged again, as when the delay of the equipment is corrected. */
   revision?: number;
+  /** Left out of the progress by the player. Kept, or another copy of the data would bring it back. */
+  discarded?: boolean;
 }
 
 /** A choice of the player and when it was made, so the latest one wins. */
@@ -90,7 +92,8 @@ function isTake(value: unknown): value is PracticeTake {
   return (
     [at, bpm, from, to, notes, right, early, late, wrong, missed, extras].every(isAmount) &&
     (value.bias === undefined || Number.isFinite(value.bias)) &&
-    (value.revision === undefined || isAmount(value.revision))
+    (value.revision === undefined || isAmount(value.revision)) &&
+    (value.discarded === undefined || typeof value.discarded === 'boolean')
   );
 }
 
@@ -225,8 +228,16 @@ export function recordPractice(
 /** Adds a take, or replaces it when it was judged again. */
 export function recordTake(data: PracticeData, id: string, take: PracticeTake): PracticeData {
   const previous = data.takes[id];
-  const revised = previous ? { ...take, revision: (previous.revision ?? 0) + 1 } : take;
+  const revised = previous
+    ? { discarded: previous.discarded, ...take, revision: (previous.revision ?? 0) + 1 }
+    : take;
   return { ...data, takes: { ...data.takes, [id]: revised } };
+}
+
+/** Leaves a take out of the progress, or counts it again. */
+export function discardTake(data: PracticeData, id: string, discarded: boolean): PracticeData {
+  const take = data.takes[id];
+  return take ? recordTake(data, id, { ...take, discarded }) : data;
 }
 
 /** Always later than the previous choice, even if the clock went back. */

@@ -3,7 +3,7 @@ import workletUrl from './capture-worklet.js?url';
 export interface AudioInput {
   deviceId: string;
   /** What the browser thinks sound takes to go out and come back, in seconds. */
-  estimatedDelay: number;
+  readonly estimatedDelay: number;
   close: () => void;
 }
 
@@ -12,12 +12,22 @@ export interface InputDevice {
   label: string;
 }
 
+export interface AudioDevices {
+  inputs: InputDevice[];
+  /** Name of the output the app plays through; empty in browsers that do not tell. */
+  output: string;
+}
+
 /** The names are only known after the player allows the microphone. */
-export async function listInputs(): Promise<InputDevice[]> {
+export async function listDevices(): Promise<AudioDevices> {
   const devices = await navigator.mediaDevices.enumerateDevices();
-  return devices
-    .filter(({ kind, deviceId }) => kind === 'audioinput' && deviceId !== '')
-    .map(({ deviceId, label }, i) => ({ id: deviceId, label: label || `Entrada ${i + 1}` }));
+  const outputs = devices.filter(({ kind }) => kind === 'audiooutput');
+  return {
+    inputs: devices
+      .filter(({ kind, deviceId }) => kind === 'audioinput' && deviceId !== '')
+      .map(({ deviceId, label }, i) => ({ id: deviceId, label: label || `Entrada ${i + 1}` })),
+    output: outputs.find(({ deviceId }) => deviceId === 'default')?.label ?? '',
+  };
 }
 
 const loaded = new WeakSet<BaseAudioContext>();
@@ -60,8 +70,10 @@ export async function openInput(
     const settings = track.getSettings() as MediaTrackSettings & { latency?: number };
     return {
       deviceId: settings.deviceId ?? deviceId ?? '',
-      estimatedDelay:
-        (ctx.baseLatency || 0) + (ctx.outputLatency || 0.02) + (settings.latency ?? 0.01),
+      // Read each time: it changes with the output
+      get estimatedDelay() {
+        return (ctx.baseLatency || 0) + (ctx.outputLatency || 0.02) + (settings.latency ?? 0.01);
+      },
       close: () => {
         track.removeEventListener('ended', onLost);
         capture.port.onmessage = null;
