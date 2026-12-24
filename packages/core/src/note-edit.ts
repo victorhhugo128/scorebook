@@ -23,7 +23,8 @@ export type NoteEdit =
   | { type: 'start'; steps: 1 | -1 }
   /** Moves the end, giving to or taking from what comes after. */
   | { type: 'end'; steps: 1 | -1 }
-  | { type: 'pitch'; semitones: 1 | -1 }
+  /** By a half step, or by an octave. */
+  | { type: 'pitch'; semitones: 1 | -1 | 12 | -12 }
   | { type: 'place'; string: StringName; fret: number }
   | { type: 'remove' }
   /** The note was checked and is right. */
@@ -137,8 +138,10 @@ function applyEdit(line: LineNote[], index: number, edit: NoteEdit, doc: EpartDo
       const midi = tone.midi + edit.semitones;
       const instrument = getInstrument(doc.instrument);
       const options = findPositionsForPitch(instrument, midi);
+      const isOctave = Math.abs(edit.semitones) === 12;
       const place =
-        options.find((p) => p.string === tone.position?.string) ??
+        // An octave on the same string is twelve frets away; another string keeps the hand in place
+        (!isOctave && options.find((p) => p.string === tone.position?.string)) ||
         suggestPosition(instrument, midi, tone.position?.fret);
       if (!place) throw new NoteEditError('Esta altura não existe no instrumento.');
       const flats = Boolean(doc.key?.includes('b')) || doc.key === 'F';

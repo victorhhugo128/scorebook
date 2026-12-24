@@ -108,6 +108,14 @@ describe('note edits', () => {
     );
   });
 
+  it('moves a note by an octave, near where the hand is', () => {
+    const base = song(['  - { notes: "G1/4@E3 D2@D0 D2/2@A5" }']);
+    const up = edit(base, 0, { type: 'pitch', semitones: 12 }).yaml;
+    expect(notesOf(up)[0]).toContain('G2/4@D5');
+    expect(notesOf(edit(up, 0, { type: 'pitch', semitones: -12 }).yaml)[0]).toContain('G1/4@E3');
+    expect(() => edit(base, 0, { type: 'pitch', semitones: -12 })).toThrow('não existe');
+  });
+
   it('splits, removes and changes pitch and place', () => {
     expect(notesOf(edit(base, 1, { type: 'split' }).yaml)[0]).toContain('E2/8@A7 E2@A7');
     expect(notesOf(edit(base, 1, { type: 'remove' }).yaml)[0]).toBe('D2/8@A5 D2/16@A5 D2@A5 r/2.');
