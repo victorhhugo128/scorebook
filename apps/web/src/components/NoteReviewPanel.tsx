@@ -151,6 +151,13 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
             more={['+', 'Meio tom acima', { type: 'pitch', semitones: 1 }]}
             onEdit={edit}
           />
+          <Pair
+            label="Oitava"
+            disabled={busy || !single}
+            less={['−', 'Uma oitava abaixo', { type: 'pitch', semitones: -12 }]}
+            more={['+', 'Uma oitava acima', { type: 'pitch', semitones: 12 }]}
+            onEdit={edit}
+          />
           {place && (
             <label className="review-pair">
               Lugar
