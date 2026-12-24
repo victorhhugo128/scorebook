@@ -222,6 +222,13 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
             more={['+', 'Uma oitava acima', { type: 'pitch', semitones: 12 }]}
             onEdit={edit}
           />
+          <Pair
+            label="Corda"
+            disabled={busy || !canChangePitch}
+            less={['↓', 'Mesma altura na corda mais grave', { type: 'string', steps: -1 }]}
+            more={['↑', 'Mesma altura na corda mais aguda', { type: 'string', steps: 1 }]}
+            onEdit={edit}
+          />
           {place && (
             <label className="review-pair">
               Lugar
