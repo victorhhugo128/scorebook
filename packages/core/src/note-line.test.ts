@@ -216,6 +216,22 @@ describe('note edits', () => {
     expect(notesOf(edit(base, 1, { type: 'place', string: 'D', fret: 2 }).yaml)[0]).toContain('E2/4@D2');
   });
 
+  it('sets how long notes are', () => {
+    const line = song(['  - { notes: "D2/8@A5 E2@A7 F2/4@A8 r/2" }', '  - { notes: "G2/4@D5 r/2." }']);
+    const set = (beats: number[], ticks: number) =>
+      notesOf(editAll(line, beats, { type: 'length', ticks }).yaml);
+    expect(set([1], 96)[0]).toBe('D2/8@A5 E2@A7 F2/2@A8 r/4');
+    expect(set([1], 24)[0]).toBe('D2/8@A5 E2@A7 F2@A8 r r/2');
+    // Longer, it takes from the next one, which still has to sound
+    expect(set([0], 36)[0]).toBe('D2/8.@A5 E2/16@A7 F2/4@A8 r/2');
+    expect(() => set([0], 48)).toThrow('sem duração');
+    expect(() => set([4], 240)).toThrow('A música acaba aqui');
+    expect(set([0, 0.5, 4], 12)).toEqual(['D2/16@A5 r E2@A7 r F2/4@A8 r/2', 'G2/16@D5 r/8. r/2.']);
+    expect(set([1, 4], 48)).toEqual(notesOf(line));
+    // The first would take the start of the second, which would end up shorter than asked
+    expect(() => set([0, 0.5], 36)).toThrow('não cabem');
+  });
+
   it('takes a note to the next string at the same pitch', () => {
     const line = song(['  - { notes: "D2/4@A5:1 D2@D0 G1@E3 A1@A0" }']);
     const string = (beat: number, steps: 1 | -1) =>

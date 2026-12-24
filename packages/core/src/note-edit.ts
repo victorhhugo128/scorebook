@@ -39,6 +39,8 @@ export type NoteEdit =
   | { type: 'start'; steps: 1 | -1; by?: NoteStep }
   /** Moves the end, giving to or taking from what comes after. */
   | { type: 'end'; steps: 1 | -1; by?: NoteStep }
+  /** Sets how long the note is, giving to or taking from what comes after. */
+  | { type: 'length'; ticks: number }
   /** By a half step, or by an octave. */
   | { type: 'pitch'; semitones: 1 | -1 | 12 | -12 }
   | { type: 'place'; string: StringName; fret: number }
@@ -218,8 +220,12 @@ function applyEdit(line: LineNote[], index: number, edit: NoteEdit, doc: EpartDo
       return start;
     }
 
-    case 'end': {
-      const newEnd = stepFrom(end, edit.steps, edit.by ?? 'sixteenth', doc);
+    case 'end':
+    case 'length': {
+      const newEnd =
+        edit.type === 'length'
+          ? note.start + edit.ticks
+          : stepFrom(end, edit.steps, edit.by ?? 'sixteenth', doc);
       if (newEnd <= note.start) throw new NoteEditError('A nota ficaria sem duração.');
       if (newEnd > doc.measures.length * measureTicks(doc.time)) {
         throw new NoteEditError('A música acaba aqui.');
@@ -322,7 +328,7 @@ function applyToAll(
   } else if (edit.type === 'untie') {
     const tied = targets.filter((note) => tiedStarts(doc, note).length > 0);
     if (tied.length > 0) targets = tied;
-  } else if ('steps' in edit && edit.steps > 0) {
+  } else if (edit.type === 'length' || ('steps' in edit && edit.steps > 0)) {
     // The last one goes first, to make room for the others
     targets.reverse();
   }
@@ -338,6 +344,9 @@ function applyToAll(
     }
   });
   if (edit.type === 'join') return [notes[0].start];
+  if (edit.type === 'length' && notes.some((note) => note.length !== edit.ticks)) {
+    throw new NoteEditError('As notas selecionadas não cabem com esta duração.');
+  }
   if (edit.type === 'remove') {
     // One neighbour is enough to go on from
     return results.filter((start) => line.some((note) => note.start === start)).slice(0, 1);
