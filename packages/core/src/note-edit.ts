@@ -15,18 +15,31 @@ import type { EpartDocument, StringName } from './types.js';
 /** Raised when a note cannot be changed as asked; the message is shown to the player. */
 export class NoteEditError extends Error {}
 
+/** How far one step takes a note, in ticks. */
+export const NOTE_STEPS = {
+  sixteenth: SIXTEENTH,
+  eighth: TICKS_PER_QUARTER / 2,
+  quarter: TICKS_PER_QUARTER,
+  triplet: TICKS_PER_QUARTER / 3,
+} as const;
+
+export type NoteStep = keyof typeof NOTE_STEPS;
+
 export type NoteEdit =
   /** The previous note is held through this one. */
   | { type: 'join' }
   | { type: 'split' }
   /** Each figure of a tied note becomes a note of its own. */
   | { type: 'untie' }
-  /** Takes the whole note elsewhere, as long as it was, leaving a rest where it no longer is. */
-  | { type: 'move'; steps: 1 | -1 }
+  /**
+   * Takes the whole note elsewhere, leaving a rest where it no longer is. It stays as long as it
+   * was, unless it goes from straight figures to triplets or back. Steps are sixteenths by default.
+   */
+  | { type: 'move'; steps: 1 | -1; by?: NoteStep }
   /** Moves the attack, giving to or taking from what comes before. */
-  | { type: 'start'; steps: 1 | -1 }
+  | { type: 'start'; steps: 1 | -1; by?: NoteStep }
   /** Moves the end, giving to or taking from what comes after. */
-  | { type: 'end'; steps: 1 | -1 }
+  | { type: 'end'; steps: 1 | -1; by?: NoteStep }
   /** By a half step, or by an octave. */
   | { type: 'pitch'; semitones: 1 | -1 | 12 | -12 }
   | { type: 'place'; string: StringName; fret: number }
@@ -60,11 +73,47 @@ export function tiedStarts(doc: EpartDocument, note: LineNote): NoteStart[] {
     .filter((start) => start > note.start && start < end);
 }
 
-/** Sixteenths, or triplet eighths for the notes that are off that grid. */
-function stepFor(note: LineNote): number {
-  return note.start % SIXTEENTH === 0 && note.length % SIXTEENTH === 0
-    ? SIXTEENTH
-    : TICKS_PER_QUARTER / 3;
+/** Straight figures, 32nds and dotted ones included, are all multiples of this; triplets are not. */
+const isStraight = (ticks: number) => ticks % 3 === 0;
+
+/**
+ * Where one step takes the start or the end of a note. Straight steps keep the distance; triplets,
+ * and whatever is off the straight grid, go to the next place of the step's own grid, which
+ * starts over at each barline.
+ */
+function stepFrom(tick: number, steps: 1 | -1, by: NoteStep, doc: EpartDocument): number {
+  const step = NOTE_STEPS[by];
+  if (by !== 'triplet' && isStraight(tick)) return tick + steps * step;
+  const size = measureTicks(doc.time);
+  // Going back from a barline is going into the measure before it
+  const measure = Math.floor((steps > 0 ? tick : tick - 1) / size) * size;
+  const place = (tick - measure) / step;
+  return steps > 0
+    ? measure + Math.min(size, (Math.floor(place) + 1) * step)
+    : measure + (Math.ceil(place) - 1) * step;
+}
+
+/** The length of a moved note: a straight eighth becomes a triplet one, and the other way around. */
+function lengthFor(length: number, by: NoteStep): number {
+  const third = NOTE_STEPS.triplet;
+  if (by === 'triplet') {
+    if (length % third === 0 || !isStraight(length)) return length;
+    return Math.max(1, Math.ceil(length / third - 0.5)) * third;
+  }
+  return isStraight(length) ? length : Math.ceil(length / SIXTEENTH) * SIXTEENTH;
+}
+
+/**
+ * Ends the previous note on the triplet grid when the note that was moved leaves less than a
+ * triplet eighth between them, which would be hard to read.
+ */
+function fitBeforeTriplet(previous: LineNote, start: number, doc: EpartDocument): void {
+  const size = measureTicks(doc.time);
+  const onGrid = (tick: number) => (tick % size) % NOTE_STEPS.triplet === 0;
+  const end = previous.start + previous.length;
+  const gap = start - end;
+  if (gap <= 0 || gap >= NOTE_STEPS.triplet || onGrid(end) || !onGrid(previous.start)) return;
+  previous.length = stepFrom(end, -1, 'triplet', doc) - previous.start;
 }
 
 function halfOf(note: LineNote): number {
@@ -118,10 +167,12 @@ function applyEdit(line: LineNote[], index: number, edit: NoteEdit, doc: EpartDo
     }
 
     case 'move': {
-      const shift = edit.steps * stepFor(note);
-      const start = note.start + shift;
+      const by = edit.by ?? 'sixteenth';
+      const start = stepFrom(note.start, edit.steps, by, doc);
+      const length = lengthFor(note.length, by);
+      const newEnd = start + length;
       if (start < 0) throw new NoteEditError('A nota já está no início da música.');
-      if (end + shift > doc.measures.length * measureTicks(doc.time)) {
+      if (newEnd > doc.measures.length * measureTicks(doc.time)) {
         throw new NoteEditError('A música acaba aqui.');
       }
       if (previous && previous.start + previous.length > start) {
@@ -130,25 +181,28 @@ function applyEdit(line: LineNote[], index: number, edit: NoteEdit, doc: EpartDo
         }
         previous.length = start - previous.start;
       }
-      if (next && end + shift > next.start) {
+      if (next && newEnd > next.start) {
         const nextEnd = next.start + next.length;
-        if (end + shift >= nextEnd) {
+        if (newEnd >= nextEnd) {
           throw new NoteEditError('A próxima nota ficaria sem duração. Junte as duas.');
         }
-        next.start = end + shift;
-        next.length = nextEnd - next.start;
+        next.start = newEnd;
+        next.length = nextEnd - newEnd;
       }
+      if (previous && by === 'triplet') fitBeforeTriplet(previous, start, doc);
       note.start = start;
+      note.length = length;
       return start;
     }
 
     case 'start': {
-      const step = stepFor(note);
-      const start = note.start + edit.steps * step;
+      const start = stepFrom(note.start, edit.steps, edit.by ?? 'sixteenth', doc);
       if (edit.steps > 0) {
-        if (note.length <= step) throw new NoteEditError('A nota ficaria sem duração.');
+        if (start >= end) throw new NoteEditError('A nota ficaria sem duração.');
         // What was held up to this note goes on being held
-        if (previous && previous.start + previous.length === note.start) previous.length += step;
+        if (previous && previous.start + previous.length === note.start) {
+          previous.length = start - previous.start;
+        }
       } else {
         if (start < 0) throw new NoteEditError('A nota já está no início da música.');
         if (previous && previous.start + previous.length > start) {
@@ -164,8 +218,7 @@ function applyEdit(line: LineNote[], index: number, edit: NoteEdit, doc: EpartDo
     }
 
     case 'end': {
-      const step = stepFor(note);
-      const newEnd = end + edit.steps * step;
+      const newEnd = stepFrom(end, edit.steps, edit.by ?? 'sixteenth', doc);
       if (newEnd <= note.start) throw new NoteEditError('A nota ficaria sem duração.');
       if (newEnd > doc.measures.length * measureTicks(doc.time)) {
         throw new NoteEditError('A música acaba aqui.');

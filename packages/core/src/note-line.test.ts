@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { editNote, NoteEditError, reviewMarks, type NoteEdit } from './note-edit.js';
+import { editNote, NoteEditError, reviewMarks, type NoteEdit, type NoteStep } from './note-edit.js';
 import { readNoteLine, SIXTEENTH, splitInFigures, writeMeasureNotes } from './note-line.js';
 import { parseTimeSignature } from './parser.js';
 import type { EpartDocument } from './types.js';
@@ -114,6 +114,37 @@ describe('note edits', () => {
       [5.75, 0.5],
       [6.25, 0.75],
     ]);
+  });
+
+  it('takes notes as far as the chosen step', () => {
+    const line = song(['  - { notes: "D2/8@A5 r/8 r/2." }', '  - { notes: "E2/4@A7 r/2." }']);
+    const startAfter = (by?: NoteStep) => edit(line, 0, { type: 'move', steps: 1, by }).start / 48;
+    expect([startAfter(), startAfter('eighth'), startAfter('quarter')]).toEqual([0.25, 0.5, 1]);
+    expect(notesOf(edit(line, 0, { type: 'end', steps: 1, by: 'quarter' }).yaml)[0]).toMatch(/^D2\/4\.@A5/);
+    expect(notesOf(edit(line, 4, { type: 'start', steps: -1, by: 'eighth' }).yaml)[0]).toMatch(/E2\/8@A7_$/);
+    expect(() => edit(line, 0, { type: 'end', steps: -1, by: 'eighth' })).toThrow('sem duração');
+  });
+
+  it('turns straight notes into triplets and back', () => {
+    const eighths = song(['  - { notes: "D2/8@A5 E2/8@A7 r/2." }']);
+    // Moved, the pair leaves a complete triplet; with only the attack moved, it is a shuffle
+    const moved = edit(eighths, 0.5, { type: 'move', steps: 1, by: 'triplet' });
+    expect(moved.start).toBe(32);
+    expect(notesOf(moved.yaml)[0]).toBe('D2/8t@A5 r E2@A7 r/2.');
+    const shuffle = edit(eighths, 0.5, { type: 'start', steps: 1, by: 'triplet' });
+    expect(notesOf(shuffle.yaml)[0]).toBe('D2/4t@A5 E2/8t@A7 r/2.');
+    const earlier = edit(eighths, 0.5, { type: 'move', steps: -1, by: 'triplet' });
+    expect(notesOf(earlier.yaml)[0]).toBe('D2/8t@A5 E2@A7 r r/2.');
+
+    const straight = edit(moved.yaml, 32 / 48, { type: 'move', steps: -1, by: 'eighth' });
+    expect(readNoteLine(read(straight.yaml))[1]).toMatchObject({ start: 24, length: 24 });
+  });
+
+  it('starts the triplet grid over at each barline', () => {
+    const line = song(['  - { notes: "r/2. D2/8@A5" }', '  - { notes: "E2/4@A7 r/2 r/8" }'], '7/8');
+    // The last place of a 7/8 measure is half a triplet away from the barline
+    expect(edit(line, 3.5, { type: 'start', steps: 1, by: 'triplet' }).start).toBe(168 + 16);
+    expect(edit(line, 3.5, { type: 'start', steps: -1, by: 'triplet' }).start).toBe(160);
   });
 
   it('makes a note of each tied figure, also over the barline', () => {
