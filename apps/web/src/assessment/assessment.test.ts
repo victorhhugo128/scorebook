@@ -215,6 +215,19 @@ describe('a whole take, from the sound to the report', () => {
       expect(report.struck.map((j) => j.note.index)).toEqual([1, 2, 3, 5, 7, 9]);
     });
 
+    it('hears a slide of an octave, there and back', () => {
+      const octaves = play(study('A1/4@E5 A2@E17[/] A1@E5[\\\\] r'));
+      const take = octaves.map(({ time, midis }, i): SimulatedNote => ({
+        time,
+        midi: midis[0],
+        ...(i > 0 ? { link: 'slide' } : {}),
+      }));
+      expect(buildReport(assess(take, octaves))).toMatchObject({ precision: 1, extras: 0, struck: [] });
+      // A string that only rings on says nothing about them
+      const { mistakes } = buildReport(assess([{ ...take[0], end: 3 }], octaves));
+      expect(mistakes.map((j) => j.verdict)).toEqual(['missed', 'missed']);
+    });
+
     it('misses the ones that were not played', () => {
       const report = buildReport(assess(played('legato').filter((_, i) => i !== 1 && i !== 2), asked));
       expect(report.mistakes.map((j) => [j.note.index, j.verdict])).toEqual([[1, 'missed'], [2, 'missed']]);

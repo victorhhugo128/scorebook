@@ -50,6 +50,7 @@ const isRightPitch = (note: ExpectedNote, heard: HeardNote) =>
 function matchCost(note: ExpectedNote, heard: HeardNote): number {
   const distance = Math.abs(heard.time - note.time) / REACH_SEC;
   if (distance > 1) return Infinity;
+  if (heard.harmonic && !(note.linked && isRightPitch(note, heard))) return Infinity;
   const away = distance * FULL_REACH;
   if (isRightPitch(note, heard)) return away;
   return away + (heard.midi === null ? UNCLEAR : WRONG);

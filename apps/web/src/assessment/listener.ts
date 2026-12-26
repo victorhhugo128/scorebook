@@ -14,6 +14,11 @@ export interface HeardNote {
   doubtful: boolean;
   /** How much louder it got when it began, in dB; only of an attack. */
   rise?: number;
+  /**
+   * It went to a harmonic of the note before: a string that rings on often seems to do that by
+   * itself, so it only means something where the score asks for it.
+   */
+  harmonic?: boolean;
 }
 
 export interface ListenerOptions {
@@ -122,6 +127,8 @@ export class NoteListener {
   private lastAttack = -Infinity;
   private open: OpenNote | null = null;
   private sounding: number | null = null;
+  /** Harmonic of the note sounding that it seems to have gone to, or the note itself, once back. */
+  private leapt: number | null = null;
   private run: { midi: number; start: number; length: number } | null = null;
 
   /** Loudness of the latest instant, in dB below full scale. */
@@ -301,17 +308,18 @@ export class NoteListener {
       return;
     }
     this.run.length += 1;
-    if (this.run.length !== LEGATO_FRAMES || midi === this.sounding) return;
-    // A string that rings on often seems to jump to one of its own harmonics
+    if (this.run.length !== LEGATO_FRAMES || midi === (this.leapt ?? this.sounding)) return;
     const jump = this.sounding === null ? 1 : Math.abs(midi - this.sounding);
-    if ([12, 19, 24].includes(jump)) return;
-    this.sounding = midi;
+    const harmonic = [0, 12, 19, 24].includes(jump);
+    this.leapt = harmonic ? midi : null;
+    if (!harmonic) this.sounding = midi;
     this.options.onNote({
       time: this.run.start + this.pitchWindow / this.rate / 2,
       midi,
       kind: 'legato',
       level: this.level - this.peak,
       doubtful: true,
+      ...(harmonic ? { harmonic } : {}),
     });
   }
 
@@ -345,6 +353,7 @@ export class NoteListener {
     const doubtful =
       midi === null || note.level < FAINT_LEVEL || (note.weak && midi === this.sounding);
     this.sounding = midi;
+    this.leapt = null;
     const { time, level, rise } = note;
     this.options.onNote({ time, midi, kind: 'attack', level, doubtful, rise });
   }
