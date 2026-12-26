@@ -38,6 +38,8 @@ export interface NoteReview {
   spans: readonly Span[];
   /** Starts of the notes still to be checked. */
   marks: number[];
+  /** The ones to go through now: all of them, or only those of the part under review. */
+  pending: number[];
   busy: boolean;
   error: string | null;
   select: (tick: number) => void;
@@ -45,6 +47,8 @@ export interface NoteReview {
   toggle: (tick: number) => void;
   /** Selects everything from the first note that was picked to this one. */
   selectTo: (tick: number) => void;
+  /** Selects every note that starts in these measures, the last one included. */
+  selectMeasures: (first: number, last: number) => void;
   /** Next note to be checked after the selected ones, going around at the end. */
   nextMark: number | null;
   apply: (edit: NoteEdit) => Promise<void>;
@@ -59,11 +63,18 @@ export interface NoteReview {
   measures: readonly number[];
   /** Takes these measures out of the music. Undefined when there would be none left. */
   dropMeasures?: () => Promise<void>;
+  /** Takes one measure out of the music, whatever is selected. Undefined when it is the only one. */
+  dropMeasure?: (index: number) => Promise<void>;
   /** The notes that were copied, ready to be pasted. */
   copied: readonly LineNote[];
   copy: () => void;
   /** Puts the copied notes from the first selected note, or from the selected rest, onwards. */
   paste: () => Promise<void>;
+  /**
+   * Saves another change of the file, to be undone like the others, and keeps the selection. Says
+   * whether it was saved.
+   */
+  change: (edit: (yaml: string, doc: EpartDocument) => string) => Promise<boolean>;
   /** Undefined when there is nothing to undo. */
   undo?: () => Promise<void>;
 }
@@ -75,6 +86,8 @@ export function useNoteReview(
   entry: StudyEntry | null,
   doc: EpartDocument | null,
   onUpdate: (relativePath: string, yaml: string, expected: string) => Promise<UpdateStudyResponse>,
+  /** The measures to stay in when going from one doubt to the next. */
+  scope: { start: number; end: number } | null = null,
 ): NoteReview {
   const [selected, setSelected] = useState<readonly number[]>([]);
   const [history, setHistory] = useState<Change[]>([]);
@@ -104,10 +117,17 @@ export function useNoteReview(
   );
   const spans = useMemo(() => (rest ? [rest] : notes), [rest, notes]);
 
+  const size = doc ? measureTicks(doc.time) : 1;
+  const [scopeStart, scopeEnd] = scope ? [scope.start * size, (scope.end + 1) * size] : [0, Infinity];
+  const pending = useMemo(
+    () => marks.filter((mark) => mark >= scopeStart && mark < scopeEnd),
+    [marks, scopeStart, scopeEnd],
+  );
+
   const starts = spans.map((span) => span.start);
   const lastStart = Math.max(-1, ...starts);
   const nextMark =
-    marks.find((m) => m > lastStart) ?? marks.find((m) => !starts.includes(m)) ?? null;
+    pending.find((m) => m > lastStart) ?? pending.find((m) => !starts.includes(m)) ?? null;
 
   const save = async (yaml: string, expected: string): Promise<boolean> => {
     if (!entry) return false;
@@ -121,19 +141,22 @@ export function useNoteReview(
   /** Saves a change and selects what it says. */
   const commit = async (
     change: (yaml: string, doc: EpartDocument) => { yaml: string; starts: readonly number[] },
-  ) => {
-    if (!entry || !doc || busy) return;
+  ): Promise<boolean> => {
+    if (!entry || !doc || busy) return false;
     const before = entry.rawYaml;
     try {
       const { yaml: after, starts: settled } = change(before, doc);
       if (after !== before) {
-        if (!(await save(after, before))) return;
+        if (!(await save(after, before))) return false;
         setHistory((prev) => [...prev, { before, after, selected }]);
       }
-      setSelected(settled);
+      // What was picked while it was being saved stays picked
+      setSelected((now) => (now === selected ? settled : now));
+      return true;
     } catch (e) {
       if (!(e instanceof NoteEditError)) throw e;
       setError(e.message);
+      return false;
     }
   };
 
@@ -151,16 +174,21 @@ export function useNoteReview(
     if (rest) await commit((yaml, current) => addNote(yaml, current, rest.start, step));
   };
 
-  const move = (from: readonly number[], ticks: number) =>
-    commit((yaml, current) => moveNotes(yaml, current, from, ticks, step));
+  const move = async (from: readonly number[], ticks: number) => {
+    await commit((yaml, current) => moveNotes(yaml, current, from, ticks, step));
+  };
 
-  const size = doc ? measureTicks(doc.time) : 1;
   const measures = [...new Set(starts.map((start) => Math.floor(start / size)))].sort(
     (a, b) => a - b,
   );
   const canDrop = doc !== null && measures.length > 0 && measures.length < doc.measures.length;
-  const dropMeasures = () =>
-    commit((yaml, current) => removeMeasures(yaml, current, measures));
+  const dropMeasures = async () => {
+    await commit((yaml, current) => removeMeasures(yaml, current, measures));
+  };
+
+  const dropMeasure = async (index: number) => {
+    await commit((yaml, current) => removeMeasures(yaml, current, [index]));
+  };
 
   const copy = () => {
     if (notes.length > 0) setCopied(notes);
@@ -170,6 +198,9 @@ export function useNoteReview(
     if (copied.length === 0 || starts.length === 0) return;
     await commit((yaml, current) => pasteNotes(yaml, current, Math.min(...starts), copied));
   };
+
+  const change = (edit: (yaml: string, doc: EpartDocument) => string) =>
+    commit((yaml, current) => ({ yaml: edit(yaml, current), starts: selected }));
 
   const last = history[history.length - 1];
   const canUndo = last && entry && sameText(last.after, entry.rawYaml);
@@ -183,6 +214,15 @@ export function useNoteReview(
     setError(null);
     setSelected([tick]);
   }, []);
+
+  const selectMeasures = useCallback(
+    (first: number, last: number) => {
+      const inside = line.filter(({ start }) => start >= first * size && start < (last + 1) * size);
+      setError(null);
+      setSelected(inside.map((note) => note.start));
+    },
+    [line, size],
+  );
 
   const toggle = useCallback(
     (tick: number) => {
@@ -219,11 +259,13 @@ export function useNoteReview(
     rest,
     spans,
     marks,
+    pending,
     busy,
     error,
     select,
     toggle,
     selectTo,
+    selectMeasures,
     nextMark,
     apply,
     add,
@@ -232,9 +274,11 @@ export function useNoteReview(
     move,
     measures,
     dropMeasures: canDrop ? dropMeasures : undefined,
+    dropMeasure: doc !== null && doc.measures.length > 1 ? dropMeasure : undefined,
     copied,
     copy,
     paste,
+    change,
     undo: canUndo ? undo : undefined,
   };
 }

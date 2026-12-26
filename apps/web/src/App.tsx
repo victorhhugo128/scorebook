@@ -1,10 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  copyMeasures,
   measureTicks,
   noteAt,
+  pastePart,
   readNoteLine,
+  readParts,
+  setPart,
   TICKS_PER_QUARTER,
   type EpartDocument,
+  type Part,
 } from '@epart/core';
 import { canAssess } from './assessment/score-notes';
 import { AssessmentPanel } from './components/AssessmentPanel';
@@ -15,11 +20,13 @@ import { KeyboardView } from './components/KeyboardView';
 import { LibraryPage } from './components/LibraryPage';
 import { LiveLab } from './components/LiveLab';
 import { NoteReviewPanel } from './components/NoteReviewPanel';
+import { PartsBar } from './components/PartsBar';
 import { PrintSheet, type PrintJob } from './components/PrintSheet';
 import { ProgressPage } from './components/ProgressPage';
 import { RecordingForm } from './components/RecordingForm';
 import { RepertoirePage } from './components/RepertoirePage';
-import { ScoreView, type NotePick } from './components/ScoreView';
+import { ScoreMenu } from './components/ScoreMenu';
+import { ScoreView, type NotePick, type ScorePlace } from './components/ScoreView';
 import { SongInfo } from './components/SongInfo';
 import { StudyChat } from './components/StudyChat';
 import { StudyDrawer } from './components/StudyDrawer';
@@ -30,6 +37,7 @@ import { TransportBar } from './components/TransportBar';
 import { useAiEffort } from './hooks/useAiEffort';
 import { useAssessment } from './hooks/useAssessment';
 import { useNoteReview } from './hooks/useNoteReview';
+import { usePinnedPanels } from './hooks/usePinnedPanels';
 import { usePlayback } from './hooks/usePlayback';
 import { usePractice } from './hooks/usePractice';
 import { useProgress } from './hooks/useProgress';
@@ -47,6 +55,7 @@ import {
 import { favoriteIds, toggleFavorite } from './practice-data';
 import { practiceStore } from './practice-store';
 import { loopAfterClick } from './loop-selection';
+import { partTarget, pasteTarget, type MeasureRange } from './parts';
 import { isSong } from './repertoire';
 import { REVIEW_SHORTCUTS } from './review-shortcuts';
 import type { ScaffoldingSettings, StudyEntry } from './types/studies';
@@ -85,6 +94,8 @@ function loadLastStudyId(): string | null {
     return null;
   }
 }
+
+type PartKey = Pick<Part, 'name' | 'start'>;
 
 const LAB_SHORTCUTS = [['G', 'Gerar outra progressão']] as const;
 const ASSESSMENT_SHORTCUTS = [['A', 'Começar ou parar a avaliação']] as const;
@@ -403,7 +414,28 @@ export function App() {
     });
   }, [activeDocument, playback, assessment.locksTempo]);
 
-  const review = useNoteReview(selectedEntry, isLabMode ? null : activeDocument, updateStudy);
+  const parts = useMemo(() => (activeDocument ? readParts(activeDocument) : []), [activeDocument]);
+  /** A part is known by its name and place, so that what is used is always how it is now. */
+  const findPart = (key: PartKey | null) =>
+    (key && parts.find(({ name, start }) => name === key.name && start === key.start)) || null;
+  const [scopeKey, setScopeKey] = useState<PartKey | null>(null);
+  const [copiedKey, setCopiedKey] = useState<PartKey | null>(null);
+  const scope = reviewOpen ? findPart(scopeKey) : null;
+  const copiedPart = findPart(copiedKey);
+  useEffect(() => {
+    setScopeKey(null);
+    setCopiedKey(null);
+  }, [selectedId]);
+  useEffect(() => {
+    if (!reviewOpen) setScopeKey(null);
+  }, [reviewOpen]);
+
+  const review = useNoteReview(
+    selectedEntry,
+    isLabMode ? null : activeDocument,
+    updateStudy,
+    scope,
+  );
   const canReview =
     hasLocalServer &&
     route.page === 'practice' &&
@@ -485,6 +517,139 @@ export function App() {
       ? { start: loop.startMeasure, end: loop.endMeasure }
       : null;
 
+  const { measures: reviewed } = review;
+  const picked =
+    isReviewing && reviewed.length > 0
+      ? { start: reviewed[0], end: reviewed[reviewed.length - 1] }
+      : null;
+  const target = partTarget(parts, selectedMeasures, picked);
+  const canMarkParts = hasLocalServer && !isLabMode;
+  // In a short study there is no use for parts until a stretch is chosen
+  const showsParts =
+    !isLabMode &&
+    activeDocument !== null &&
+    (parts.length > 0 ||
+      (canMarkParts && (target.range !== null || activeDocument.measures.length >= 8)));
+
+  const practiceRef = useRef<HTMLElement | null>(null);
+  usePinnedPanels(practiceRef, route.page === 'practice');
+
+  const pickPart = ({ start, end }: MeasureRange) => {
+    if (assessment.locksTempo) return;
+    if (selectedMeasures?.start === start && selectedMeasures.end === end) {
+      handleResetLoop();
+      return;
+    }
+    playback.setLoop({ enabled: true, startMeasure: start, endMeasure: end });
+    playback.seekMeasure(start);
+    // Under review, the tools for the part are used next
+    if (!isReviewing) scrollToMeasure(start);
+  };
+
+  const openReviewOf = (part: Part) => {
+    setReviewOpen(true);
+    setAssessmentOpen(false);
+    playback.setLoop({ enabled: true, startMeasure: part.start, endMeasure: part.end });
+  };
+
+  /** Goes to the first doubt of a part and stays in it, or lets go of it. */
+  const reviewPart = (part: Part) => {
+    if (scope === part) return setScopeKey(null);
+    openReviewOf(part);
+    setScopeKey(part);
+    if (!activeDocument) return;
+    const size = measureTicks(activeDocument.time);
+    const isInside = (tick: number) => tick >= part.start * size && tick < (part.end + 1) * size;
+    const first =
+      review.marks.find(isInside) ??
+      readNoteLine(activeDocument).find((note) => isInside(note.start))?.start;
+    if (first === undefined) return;
+    review.select(first);
+    scrollToMeasure(Math.floor(first / size));
+  };
+
+  const selectPart = (part: Part) => {
+    openReviewOf(part);
+    review.selectMeasures(part.start, part.end);
+  };
+
+  const pasteAt = (start: number) =>
+    copiedPart && activeDocument
+      ? pasteTarget(copiedPart, start, activeDocument.measures.length)
+      : null;
+
+  const pasteCopied = async (start: number) => {
+    const place = pasteAt(start);
+    if (!copiedPart || !place) return;
+    const saved = await review.change((yaml, current) => pastePart(yaml, current, copiedPart, start));
+    // Ready to be heard
+    if (saved) {
+      playback.setLoop({ enabled: true, startMeasure: start, endMeasure: place.range.end });
+      playback.seekMeasure(start);
+    }
+  };
+
+  const pasteStart = picked?.start ?? selectedMeasures?.start;
+  /** The part itself, or where it was just pasted: not a place to paste it. */
+  const isCopyThere = parts.some(
+    ({ name, start }) => name === copiedPart?.name && start === pasteStart,
+  );
+
+  const [menu, setMenu] = useState<(ScorePlace & { byKeyboard?: boolean }) | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  // What it is about is gone
+  useEffect(closeMenu, [closeMenu, route.page, selectedId, isReviewing]);
+
+  const openMenu = (place: ScorePlace) => {
+    const { tick } = place;
+    // On one of the selected notes, the menu is about all of them
+    const isSelected = review.spans.some(
+      ({ start, length }) => tick !== null && tick >= start && tick < start + length,
+    );
+    if (tick !== null && !isSelected) review.select(tick);
+    setMenu(place);
+  };
+
+  useEffect(() => {
+    if (!isReviewing || reviewedStart === undefined || !activeDocument) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey)) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('input, textarea, select, [role="dialog"], [role="menu"]')) return;
+      const mark = window.document.querySelector('.score-card .note-mark.is-selected');
+      if (!mark) return;
+      e.preventDefault();
+      const { left, top, height } = mark.getBoundingClientRect();
+      setMenu({
+        measure: Math.floor(reviewedStart / measureTicks(activeDocument.time)),
+        tick: reviewedStart,
+        x: left,
+        y: top + height / 2,
+        byKeyboard: true,
+      });
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isReviewing, reviewedStart, activeDocument]);
+
+  const playFrom = (index: number) => {
+    const { enabled, startMeasure, endMeasure } = playback.loop;
+    if (enabled && (index < startMeasure || index > endMeasure)) handleResetLoop();
+    playback.stop();
+    playback.play(index, { skipCountIn: true });
+  };
+
+  const toggleMeasureLoop = (index: number) => {
+    if (selectedMeasures?.start === index && selectedMeasures.end === index) handleResetLoop();
+    else {
+      playback.setLoop({ enabled: true, startMeasure: index, endMeasure: index });
+      playback.seekMeasure(index);
+    }
+  };
+
+  const markPart = (range: MeasureRange, name: string | null) =>
+    void review.change((yaml, current) => setPart(yaml, current, range, name));
+
   const practiceViews = activeDocument && (
     <>
       {scaffolding.showFretboard && activeDocument.instrumentProfile.family === 'piano' && (
@@ -511,6 +676,50 @@ export function App() {
         />
       )}
 
+      {showsParts && (
+        <PartsBar
+          key={selectedId}
+          document={activeDocument}
+          parts={parts}
+          activeMeasureIndex={playback.snapshot.currentMeasureIndex}
+          loop={selectedMeasures}
+          locked={assessment.locksTempo}
+          onPick={pickPart}
+          onPlayFrom={playFrom}
+          editing={
+            canMarkParts
+              ? {
+                  ...target,
+                  busy: review.busy || assessment.isBusy,
+                  // The panel of the review shows these two when it is open
+                  error: isReviewing ? null : review.error,
+                  onUndo: isReviewing || !review.undo ? undefined : () => void review.undo?.(),
+                  onMark: markPart,
+                  notes: canReview
+                    ? {
+                        reviewed: scope,
+                        onReview: reviewPart,
+                        onSelect: selectPart,
+                        onApply: (copies) =>
+                          void review.change((yaml, current) => copyMeasures(yaml, current, copies)),
+                        onCopy: setCopiedKey,
+                        copied: copiedPart && {
+                          part: copiedPart,
+                          target:
+                            pasteStart === undefined || isCopyThere ? null : pasteAt(pasteStart),
+                          placeAt: (start) =>
+                            pasteTarget(copiedPart, start, activeDocument.measures.length),
+                          onPaste: (start) => void pasteCopied(start),
+                          onClear: () => setCopiedKey(null),
+                        },
+                      }
+                    : undefined,
+                }
+              : undefined
+          }
+        />
+      )}
+
       <ScoreView
         document={activeDocument}
         scaffolding={scaffolding}
@@ -524,6 +733,7 @@ export function App() {
         loopStart={playback.loop.startMeasure}
         loopEnd={playback.loop.endMeasure}
         onMeasureClick={handleMeasureClick}
+        onMenu={openMenu}
         onResetLoop={handleResetLoop}
         review={
           isReviewing
@@ -652,7 +862,7 @@ export function App() {
           )}
 
           {route.page === 'practice' && (
-            <main className="workspace-main">
+            <main className="workspace-main" ref={practiceRef}>
               {selectedEntry ? (
                 <>
                   <StudyHeader
@@ -693,6 +903,7 @@ export function App() {
                       review={review}
                       onGoTo={goToNote}
                       onListen={listenToNote}
+                      scope={scope ? { name: scope.name, onLeave: () => setScopeKey(null) } : undefined}
                       onClose={() => setReviewOpen(false)}
                     />
                   )}
@@ -771,6 +982,37 @@ export function App() {
                   ? ASSESSMENT_SHORTCUTS
                   : undefined
           }
+        />
+      )}
+
+      {menu && activeDocument && activeDocument.measures[menu.measure] && (
+        <ScoreMenu
+          key={`${menu.x},${menu.y}`}
+          document={activeDocument}
+          place={menu}
+          byKeyboard={menu.byKeyboard}
+          review={isReviewing ? review : null}
+          loop={selectedMeasures}
+          locked={assessment.locksTempo || assessment.isBusy}
+          parts={parts}
+          markable={canMarkParts ? target.range : null}
+          part={
+            (canReview &&
+              parts.find(({ start, end }) => menu.measure >= start && menu.measure <= end)) ||
+            null
+          }
+          paste={
+            copiedPart && canReview
+              ? { name: copiedPart.name, ...pasteAt(menu.measure)! }
+              : null
+          }
+          onCopyPart={setCopiedKey}
+          onPastePart={(start) => void pasteCopied(start)}
+          onPlayFrom={playFrom}
+          onToggleLoop={toggleMeasureLoop}
+          onListen={listenToNote}
+          onMark={markPart}
+          onClose={closeMenu}
         />
       )}
 

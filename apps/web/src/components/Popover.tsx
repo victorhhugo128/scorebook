@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 
 export interface PopoverProps {
   /** Content of the button that opens the panel. */
@@ -9,6 +9,9 @@ export interface PopoverProps {
   buttonClassName?: string;
   side?: 'top' | 'bottom';
   align?: 'start' | 'end';
+  /** With `onOpenChange`, for something else to open it as well. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   children: React.ReactNode | ((close: () => void) => React.ReactNode);
 }
 
@@ -20,9 +23,19 @@ export const Popover: React.FC<PopoverProps> = ({
   buttonClassName = 'btn',
   side = 'bottom',
   align = 'end',
+  open: givenOpen,
+  onOpenChange,
   children,
 }) => {
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = givenOpen ?? ownOpen;
+  const setOpen = useCallback(
+    (next: boolean) => {
+      setOwnOpen(next);
+      onOpenChange?.(next);
+    },
+    [onOpenChange],
+  );
   const rootRef = useRef<HTMLDivElement | null>(null);
   const buttonRef = useRef<HTMLButtonElement | null>(null);
 
@@ -42,7 +55,7 @@ export const Popover: React.FC<PopoverProps> = ({
       document.removeEventListener('pointerdown', onPointerDown);
       document.removeEventListener('keydown', onKeyDown);
     };
-  }, [open]);
+  }, [open, setOpen]);
 
   return (
     <div className="popover" ref={rootRef}>
@@ -53,7 +66,7 @@ export const Popover: React.FC<PopoverProps> = ({
         aria-expanded={open}
         aria-haspopup="dialog"
         title={title}
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => setOpen(!open)}
       >
         {trigger}
       </button>

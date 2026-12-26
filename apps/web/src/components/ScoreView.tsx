@@ -72,6 +72,8 @@ export interface ScoreViewProps {
   loopStart: number;
   loopEnd: number;
   onMeasureClick: (measureIndex: number, shiftKey: boolean) => void;
+  /** The right button, or a long touch, on a measure. */
+  onMenu?: (place: ScorePlace) => void;
   onResetLoop: () => void;
   /** While the notes are being reviewed, a click picks a note instead of a measure. */
   review?: ScoreReview;
@@ -80,6 +82,14 @@ export interface ScoreViewProps {
 }
 
 /** What a click does: picks one note, adds or takes it out (Ctrl), or goes up to it (Shift). */
+/** Where a menu was asked for: a measure and, under review, the note or rest under the pointer. */
+export interface ScorePlace {
+  measure: number;
+  tick: number | null;
+  x: number;
+  y: number;
+}
+
 export type NotePick = 'only' | 'toggle' | 'range';
 
 export interface ScoreReview {
@@ -96,6 +106,18 @@ export interface ScoreReview {
 const DRAG_PX = 4;
 /** How far from the middle of a note it can still be grabbed. */
 const GRAB_PX = 16;
+
+/** The note or rest at a pixel of a measure, if there is one close enough. */
+function figureNear(points: readonly PlacedTick[], x: number): PlacedTick | null {
+  // The last point is the barline
+  const figures = points.slice(0, -1);
+  const distance = (p: PlacedTick) => Math.abs(p.x - x);
+  const nearest = figures.reduce<PlacedTick | null>(
+    (a, b) => (a && distance(a) <= distance(b) ? a : b),
+    null,
+  );
+  return nearest && distance(nearest) <= GRAB_PX ? nearest : null;
+}
 
 interface NoteDrag {
   /** Every note that goes along, and the one under the pointer. */
@@ -1249,6 +1271,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
   loopStart,
   loopEnd,
   onMeasureClick,
+  onMenu,
   onResetLoop,
   review,
   verdicts,
@@ -1349,12 +1372,8 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
     if (!review || e.button !== 0 || e.shiftKey || e.ctrlKey || e.metaKey) return;
     const place = placeUnder(e.target as Element, e.clientX);
     if (!place) return;
-    // The last point is the barline
-    const figures = place.points.slice(0, -1);
-    if (figures.length === 0) return;
-    const distance = (p: PlacedTick) => Math.abs(p.x - place.x);
-    const figure = figures.reduce((a, b) => (distance(b) < distance(a) ? b : a));
-    if (distance(figure) > GRAB_PX) return;
+    const figure = figureNear(place.points, place.x);
+    if (!figure) return;
     const tick = place.index * ticks + figure.tick;
     const note = noteAt(readNoteLine(document), tick);
     if (!note) return;
@@ -1368,6 +1387,23 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
       moved: false,
       ticks: 0,
     };
+  };
+
+  const openMenu = (e: React.MouseEvent) => {
+    const target = e.target as Element;
+    const measure = target.closest<HTMLElement>('[data-measure]')?.dataset.measure;
+    if (!onMenu || measure === undefined) return;
+    e.preventDefault();
+    const place =
+      review && !target.closest('.score-measure-header') ? placeUnder(target, e.clientX) : null;
+    const figure = place && figureNear(place.points, place.x);
+    const index = Number(measure);
+    onMenu({
+      measure: index,
+      tick: figure ? index * ticks + figure.tick : null,
+      x: e.clientX,
+      y: e.clientY,
+    });
   };
 
   const dragNote = (e: PointerEvent) => {
@@ -1498,7 +1534,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
         )}
       </div>
 
-      <div className="score-viewport" ref={containerRef}>
+      <div className="score-viewport" ref={containerRef} onContextMenu={openMenu}>
         {asChart ? (
           <ChordChart
             document={document}
