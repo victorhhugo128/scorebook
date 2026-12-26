@@ -162,6 +162,26 @@ describe('song from a recording', () => {
     });
   });
 
+  it('writes two notes struck together on strings within reach, to be checked', () => {
+    const song = write([
+      heard(0, 4, 31, { second: 47 }),
+      heard(4, 4, 33, { second: 40 }),
+      heard(8, 8, 38),
+    ]);
+    expect(song.rows).toEqual(['G1/4+B2 A1+E2 D2/2']);
+    expect(reviewMarks(song.document)).toEqual([0, 48]);
+    for (const { chordNotes, position } of song.document.measures[0].events.slice(0, 2)) {
+      const [other] = chordNotes!;
+      expect(other.position!.string).not.toBe(position!.string);
+      const frets = [position!.fret, other.position!.fret].filter((fret) => fret > 0);
+      expect(Math.max(...frets) - Math.min(...frets)).toBeLessThanOrEqual(4);
+    }
+    // No hand could play these two, so the lower one stays, still in doubt
+    const far = write([heard(0, 16, 29, { second: 50 })]);
+    expect(far.rows).toEqual(['F1/1']);
+    expect(far.review).toBe(1);
+  });
+
   it('works in other time signatures and refuses silence', () => {
     expect(write([heard(0, 12, 38), heard(12, 12, 40)], '3/4').rows).toEqual(['D2/2.', 'E2/2.']);
     expect(() => write([])).toThrow();
