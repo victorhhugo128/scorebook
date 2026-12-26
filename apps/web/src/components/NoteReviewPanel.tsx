@@ -311,6 +311,9 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
   const place = single?.position && `${single.position.string}${single.position.fret}`;
   const swap = swapLabel(notes);
   const isDead = notes.every((note) => note.kind === 'ghost');
+  const doubtful = notes.filter(({ start, length }) =>
+    marks.some((mark) => mark >= start && mark < start + length),
+  ).length;
 
   // A list keeps the focus after the mouse picks something, and would take the next arrow keys
   const byMouse = useRef(false);
@@ -454,7 +457,26 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
       }}
     >
       <div className="review-row">
-        <strong className="review-title">{selectionLabel(doc, review)}</strong>
+        <div className="review-title">
+          <strong>{selectionLabel(doc, review)}</strong>
+          {doubtful > 0 && (
+            <span className="review-doubt">
+              {several ? `${doubtful} ${doubtful === 1 ? 'duvidosa' : 'duvidosas'}` : 'duvidosa'}
+            </span>
+          )}
+        </div>
+        {/* Before the others, so that they stay in place when it shows up */}
+        {copied.length > 0 && (
+          <button
+            type="button"
+            className="btn"
+            disabled={busy || review.spans.length === 0}
+            title="Clique na nota ou pausa onde a cópia deve começar e cole (Ctrl + V)"
+            onClick={() => void paste()}
+          >
+            {copied.length === 1 ? 'Colar nota' : `Colar ${copied.length} notas`}
+          </button>
+        )}
         <button
           type="button"
           className="btn"
@@ -464,6 +486,20 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
         >
           <Icon name="play" />
           Ouvir trecho
+        </button>
+        <button
+          type="button"
+          className="btn review-skip"
+          disabled={nextMark === null}
+          title={
+            doubtful > 0
+              ? 'Ir para a próxima dúvida sem confirmar esta'
+              : 'Ir para a próxima nota marcada para conferir'
+          }
+          onClick={() => nextMark !== null && onGoTo(nextMark)}
+        >
+          {doubtful > 0 ? 'Pular' : 'Ir para a dúvida'}
+          <Icon name="next" />
         </button>
         {rest ? (
           <button
@@ -487,32 +523,12 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
             {several ? 'Estão certas' : 'Está certa'}
           </button>
         )}
-        <button
-          type="button"
-          className="btn"
-          disabled={nextMark === null}
-          title={
-            marks.length === 0
-              ? 'Nenhuma nota marcada para conferir'
-              : `${marks.length} ${marks.length === 1 ? 'nota marcada' : 'notas marcadas'} para conferir`
-          }
-          onClick={() => nextMark !== null && onGoTo(nextMark)}
-        >
-          <Icon name="next" />
-          Próxima dúvida
-          {marks.length > 0 && <span className="review-count">{marks.length}</span>}
-        </button>
-        {copied.length > 0 && (
-          <button
-            type="button"
-            className="btn"
-            disabled={busy || review.spans.length === 0}
-            title="Clique na nota ou pausa onde a cópia deve começar e cole (Ctrl + V)"
-            onClick={() => void paste()}
-          >
-            {copied.length === 1 ? 'Colar nota' : `Colar ${copied.length} notas`}
-          </button>
-        )}
+        <span className="review-count">
+          {marks.length === 0
+            ? 'Nenhuma dúvida'
+            : `${marks.length} ${marks.length === 1 ? 'dúvida' : 'dúvidas'}`}
+        </span>
+        <span className="review-divider" />
         <button
           type="button"
           className="btn btn-quiet btn-icon"

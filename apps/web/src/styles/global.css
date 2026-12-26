@@ -2710,7 +2710,31 @@ kbd {
 }
 
 .review-title {
+  display: flex;
+  align-items: center;
   flex: 1 1 200px;
+  gap: 8px;
+}
+
+.review-doubt {
+  padding: 1px 8px;
+  border-radius: var(--radius-full);
+  background: var(--epart-ui-warning-bg);
+  color: var(--epart-ui-warning);
+  font-size: var(--text-s);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* As wide with one text as with the other */
+.review-skip {
+  min-width: 146px;
+}
+
+.review-divider {
+  width: 1px;
+  height: 20px;
+  background: var(--epart-ui-border-strong);
 }
 
 /* Far from the tools in constant use */
