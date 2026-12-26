@@ -1,0 +1,111 @@
+import {
+  eventTones,
+  measureTicks,
+  readNoteLine,
+  TICKS_PER_QUARTER,
+  toTicks,
+  type EpartDocument,
+} from '@epart/core';
+
+/** A note of the score that the player has to strike. */
+export interface ScoreNote {
+  measureIndex: number;
+  /** Where it begins in the measure, in quarter notes. */
+  beat: number;
+  /** The figures that write it, tied ones included. */
+  eventIds: string[];
+  /** Any of these pitches will do; none for a dead note. */
+  midis: number[];
+  /** Hammered, pulled or slid into: it has no attack of its own. */
+  legato: boolean;
+}
+
+/** The notes that begin in a measure, and the one it receives from the measure before. */
+export interface MeasureNotes {
+  notes: ScoreNote[];
+  held: ScoreNote | null;
+}
+
+const LEGATO = ['h', 'p', '/', '\\'];
+
+/** Only one note at a time can be recognized, so chords and keyboards are left out. */
+export function canAssess(doc: EpartDocument): boolean {
+  return (
+    doc.instrumentProfile.family === 'bass' &&
+    doc.measures.some((m) => m.events.some((e) => e.kind !== 'rest'))
+  );
+}
+
+export function scoreNotes(doc: EpartDocument): MeasureNotes[] {
+  const size = measureTicks(doc.time);
+  const measures = doc.measures.map((): MeasureNotes => ({ notes: [], held: null }));
+  const events = doc.measures.flatMap((measure) =>
+    measure.events
+      .filter((event) => event.kind !== 'rest')
+      .map((event) => ({ event, tick: measure.index * size + toTicks(event.startBeat) })),
+  );
+  let next = 0;
+  for (const line of readNoteLine(doc)) {
+    const figures = [];
+    const end = line.start + line.length;
+    while (next < events.length && events[next].tick < end) figures.push(events[next++].event);
+    if (figures.length === 0) continue;
+    const measureIndex = Math.floor(line.start / size);
+    const note: ScoreNote = {
+      measureIndex,
+      beat: (line.start % size) / TICKS_PER_QUARTER,
+      eventIds: figures.map((event) => event.id),
+      midis:
+        line.kind === 'ghost'
+          ? []
+          : eventTones(figures[0]).flatMap((tone) => (tone.midi === undefined ? [] : [tone.midi])),
+      legato: line.techniques.some((t) => LEGATO.includes(t)),
+    };
+    measures[measureIndex].notes.push(note);
+    for (let i = measureIndex + 1; i * size < end && i < measures.length; i++) {
+      measures[i].held = note;
+    }
+  }
+  return measures;
+}
+
+/** Which measure is played when, as the player hears it. */
+export interface PlayedMeasure {
+  measureIndex: number;
+  startTime: number;
+  secPerQuarter: number;
+}
+
+export interface ExpectedNote extends ScoreNote {
+  /** Order in the take. */
+  index: number;
+  time: number;
+}
+
+/**
+ * The notes of the measures played, in order. One held from the measure before is only struck again
+ * when the music begins on it.
+ */
+export function expectedNotes(
+  score: readonly MeasureNotes[],
+  played: readonly PlayedMeasure[],
+): ExpectedNote[] {
+  const expected: ExpectedNote[] = [];
+  played.forEach(({ measureIndex, startTime, secPerQuarter }, i) => {
+    const measure = score[measureIndex];
+    if (!measure) return;
+    const continues = i > 0 && played[i - 1].measureIndex === measureIndex - 1;
+    const struck =
+      measure.held && !continues
+        ? [{ ...measure.held, measureIndex, beat: 0, legato: false }, ...measure.notes]
+        : measure.notes;
+    for (const note of struck) {
+      expected.push({
+        ...note,
+        index: expected.length,
+        time: startTime + note.beat * secPerQuarter,
+      });
+    }
+  });
+  return expected;
+}

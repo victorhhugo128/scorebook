@@ -15,8 +15,8 @@ export function useProgress(
   snapshot: PlaybackSnapshot,
   measureCount: number,
 ): ProgressLog {
-  const { sessions } = usePractice();
-  const log = useMemo(() => progressByStudy(sessions), [sessions]);
+  const { sessions, takes } = usePractice();
+  const log = useMemo(() => progressByStudy(sessions, takes), [sessions, takes]);
   const isPlaying = snapshot.status === 'playing';
 
   useEffect(() => {

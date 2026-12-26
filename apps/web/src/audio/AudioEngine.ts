@@ -3,6 +3,7 @@ import {
   eventTones,
   generateBackingEvents,
   generateGuideBassEvents,
+  recordedMeasure,
   type BackingTrackEvents,
   type ChordSegment,
   type CompInstrument,
@@ -14,6 +15,8 @@ import {
   type TimeScaleMultiplier,
 } from '@epart/core';
 import { DrumSynth, replaceVoiceBus } from './DrumSynth';
+import { boostFor, peaksOf, usualPeak } from '../recording-preview';
+import { stretch } from './time-stretch';
 
 export type PlaybackStatus = 'stopped' | 'playing' | 'paused';
 
@@ -21,9 +24,12 @@ export interface MixerState {
   bass: number;
   comp: number;
   drums: number;
+  /** The player's own recording of the song, when there is one. */
+  recording: number;
   muteBass: boolean;
   muteComp: boolean;
   muteDrums: boolean;
+  muteRecording: boolean;
 }
 
 export interface LoopConfig {
@@ -60,6 +66,21 @@ export interface PlaybackSnapshot {
   soundfontStatus: 'idle' | 'loading' | 'ready' | 'fallback';
 }
 
+/** A measure about to sound, on the clock of the audio context. */
+export interface ScheduledMeasure {
+  measureIndex: number;
+  startTime: number;
+  secPerQuarter: number;
+}
+
+export interface PlayOptions {
+  skipCountIn?: boolean;
+  /** Counts in even when the player turned that off. */
+  forceCountIn?: boolean;
+  /** Stops at the end of the loop instead of going around. */
+  once?: boolean;
+}
+
 interface ScheduledMeasureSpan {
   /** Document and bass line this measure was scheduled from (may differ from the live ones after a swap). */
   doc: EpartDocument;
@@ -69,11 +90,17 @@ interface ScheduledMeasureSpan {
   startTime: number;
   endTime: number;
   quarterBeats: number;
+  /** Where in the measure the music began, when it began in the middle of it. */
+  fromBeat: number;
   bpm: number;
   effectiveBpm: number;
   timeScale: TimeScaleMultiplier;
   loopIteration: number;
 }
+
+/** A real bass is brighter than the one that plays the tab, and covers it at the same level. */
+const RECORDING_PEAK = 0.3;
+const RECORDING_SAMPLE_RATE = 44100;
 
 /** Sound of the player's own instrument. */
 const LEAD_SOUNDS: Record<InstrumentId, { name: string; volume: number }> = {
@@ -99,6 +126,7 @@ const SCHEDULER_INTERVAL_MS = 25;
 /** Extra time listeners get, before the loop's first measure is scheduled, to swap the document. */
 const LOOP_WRAP_LEAD_SEC = 0.25;
 const EPSILON = 1e-4;
+const RECORDING_FADE_SEC = 0.006;
 
 export class AudioEngine {
   private ctx: AudioContext | null = null;
@@ -106,11 +134,13 @@ export class AudioEngine {
   private bassGain: GainNode | null = null;
   private compGain: GainNode | null = null;
   private drumsGain: GainNode | null = null;
+  private recordingGain: GainNode | null = null;
   private countInGain: GainNode | null = null;
   // Synthesized voices go through these buses, replaced on stop to cut what is scheduled
   private bassVoices: GainNode | null = null;
   private compVoices: GainNode | null = null;
   private countInVoices: GainNode | null = null;
+  private recordingVoices: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private drumSynth: DrumSynth | null = null;
 
@@ -127,6 +157,12 @@ export class AudioEngine {
   private guideBassEvents: Map<number, ResolvedNoteEvent[]> = new Map();
   private status: PlaybackStatus = 'stopped';
 
+  /** The boost brings any recording to a level where the tab is still heard. */
+  private recording: { file: string; buffer: AudioBuffer; boost: number } | null = null;
+  private recordingRequest: string | null = null;
+  /** Measure whose first note is already sounding, held from the one before. */
+  private heldIntoMeasure: number | null = null;
+
   private bpm = 80;
   private timeScale: TimeScaleMultiplier = 1;
   private countInEnabled = true;
@@ -141,8 +177,10 @@ export class AudioEngine {
     comp: 0.7,
     drums: 0.65,
     muteBass: false,
+    recording: 0.8,
     muteComp: false,
     muteDrums: false,
+    muteRecording: false,
   };
 
   // Scheduler cursor state
@@ -153,6 +191,8 @@ export class AudioEngine {
   private scheduledEndStopTime: number | null = null;
   private loopIteration = 1;
   private loopWrapPending = false;
+  private playingOnce = false;
+  private leadSilenced = false;
   /** Last automatic tempo step, undone when the pass that triggered it is replayed. */
   private lastRampStep: { from: number; to: number } | null = null;
   private spans: ScheduledMeasureSpan[] = [];
@@ -160,10 +200,16 @@ export class AudioEngine {
   // Last paused/stopped position for display & resume
   private idleMeasureIndex = 0;
   private idleBeat = 0;
+  /** Place inside a measure picked by the player, where the music will begin. */
+  private cue: { measureIndex: number; beat: number } | null = null;
+  /** What to leave out of the first measure when the music begins inside it. */
+  private firstBeat = 0;
 
   private onBpmChange?: (bpm: number) => void;
   private onStatusChange?: (status: PlaybackStatus) => void;
   private onLoopWrap?: (iteration: number) => void;
+  /** Told of each measure as it is scheduled, the count-in left out. */
+  public onMeasureScheduled: ((measure: ScheduledMeasure) => void) | null = null;
 
   constructor(callbacks?: {
     onBpmChange?: (bpm: number) => void;
@@ -188,7 +234,37 @@ export class AudioEngine {
     });
   }
 
+  /**
+   * Fetches the recording as soon as its song is opened, since a long one takes a while to be
+   * ready; without it, the rest plays as usual.
+   */
+  private async loadRecording(): Promise<void> {
+    const file = this.doc?.recording?.file ?? null;
+    if (!file || this.recordingRequest === file) return;
+    this.recordingRequest = file;
+    this.recording = null;
+    try {
+      const res = await fetch(`/api/recordings/${encodeURIComponent(file)}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      // Unlike the context that plays, this one may exist before the player touches the page
+      const decoder = new window.OfflineAudioContext(1, 1, RECORDING_SAMPLE_RATE);
+      const buffer = await decoder.decodeAudioData(await res.arrayBuffer());
+      if (this.recordingRequest !== file) return;
+      const slices = Math.max(1, Math.ceil((buffer.length / buffer.sampleRate) * 200));
+      const channels = Array.from({ length: buffer.numberOfChannels }, (_, i) =>
+        usualPeak(peaksOf(buffer.getChannelData(i), slices)),
+      );
+      this.recording = { file, buffer, boost: boostFor(Math.max(...channels), RECORDING_PEAK) };
+      this.applyMixerGains();
+      this.joinRecording();
+    } catch {
+      // Tried again the next time the song is played
+      if (this.recordingRequest === file) this.recordingRequest = null;
+    }
+  }
+
   private rebuildDerivedTracks(): void {
+    void this.loadRecording();
     // Offline or blocked: the synthesizer keeps playing
     void this.loadLeadSound().catch(() => undefined);
     if (!this.doc) {
@@ -230,9 +306,11 @@ export class AudioEngine {
       this.stop();
     }
     this.doc = doc;
+    void this.loadRecording();
     this.rebuildDerivedTracks();
     this.idleMeasureIndex = 0;
     this.idleBeat = 0;
+    this.cue = null;
     this.loopIteration = 1;
     if (doc) {
       this.bpm = doc.tempo.default;
@@ -285,6 +363,10 @@ export class AudioEngine {
     const start = Math.max(0, Math.min(maxIdx, loop.startMeasure));
     const end = Math.max(start, Math.min(maxIdx, loop.endMeasure));
     this.loop = { enabled: loop.enabled, startMeasure: start, endMeasure: end };
+    // Choosing another stretch takes the player there
+    if (this.cue && loop.enabled && (this.cue.measureIndex < start || this.cue.measureIndex > end)) {
+      this.cue = null;
+    }
   }
 
   public setRamp(ramp: RampConfig): void {
@@ -300,8 +382,36 @@ export class AudioEngine {
     this.applyMixerGains();
   }
 
+  /** Leaves the lead instrument and the recording out, whatever the mixer says. */
+  public silenceLead(silenced: boolean): void {
+    this.leadSilenced = silenced;
+    this.applyMixerGains();
+  }
+
   public getStatus(): PlaybackStatus {
     return this.status;
+  }
+
+  /** Beat picked inside the current measure, if any. */
+  public getCuedBeat(): number | undefined {
+    return this.cue?.beat;
+  }
+
+  /** The context everything sounds in, whose clock the scheduled measures use. */
+  public getContext(): AudioContext {
+    return this.ensureContext();
+  }
+
+  /** Plays only clicks and tells when each one sounds. */
+  public playClicks(bpm: number, count: number): number[] {
+    this.stop();
+    const start = this.ensureContext().currentTime + 0.2;
+    const times = Array.from({ length: count }, (_, i) => start + (i * 60) / bpm);
+    times.forEach((time, i) => {
+      const voice = i % 4 === 0 ? 'click_accent' : 'click';
+      this.drumSynth?.trigger(voice, time, 0.9, this.countInVoices ?? undefined);
+    });
+    return times;
   }
 
   private getEffectiveBpm(): number {
@@ -328,12 +438,14 @@ export class AudioEngine {
       this.bassGain = this.ctx.createGain();
       this.compGain = this.ctx.createGain();
       this.drumsGain = this.ctx.createGain();
+      this.recordingGain = this.ctx.createGain();
       this.countInGain = this.ctx.createGain();
       this.countInGain.gain.value = 0.72;
 
       this.bassGain.connect(this.masterGain);
       this.compGain.connect(this.masterGain);
       this.drumsGain.connect(this.masterGain);
+      this.recordingGain.connect(this.masterGain);
       this.countInGain.connect(this.masterGain);
       this.masterGain.connect(compressor);
       compressor.connect(this.ctx.destination);
@@ -344,6 +456,7 @@ export class AudioEngine {
       this.applyMixerGains();
       this.initSoundfontsLazy();
     }
+    void this.loadRecording();
 
     if (this.ctx.state === 'suspended') {
       void this.ctx.resume();
@@ -407,35 +520,50 @@ export class AudioEngine {
   private applyMixerGains(): void {
     if (!this.ctx || !this.bassGain || !this.compGain || !this.drumsGain) return;
     const now = this.ctx.currentTime;
-    const bVal = this.mixer.muteBass ? 0 : this.mixer.bass;
+    const bVal = this.mixer.muteBass || this.leadSilenced ? 0 : this.mixer.bass;
     const cVal = this.mixer.muteComp ? 0 : this.mixer.comp;
     const dVal = this.mixer.muteDrums ? 0 : this.mixer.drums;
 
     this.bassGain.gain.setTargetAtTime(bVal, now, 0.015);
     this.compGain.gain.setTargetAtTime(cVal, now, 0.015);
     this.drumsGain.gain.setTargetAtTime(dVal, now, 0.015);
+    this.recordingGain?.gain.setTargetAtTime(
+      this.mixer.muteRecording || this.leadSilenced
+        ? 0
+        : this.mixer.recording * (this.recording?.boost ?? 1),
+      now,
+      0.015,
+    );
   }
 
-  public play(fromMeasureIndex?: number, options?: { skipCountIn?: boolean }): void {
+  public play(fromMeasureIndex?: number, options?: PlayOptions): void {
     if (!this.doc || this.doc.measures.length === 0) return;
     const ctx = this.ensureContext();
 
     this.clearScheduler();
     this.stopActiveVoices();
 
+    const cue = fromMeasureIndex === undefined ? this.cue : null;
+    this.cue = null;
     const startMeasure =
       fromMeasureIndex !== undefined
         ? Math.max(0, Math.min(this.doc.measures.length - 1, fromMeasureIndex))
-        : this.status === 'paused'
-          ? this.idleMeasureIndex
-          : this.loop.enabled
-            ? this.loop.startMeasure
-            : 0;
+        : cue
+          ? cue.measureIndex
+          : this.status === 'paused'
+            ? this.idleMeasureIndex
+            : this.loop.enabled
+              ? this.loop.startMeasure
+              : 0;
 
+    // Who picks a note wants to hear it, not to wait for a whole measure of clicks
     const shouldCountIn =
-      !options?.skipCountIn && this.countInEnabled && this.status !== 'paused';
+      options?.forceCountIn ||
+      (!options?.skipCountIn && this.countInEnabled && this.status !== 'paused' && !cue);
+    this.playingOnce = options?.once ?? false;
 
     this.spans = [];
+    this.heldIntoMeasure = null;
     this.loopWrapPending = false;
     this.scheduledEndStopTime = null;
     this.nextMeasureIndex = startMeasure;
@@ -444,7 +572,10 @@ export class AudioEngine {
       this.loopIteration = 1;
     }
 
-    this.nextMeasureStartTime = ctx.currentTime + 0.06;
+    // A measure entered in the middle counts as having begun before
+    this.firstBeat = cue?.beat ?? 0;
+    this.nextMeasureStartTime =
+      ctx.currentTime + 0.06 - (this.firstBeat * 60) / this.getEffectiveBpm();
     this.setStatus('playing');
 
     this.scheduleTick();
@@ -483,6 +614,7 @@ export class AudioEngine {
     this.clearScheduler();
     this.stopActiveVoices();
     this.spans = [];
+    this.cue = null;
     this.scheduledEndStopTime = null;
     this.loopIteration = 1;
     this.idleMeasureIndex = this.loop.enabled ? this.loop.startMeasure : 0;
@@ -490,14 +622,16 @@ export class AudioEngine {
     this.setStatus('stopped');
   }
 
-  public seekMeasure(measureIndex: number): void {
+  /** Goes to a measure or, with a beat (in quarters), to a place inside it. */
+  public seekMeasure(measureIndex: number, beat?: number): void {
     if (!this.doc) return;
     const clamped = Math.max(0, Math.min(this.doc.measures.length - 1, measureIndex));
     this.idleMeasureIndex = clamped;
-    this.idleBeat = 0;
+    this.idleBeat = Math.max(0, Math.min(this.doc.time.quarterBeats - EPSILON, beat ?? 0));
+    this.cue = beat === undefined ? null : { measureIndex: clamped, beat: this.idleBeat };
     if (this.status === 'playing') {
       this.status = 'stopped';
-      this.play(clamped);
+      this.play(this.cue ? undefined : clamped);
     }
   }
 
@@ -528,6 +662,9 @@ export class AudioEngine {
     this.bassVoices = replaceVoiceBus(this.ctx, this.bassVoices, this.bassGain);
     this.compVoices = replaceVoiceBus(this.ctx, this.compVoices, this.compGain);
     this.countInVoices = replaceVoiceBus(this.ctx, this.countInVoices, this.countInGain);
+    if (this.recordingGain) {
+      this.recordingVoices = replaceVoiceBus(this.ctx, this.recordingVoices, this.recordingGain);
+    }
   }
 
   private stopActiveVoices(): void {
@@ -583,6 +720,7 @@ export class AudioEngine {
           startTime: this.nextMeasureStartTime,
           endTime: this.nextMeasureStartTime + measureDurationSec,
           quarterBeats: this.doc.time.quarterBeats,
+          fromBeat: 0,
           bpm: this.bpm,
           effectiveBpm,
           timeScale: this.timeScale,
@@ -596,7 +734,9 @@ export class AudioEngine {
       const mIdx = this.nextMeasureIndex;
       const measureBpm = this.bpm;
       const measureScale = this.timeScale;
-      this.scheduleMusicMeasure(mIdx, this.nextMeasureStartTime, secPerQuarter);
+      const fromBeat = this.firstBeat;
+      this.firstBeat = 0;
+      this.scheduleMusicMeasure(mIdx, this.nextMeasureStartTime, secPerQuarter, fromBeat);
 
       this.spans.push({
         doc: this.doc,
@@ -606,12 +746,18 @@ export class AudioEngine {
         startTime: this.nextMeasureStartTime,
         endTime: this.nextMeasureStartTime + measureDurationSec,
         quarterBeats: this.doc.time.quarterBeats,
+        fromBeat,
         bpm: measureBpm,
         effectiveBpm,
         timeScale: measureScale,
         loopIteration: this.loopIteration,
       });
 
+      this.onMeasureScheduled?.({
+        measureIndex: mIdx,
+        startTime: this.nextMeasureStartTime,
+        secPerQuarter,
+      });
       this.nextMeasureStartTime += measureDurationSec;
 
       const lastIndex = this.loop.enabled
@@ -619,7 +765,7 @@ export class AudioEngine {
         : this.doc.measures.length - 1;
 
       if (mIdx >= lastIndex) {
-        if (this.loop.enabled) {
+        if (this.loop.enabled && !this.playingOnce) {
           this.nextMeasureIndex = this.loop.startMeasure;
           this.loopIteration += 1;
 
@@ -670,19 +816,30 @@ export class AudioEngine {
     measureIndex: number,
     measureStartTime: number,
     secPerQuarter: number,
+    fromBeat: number,
   ): void {
     if (!this.doc) return;
     const measure = this.doc.measures[measureIndex];
     if (!measure) return;
+    const isBefore = (beat: number) => beat < fromBeat - EPSILON;
 
     // 1. Written notes (both hands on keyboards) OR Guide Bass events in Backing Mode
-    this.scheduleVoice(this.getMeasureBassEvents(measureIndex), measureStartTime, secPerQuarter);
-    this.scheduleVoice(measure.leftEvents ?? [], measureStartTime, secPerQuarter);
+    const alreadyHeld = this.heldIntoMeasure === measureIndex;
+    this.heldIntoMeasure = null;
+    const fromThere = (events: ResolvedNoteEvent[]) => events.filter((ev) => !isBefore(ev.startBeat));
+    this.scheduleVoice(
+      fromThere(this.getMeasureBassEvents(measureIndex)),
+      measureStartTime,
+      secPerQuarter,
+      { measureIndex, alreadyHeld },
+    );
+    this.scheduleVoice(fromThere(measure.leftEvents ?? []), measureStartTime, secPerQuarter);
+    this.scheduleRecording(measureIndex, measureStartTime, secPerQuarter, fromBeat);
 
     // 2. Cohesive DrumSynth hits
     if (this.drumSynth) {
       for (const hit of this.backingEvents.drums) {
-        if (hit.measureIndex !== measureIndex) continue;
+        if (hit.measureIndex !== measureIndex || isBefore(hit.beat)) continue;
         // Subtle velocity micro-variation so grooves breathe naturally
         const jitter = 1 + ((((measureIndex * 13 + Math.round(hit.beat * 12)) % 7) - 3) * 0.018);
         const hitTime = measureStartTime + hit.beat * secPerQuarter;
@@ -694,7 +851,7 @@ export class AudioEngine {
     const compInst: CompInstrument = this.doc.backing.comp;
     if (compInst !== 'none') {
       for (const hit of this.backingEvents.comp) {
-        if (hit.measureIndex !== measureIndex) continue;
+        if (hit.measureIndex !== measureIndex || isBefore(hit.beat)) continue;
         const hitTime = measureStartTime + hit.beat * secPerQuarter;
         const durSec = Math.max(0.12, hit.durationBeats * secPerQuarter * 0.95);
         this.triggerCompChord(
@@ -708,10 +865,89 @@ export class AudioEngine {
     }
   }
 
+  /** Brings the recording into the measures that were scheduled before it was ready. */
+  private joinRecording(): void {
+    if (!this.ctx || this.status !== 'playing') return;
+    const soon = this.ctx.currentTime + 0.05;
+    for (const span of this.spans) {
+      if (span.isCountIn || span.endTime <= soon) continue;
+      const secPerQuarter = 60 / span.effectiveBpm;
+      const beat = Math.max(span.fromBeat, (soon - span.startTime) / secPerQuarter);
+      this.scheduleRecording(span.measureIndex, span.startTime, secPerQuarter, beat);
+    }
+  }
+
+  /** The slice of the recording that belongs to a measure, at the tempo of the moment. */
+  private scheduleRecording(
+    measureIndex: number,
+    measureStartTime: number,
+    secPerQuarter: number,
+    fromBeat: number,
+  ): void {
+    const info = this.doc?.recording;
+    if (!this.ctx || !this.doc || !info || !this.recordingVoices) return;
+    if (this.mixer.muteRecording || this.recording?.file !== info.file) return;
+
+    const { buffer } = this.recording;
+    const { quarterBeats } = this.doc.time;
+    const quarters = quarterBeats - fromBeat;
+    const time = measureStartTime + fromBeat * secPerQuarter;
+    const originalSec = (quarters * 60) / info.bpm;
+    const start = info.offset + ((recordedMeasure(info, measureIndex) * quarterBeats + fromBeat) * 60) / info.bpm;
+    const sec = quarters * secPerQuarter;
+    const first = Math.round(start * buffer.sampleRate);
+    if (first >= buffer.length) return;
+
+    // Neighbouring slices overlap for an instant, so no click is heard between them
+    const fade = RECORDING_FADE_SEC;
+    const pace = originalSec / sec;
+    const last = Math.min(buffer.length, first + Math.round((sec + fade) * pace * buffer.sampleRate));
+    const length = Math.round((last - first) / pace);
+    if (length < 1) return;
+    const slice = this.ctx.createBuffer(buffer.numberOfChannels, length, buffer.sampleRate);
+    for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
+      const samples = buffer.getChannelData(channel).subarray(first, last);
+      slice
+        .getChannelData(channel)
+        .set(Math.abs(pace - 1) < 1e-3 ? samples.subarray(0, length) : stretch(samples, length, buffer.sampleRate));
+    }
+
+    const source = this.ctx.createBufferSource();
+    source.buffer = slice;
+    const envelope = this.ctx.createGain();
+    envelope.gain.setValueAtTime(0, time);
+    envelope.gain.linearRampToValueAtTime(1, time + fade);
+    envelope.gain.setValueAtTime(1, time + sec);
+    envelope.gain.linearRampToValueAtTime(0, time + sec + fade);
+    source.connect(envelope);
+    envelope.connect(this.recordingVoices);
+    source.start(time);
+  }
+
+  /** How long a note tied at the end of a measure goes on in the next ones, in quarter beats. */
+  private heldBeatsAfter(measureIndex: number, sound: string): number {
+    const lastIndex = this.loop.enabled
+      ? this.loop.endMeasure
+      : (this.doc?.measures.length ?? 1) - 1;
+    let beats = 0;
+    for (let index = measureIndex + 1; index <= lastIndex; index++) {
+      const events = this.getMeasureBassEvents(index);
+      let cursor = 0;
+      while (cursor < events.length && soundingMidis(events[cursor]).join() === sound) {
+        beats += events[cursor].durationBeats;
+        if (!events[cursor].tie) return beats;
+        cursor += 1;
+      }
+      if (cursor < events.length || events.length === 0) return beats;
+    }
+    return beats;
+  }
+
   private scheduleVoice(
     events: ResolvedNoteEvent[],
     measureStartTime: number,
     secPerQuarter: number,
+    across?: { measureIndex: number; alreadyHeld: boolean },
   ): void {
     let skipUntilIdx = -1;
     for (let i = 0; i < events.length; i++) {
@@ -738,6 +974,14 @@ export class AudioEngine {
         totalBeats += events[cursor].durationBeats;
       }
       skipUntilIdx = cursor;
+
+      if (across && events[cursor].tie && cursor === events.length - 1) {
+        const held = this.heldBeatsAfter(across.measureIndex, midis.join());
+        if (held > 0) this.heldIntoMeasure = across.measureIndex + 1;
+        totalBeats += held;
+      }
+      // Still sounding since the measure before
+      if (i === 0 && across?.alreadyHeld) continue;
 
       const isStaccato = ev.techniques.includes('.');
       const durFactor = isStaccato ? 0.45 : 0.92;
@@ -1017,8 +1261,8 @@ export class AudioEngine {
       const activeChord = findActiveChord(measure?.chords ?? [], this.idleBeat);
       const nextChord = this.findUpcomingChord(mIdx, activeChord);
       const bassEvents = this.getMeasureBassEvents(mIdx);
-      const activeEvent =
-        this.status === 'paused' ? findActiveEvent(bassEvents, this.idleBeat) : null;
+      const isPlaced = this.status === 'paused' || this.cue !== null;
+      const activeEvent = isPlaced ? findActiveEvent(bassEvents, this.idleBeat) : null;
       const nextEvent = findNextPlayableNoteEvent(
         this.doc,
         (idx) => this.getMeasureBassEvents(idx),
@@ -1026,7 +1270,7 @@ export class AudioEngine {
         this.idleBeat,
         activeEvent,
         this.loop,
-        { isBeforeMeasureStart: this.status === 'stopped' },
+        { isBeforeMeasureStart: !isPlaced },
       );
       return {
         status: this.status,
@@ -1036,8 +1280,9 @@ export class AudioEngine {
         currentBeat: this.idleBeat,
         activeEventId: activeEvent?.id ?? null,
         activeEvent,
-        activeLeftEvent:
-          this.status === 'paused' ? findActiveEvent(measure?.leftEvents ?? [], this.idleBeat) : null,
+        activeLeftEvent: isPlaced
+          ? findActiveEvent(measure?.leftEvents ?? [], this.idleBeat)
+          : null,
         nextEvent,
         activeChord,
         nextChord,
@@ -1090,7 +1335,7 @@ export class AudioEngine {
     const elapsedSec = Math.max(0, now - span.startTime);
     const beatInMeasure = Math.min(
       span.quarterBeats - 0.0001,
-      elapsedSec * (span.effectiveBpm / 60),
+      Math.max(span.fromBeat, elapsedSec * (span.effectiveBpm / 60)),
     );
 
     if (span.isCountIn) {

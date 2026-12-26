@@ -1,11 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import { validateEpartYaml } from '@epart/core';
-import type { PracticeSession } from './practice-data';
+import {
+  discardTake,
+  EMPTY_PRACTICE,
+  mergePractice,
+  parsePractice,
+  recordTake,
+  type PracticeSession,
+  type PracticeTake,
+} from './practice-data';
 import {
   idleStudies,
   practiceStreak,
   practiceTimeline,
+  precisionHistory,
   progressByStudy,
+  progressSummary,
   tempoHistory,
   timeAxisTicks,
 } from './progress';
@@ -110,5 +120,66 @@ describe('idle studies', () => {
       ),
     );
     expect(idleStudies(studies, log, now).map((s) => s.id)).toEqual(['month', 'week']);
+  });
+});
+
+describe('assessments', () => {
+  const take = (studyId: string, date: number, right: number, notes = 10): PracticeTake => ({
+    studyId,
+    at: date,
+    bpm: 80,
+    from: 0,
+    to: 3,
+    notes,
+    right,
+    early: 0,
+    late: 0,
+    wrong: notes - right,
+    missed: 0,
+    extras: 0,
+  });
+
+  it('gives the precision of each day, where the longer takes weigh more', () => {
+    const takes = { x: take('a', at(0), 9), y: take('a', at(2), 5), z: take('a', at(2, 9), 28, 30) };
+    expect(precisionHistory(takes)).toEqual({
+      a: [
+        { day: at(2, 0), precision: 33 / 40 },
+        { day: at(0, 0), precision: 0.9 },
+      ],
+    });
+  });
+
+  it('shows the latest precision with the rest of the progress', () => {
+    const { a } = progressByStudy(byId(session('a', at(0), 600)), { x: take('a', at(0), 9) });
+    expect(progressSummary(a, now)).toContain('90% das notas certas');
+  });
+
+  it('keeps the takes of both copies, and the one judged last', () => {
+    const first = recordTake(EMPTY_PRACTICE, 'x', take('a', at(1), 5));
+    const again = recordTake(first, 'x', take('a', at(1), 9));
+    const other = recordTake(EMPTY_PRACTICE, 'y', take('b', at(0), 7));
+    const merged = mergePractice(mergePractice(first, other), again);
+    expect(merged.takes).toMatchObject({ x: { right: 9 }, y: { right: 7 } });
+    expect(mergePractice(again, mergePractice(other, first))).toEqual(merged);
+  });
+
+  it('leaves a discarded take out, whatever copy it is merged with, until it counts again', () => {
+    const good = recordTake(EMPTY_PRACTICE, 'x', take('a', at(1), 9));
+    const both = recordTake(good, 'y', take('a', at(0), 1));
+    const without = discardTake(both, 'y', true);
+    expect(precisionHistory(without.takes).a).toEqual([{ day: at(1, 0), precision: 0.9 }]);
+    expect(mergePractice(both, without).takes.y.discarded).toBe(true);
+    // Correcting the delay judges it again, but does not bring it back
+    expect(recordTake(without, 'y', take('a', at(0), 8)).takes.y.discarded).toBe(true);
+    expect(precisionHistory(discardTake(without, 'y', false).takes)).toEqual(precisionHistory(both.takes));
+    const none = discardTake(discardTake(both, 'x', true), 'y', true);
+    expect(progressByStudy(byId(session('a', at(0), 60)), none.takes).a.precision).toBeUndefined();
+  });
+
+  it('reads files from before the assessments, and leaves out broken takes', () => {
+    const { takes: _none, ...old } = EMPTY_PRACTICE;
+    expect(parsePractice(old)?.takes).toEqual({});
+    const stored = { ...EMPTY_PRACTICE, takes: { x: take('a', at(0), 9), y: { studyId: 'a' } } };
+    expect(Object.keys(parsePractice(JSON.parse(JSON.stringify(stored)))?.takes ?? {})).toEqual(['x']);
   });
 });

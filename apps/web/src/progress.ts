@@ -1,4 +1,4 @@
-import type { PracticeData, PracticeSession } from './practice-data';
+import type { PracticeData, PracticeSession, PracticeTake } from './practice-data';
 import type { StudyEntry } from './types/studies';
 
 export interface StudyProgress {
@@ -8,6 +8,8 @@ export interface StudyProgress {
   lastAt: number;
   /** Fastest tempo held for a few measures. */
   maxBpm?: number;
+  /** Share of right notes on the last day it was assessed, from 0 to 1. */
+  precision?: number;
 }
 
 /** Progress by study id. */
@@ -16,8 +18,11 @@ export type ProgressLog = Readonly<Record<string, StudyProgress>>;
 /** How many measures in a row a tempo must last to count as reached. */
 const SUSTAINED_MEASURES = 4;
 
-/** Totals of each study, over all of its sessions. */
-export function progressByStudy(sessions: PracticeData['sessions']): ProgressLog {
+/** Totals of each study, over all of its sessions and assessed takes. */
+export function progressByStudy(
+  sessions: PracticeData['sessions'],
+  takes: PracticeData['takes'] = {},
+): ProgressLog {
   const log: Record<string, StudyProgress> = {};
   for (const { studyId, seconds, endedAt, maxBpm = 0 } of Object.values(sessions)) {
     const total = log[studyId] ?? { seconds: 0, lastAt: 0 };
@@ -27,6 +32,9 @@ export function progressByStudy(sessions: PracticeData['sessions']): ProgressLog
       lastAt: Math.max(total.lastAt, endedAt),
       ...(fastest > 0 ? { maxBpm: fastest } : {}),
     };
+  }
+  for (const [studyId, points] of Object.entries(precisionHistory(takes))) {
+    if (log[studyId]) log[studyId].precision = points[points.length - 1].precision;
   }
   return log;
 }
@@ -124,6 +132,43 @@ export function tempoHistory(
   return history;
 }
 
+export interface PrecisionPoint {
+  /** Midnight of the day. */
+  day: number;
+  /** Share of right notes, from 0 to 1. */
+  precision: number;
+}
+
+const counts = (take: PracticeTake) => !take.discarded && take.notes > 0;
+
+/** Share of right notes in some takes, where the longer ones weigh more; null without any. */
+export function takesPrecision(all: ReadonlyArray<PracticeTake>): number | null {
+  const takes = all.filter(counts);
+  const notes = takes.reduce((sum, t) => sum + t.notes, 0);
+  return notes === 0 ? null : takes.reduce((sum, t) => sum + t.right, 0) / notes;
+}
+
+/** Precision on each day a study was assessed, oldest first, by study id. */
+export function precisionHistory(
+  takes: PracticeData['takes'],
+): Readonly<Record<string, PrecisionPoint[]>> {
+  const days: Record<string, Map<number, PracticeTake[]>> = {};
+  for (const take of Object.values(takes).filter(counts).sort((a, b) => a.at - b.at)) {
+    const day = startOfDay(take.at);
+    const byDay = (days[take.studyId] ??= new Map());
+    byDay.set(day, [...(byDay.get(day) ?? []), take]);
+  }
+  return Object.fromEntries(
+    Object.entries(days).map(([studyId, byDay]) => [
+      studyId,
+      [...byDay].flatMap(([day, ofDay]) => {
+        const precision = takesPrecision(ofDay);
+        return precision === null ? [] : [{ day, precision }];
+      }),
+    ]),
+  );
+}
+
 /** Days without practice after which a study counts as left aside. */
 const IDLE_DAYS = 7;
 
@@ -164,11 +209,20 @@ export function formatLastPracticed(lastAt: number, now: number): string {
   return `em ${new Date(lastAt).toLocaleDateString('pt-BR')}`;
 }
 
-/** "Praticado hoje · 25 min · até 96 BPM" */
-export function progressSummary({ seconds, lastAt, maxBpm }: StudyProgress, now: number): string {
+/** 0.923 → "92%"; only a take without mistakes gets the 100. */
+export function formatPrecision(precision: number): string {
+  return `${precision === 1 ? 100 : Math.min(99, Math.round(precision * 100))}%`;
+}
+
+/** "Praticado hoje · 25 min · até 96 BPM · 92% das notas certas" */
+export function progressSummary(
+  { seconds, lastAt, maxBpm, precision }: StudyProgress,
+  now: number,
+): string {
   return [
     `Praticado ${formatLastPracticed(lastAt, now)}`,
     formatPracticeTime(seconds),
     ...(maxBpm ? [`até ${maxBpm} BPM`] : []),
+    ...(precision === undefined ? [] : [`${formatPrecision(precision)} das notas certas`]),
   ].join(' · ');
 }

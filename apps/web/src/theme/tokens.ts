@@ -115,6 +115,12 @@ export interface ThemeTokens {
 /** Piano keys look the same in every theme. */
 export const PIANO_KEY_COLORS = { white: '#f4f2ec', black: '#1b1b22', border: '#55555f' };
 
+/** Colors of the assessed notes: the same meaning in every theme, whatever its accents are. */
+export const VERDICT_COLORS: Record<ThemeTokens['mode'], { good: string; timing: string; bad: string }> = {
+  dark: { good: '#4ADE80', timing: '#FACC15', bad: '#FF6B6B' },
+  light: { good: '#15803D', timing: '#A16207', bad: '#C81E1E' },
+};
+
 export function getHarmonicFunctionColor(
   theme: ThemeTokens,
   category?: HarmonicFunctionCategory,

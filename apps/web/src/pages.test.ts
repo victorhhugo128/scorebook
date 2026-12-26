@@ -9,11 +9,13 @@ describe('routes', () => {
     const routes: Route[] = [
       { page: 'library' },
       { page: 'live-lab' },
+      { page: 'repertoire' },
       { page: 'ear' },
       { page: 'progress' },
       { page: 'practice', studyId: null },
       { page: 'practice', studyId: '01-campo-harmonico' },
       { page: 'practice', studyId: 'pasta/estudo em ré #1' },
+      { page: 'practice', studyId: 'repertorio/fica' },
     ];
     for (const route of routes) expect(parseRoute(routeHref(route))).toEqual(route);
   });

@@ -35,6 +35,10 @@ export interface TransportBarProps {
   onPlay: () => void;
   onPause: () => void;
   onStop: () => void;
+  /** Tempo and loop are in use by an assessment. */
+  tempoLocked?: boolean;
+  /** The assessment decides when to play; pausing is still allowed. */
+  playLocked?: boolean;
   /** Shortcuts that only exist on the current page. */
   extraShortcuts?: ReadonlyArray<readonly [keys: string, action: string]>;
 }
@@ -97,9 +101,13 @@ export const TransportBar: React.FC<TransportBarProps> = ({
   onPlay,
   onPause,
   onStop,
+  tempoLocked = false,
+  playLocked = false,
   extraShortcuts = [],
 }) => {
   const disabled = !document;
+  const tempoDisabled = disabled || tempoLocked;
+  const lockedTitle = tempoLocked ? 'Fixo durante a avaliação e o treino' : undefined;
   const defaultBpm = document?.tempo.default ?? 80;
   const minBpm = Math.max(30, Math.round(defaultBpm * 0.4));
   const maxBpm = Math.min(260, Math.max(document?.tempo.max ?? 160, Math.round(defaultBpm * 1.5)));
@@ -124,6 +132,9 @@ export const TransportBar: React.FC<TransportBarProps> = ({
       available: document?.backing.comp !== 'none',
     },
     { name: 'Ritmo', level: 'drums', mute: 'muteDrums', available: true },
+    ...(document?.recording
+      ? [{ name: 'Gravação', level: 'recording', mute: 'muteRecording', available: true } as const]
+      : []),
   ] as const;
 
   // What is switched on inside each panel, so nothing acts unseen
@@ -152,7 +163,7 @@ export const TransportBar: React.FC<TransportBarProps> = ({
         <button
           type="button"
           className="btn btn-primary btn-play"
-          disabled={disabled}
+          disabled={disabled || (playLocked && !isPlaying)}
           onClick={isPlaying ? onPause : onPlay}
           title={isPlaying ? 'Pausar (Espaço)' : 'Tocar (Espaço; Shift + Espaço pula a contagem)'}
         >
@@ -185,7 +196,7 @@ export const TransportBar: React.FC<TransportBarProps> = ({
       </div>
 
       <div className="transport-section is-center">
-        <div className="transport-group">
+        <div className="transport-group" title={lockedTitle}>
           <label className="transport-label" htmlFor="transport-bpm">
             BPM
           </label>
@@ -195,7 +206,7 @@ export const TransportBar: React.FC<TransportBarProps> = ({
             min={minBpm}
             max={maxBpm}
             value={Math.min(maxBpm, Math.max(minBpm, bpm))}
-            disabled={disabled}
+            disabled={tempoDisabled}
             onChange={(e) => onBpmChange(Number(e.target.value))}
             aria-label="Controle de BPM"
           />
@@ -206,14 +217,14 @@ export const TransportBar: React.FC<TransportBarProps> = ({
             min={25}
             max={280}
             value={bpm}
-            disabled={disabled}
+            disabled={tempoDisabled}
             onChange={(e) => {
               const v = Number(e.target.value);
               if (Number.isFinite(v) && v >= 25 && v <= 280) onBpmChange(v);
             }}
           />
           {timeScale !== 1 && <span className="transport-label">soa a {effectiveBpm}</span>}
-          {bpm !== defaultBpm && !disabled && (
+          {bpm !== defaultBpm && !tempoDisabled && (
             <button
               type="button"
               className="btn btn-quiet"
@@ -226,12 +237,12 @@ export const TransportBar: React.FC<TransportBarProps> = ({
           )}
         </div>
 
-        <div className="transport-group">
+        <div className="transport-group" title={lockedTitle}>
           <button
             type="button"
             className={`btn${loop.enabled ? ' is-on' : ''}`}
             aria-pressed={loop.enabled}
-            disabled={disabled}
+            disabled={tempoDisabled}
             onClick={() => onLoopChange({ ...loop, enabled: !loop.enabled })}
             title="Repetir (tecla L)"
           >
@@ -243,6 +254,7 @@ export const TransportBar: React.FC<TransportBarProps> = ({
               <select
                 className="field"
                 value={loop.startMeasure}
+                disabled={tempoLocked}
                 onChange={(e) => {
                   const start = Number(e.target.value);
                   onLoopChange({
@@ -259,6 +271,7 @@ export const TransportBar: React.FC<TransportBarProps> = ({
               <select
                 className="field"
                 value={loop.endMeasure}
+                disabled={tempoLocked}
                 onChange={(e) => {
                   const end = Number(e.target.value);
                   onLoopChange({
@@ -313,7 +326,7 @@ export const TransportBar: React.FC<TransportBarProps> = ({
                   <button
                     key={opt.value}
                     type="button"
-                    disabled={disabled}
+                    disabled={tempoDisabled}
                     aria-pressed={timeScale === opt.value}
                     className={`segmented-btn${timeScale === opt.value ? ' active' : ''}`}
                     onClick={() => onTimeScaleChange(opt.value)}

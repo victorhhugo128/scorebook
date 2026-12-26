@@ -1,0 +1,279 @@
+import { describe, expect, it } from 'vitest';
+import { validateEpartYaml } from '@epart/core';
+import { toVerdicts } from '../hooks/useAssessment';
+import { align, type Verdict } from './align';
+import { simulateBass, type SimulatedNote } from './bass-simulator';
+import { measureDelay } from './calibration';
+import { NoteListener, type HeardNote } from './listener';
+import { buildReport, likelyEquipmentDelay, weakMeasures } from './report';
+import { canAssess, expectedNotes, scoreNotes, type ExpectedNote } from './score-notes';
+import { afterPass, planTraining, type Training } from './training';
+
+function study(...measures: string[]) {
+  const result = validateEpartYaml(
+    [
+      'title: "Teste"',
+      'mode: study',
+      'instrument: bass_4_eadg',
+      'time: 4/4',
+      'tempo: { default: 120, min: 40, max: 240 }',
+      'measures:',
+      ...measures.map((notes) => `  - { notes: "${notes}" }`),
+    ].join('\n'),
+  );
+  expect(result.errors).toEqual([]);
+  return result.document!;
+}
+
+/** Every measure once at 120 BPM, from second 1 on. */
+function play(doc: ReturnType<typeof study>, order = doc.measures.map((m) => m.index)) {
+  return expectedNotes(
+    scoreNotes(doc),
+    order.map((measureIndex, i) => ({ measureIndex, startTime: 1 + i * 2, secPerQuarter: 0.5 })),
+  );
+}
+
+const SCALE = study('E1/4 F#1 G#1 A1', 'B1/8 C#2 D#2 E2 F#2 E2 D#2 C#2', 'B1/4 A1/8 A1 G#1/2');
+
+const heardAs = (note: ExpectedNote, change: Partial<HeardNote> = {}): HeardNote => ({
+  time: note.time,
+  midi: note.midis[0] ?? null,
+  kind: 'attack',
+  level: 0,
+  doubtful: false,
+  ...change,
+});
+
+const TOLERANCE = { tolerance: 0.06 };
+
+describe('expectedNotes', () => {
+  it('joins tied figures and keeps their ids together', () => {
+    const doc = study('E1/4 G1/4_ G1/8 A1/8 r/4');
+    expect(play(doc).map((n) => [n.time, n.midis, n.eventIds.length])).toEqual([
+      [1, [28], 1],
+      [1.5, [31], 2],
+      [2.25, [33], 1],
+    ]);
+  });
+
+  it('strikes a note held across the barline only when the music begins on it', () => {
+    const doc = study('E1/2 G1/2_', 'G1/2 A1/2');
+    expect(play(doc).map((n) => n.midis[0])).toEqual([28, 31, 33]);
+    expect(play(doc, [1]).map((n) => [n.measureIndex, n.midis[0]])).toEqual([[1, 31], [1, 33]]);
+  });
+
+  it('accepts any pitch in a dead note and tells what has no attack', () => {
+    const doc = study('x/4@E0 G1/4 A1/4[h] r/4');
+    expect(play(doc).map((n) => [n.midis, n.legato])).toEqual([[[], false], [[31], false], [[33], true]]);
+  });
+
+  it('is only offered for a bass with written notes', () => {
+    expect(canAssess(SCALE)).toBe(true);
+    expect(canAssess(study('r/1'))).toBe(false);
+  });
+});
+
+describe('toVerdicts', () => {
+  it('paints every figure of a tied note, and keeps the measures where nothing changed', () => {
+    const doc = study('E1/4 G1/4_ G1/8 A1/8 r/4', 'E1/1');
+    const measureOf = new Map(doc.measures.flatMap((m) => m.events.map((e) => [e.id, m.index] as const)));
+    const notes = play(doc);
+    const paint = (now: number, previous = {}) => {
+      const heard = notes.filter((n) => n.time <= now).map((n) => heardAs(n));
+      return toVerdicts(align(notes, heard, { ...TOLERANCE, now }).judgements, measureOf, previous);
+    };
+    const first = paint(2.9);
+    expect(Object.values(first[0])).toEqual(['right', 'right', 'right', 'right']);
+    expect(first[1]).toBeUndefined();
+    expect(paint(2.9, first)).toBe(first);
+    const whole = paint(9, first);
+    expect(whole[0]).toBe(first[0]);
+    expect(Object.values(whole[1])).toEqual(['right']);
+  });
+});
+
+describe('align', () => {
+  const notes = play(SCALE);
+  const verdicts = (heard: HeardNote[]) => align(notes, heard, TOLERANCE).judgements.map((j) => j.verdict);
+  const allBut = (changes: Record<number, Verdict>) => notes.map((_, i) => changes[i] ?? 'right');
+  const perfect = notes.map((n) => heardAs(n));
+
+  it('finds nothing wrong in a perfect take', () => {
+    expect(align(notes, perfect, TOLERANCE)).toMatchObject({ extras: [] });
+    expect(verdicts(perfect)).toEqual(allBut({}));
+  });
+
+  it('tells a wrong note, one missing and one too many', () => {
+    const heard = perfect.filter((_, i) => i !== 5);
+    heard[2] = { ...heard[2], midi: 33 };
+    heard.push(heardAs(notes[10], { time: notes[10].time + 0.12, midi: 47 }));
+    heard.sort((a, b) => a.time - b.time);
+    const result = align(notes, heard, TOLERANCE);
+    expect(result.judgements.map((j) => j.verdict)).toEqual(allBut({ 2: 'wrong', 5: 'missed' }));
+    expect(result.extras.map((n) => n.midi)).toEqual([47]);
+  });
+
+  it('tells early from late, and forgives what is within the tolerance', () => {
+    const heard = perfect.map((n, i) => ({ ...n, time: n.time + ([0.05, 0.1, -0.1, -0.05][i] ?? 0) }));
+    expect(verdicts(heard)).toEqual(allBut({ 1: 'late', 2: 'early' }));
+  });
+
+  it('goes on after a note is skipped, a note is repeated or the wrong octave is played', () => {
+    const skipped = perfect.filter((_, i) => i !== 6);
+    expect(verdicts(skipped)).toEqual(allBut({ 6: 'missed' }));
+    const repeated = [...perfect, heardAs(notes[4], { time: notes[4].time + 0.13 })].sort(
+      (a, b) => a.time - b.time,
+    );
+    expect(verdicts(repeated)).toEqual(allBut({}));
+    expect(align(notes, repeated, TOLERANCE).extras).toHaveLength(1);
+    const octave = perfect.map((n, i) => (i === 3 ? { ...n, midi: n.midi! + 12 } : n));
+    expect(verdicts(octave)).toEqual(allBut({ 3: 'wrong' }));
+  });
+
+  it('does not blame the player for faint noises or for a pitch it could not hear', () => {
+    const noises = notes.map((n) => heardAs(n, { time: n.time - 0.1, midi: 40, level: -20 }));
+    const heard = [...perfect, ...noises].sort((a, b) => a.time - b.time);
+    heard[1] = { ...heard[1], midi: null };
+    expect(verdicts(heard)).toEqual(allBut({}));
+    expect(align(notes, heard, TOLERANCE).extras).toEqual([]);
+  });
+
+  it('waits for the notes that may still come', () => {
+    const { judgements } = align(notes, perfect.slice(0, 2), { ...TOLERANCE, now: notes[3].time });
+    expect(judgements.map((j) => j.verdict).slice(0, 5)).toEqual(['right', 'right', 'missed', null, null]);
+  });
+
+  it('handles a silent take and one with nothing to play', () => {
+    expect(verdicts([])).toEqual(notes.map(() => 'missed'));
+    expect(align([], perfect, TOLERANCE).extras).toHaveLength(perfect.length);
+  });
+});
+
+describe('a whole take, from the sound to the report', () => {
+  const RATE = 48000;
+  const notes = play(SCALE);
+
+  function assess(take: SimulatedNote[]) {
+    const heard: HeardNote[] = [];
+    const listener = new NoteListener(RATE, {
+      range: { low: 28, high: 67 },
+      onNote: (n) => heard.push(n),
+    });
+    const sound = simulateBass(take, RATE, 8);
+    for (let i = 0; i < sound.length; i += 1024) listener.push(sound.subarray(i, i + 1024), i / RATE);
+    listener.flush();
+    heard.sort((a, b) => a.time - b.time);
+    return align(notes, heard, TOLERANCE);
+  }
+  const perfect = notes.map((n): SimulatedNote => ({ time: n.time, midi: n.midis[0] }));
+
+  it('approves a perfect one', () => {
+    expect(buildReport(assess(perfect))).toMatchObject({ precision: 1, extras: 0, mistakes: [] });
+  });
+
+  it('finds every mistake that was planted, and only those', () => {
+    const take = perfect.map((n) => ({ ...n }));
+    take[1].midi! += 1;
+    take[3].time += 0.1;
+    take[7].time -= 0.09;
+    take[9].midi! += 12;
+    take.splice(12, 1);
+    const report = buildReport(assess(take));
+    expect(report.mistakes.map((j) => [j.note.index, j.verdict])).toEqual([
+      [1, 'wrong'],
+      [3, 'late'],
+      [7, 'early'],
+      [9, 'wrong'],
+      [12, 'missed'],
+    ]);
+    expect(report.extras).toBe(0);
+  });
+
+  it('measures a tendency to rush', () => {
+    const report = buildReport(assess(perfect.map((n) => ({ ...n, time: n.time - 0.04 }))));
+    expect(report.precision).toBe(1);
+    expect(Math.round(report.bias! * 100)).toBe(-4);
+    expect(likelyEquipmentDelay(report)).toBeCloseTo(-0.04, 1);
+  });
+});
+
+describe('buildReport', () => {
+  const notes = play(SCALE);
+
+  it('puts the worst measure first and counts the extra notes', () => {
+    const heard = notes
+      .filter((_, i) => i !== 0 && i !== 4 && i !== 5 && i !== 6)
+      .map((n) => heardAs(n));
+    heard.push(heardAs(notes[14], { time: notes[14].time + 0.5, midi: 50 }));
+    const report = buildReport(align(notes, heard, TOLERANCE));
+    expect(weakMeasures(report).map((m) => m.measureIndex)).toEqual([1, 0, 2]);
+    expect(report.measures[2]).toMatchObject({ notes: 4, right: 4, extras: 1 });
+    expect(report.precision).toBeCloseTo(12 / 16);
+  });
+
+  it('does not see a tendency in too few notes or when they vary a lot', () => {
+    const few = align(notes, notes.slice(0, 3).map((n) => heardAs(n)), TOLERANCE);
+    expect(buildReport(few).bias).toBeNull();
+    const loose = notes.map((n, i) => heardAs(n, { time: n.time + (i % 2 ? 0.09 : -0.01) }));
+    expect(likelyEquipmentDelay(buildReport(align(notes, loose, TOLERANCE)))).toBeNull();
+  });
+});
+
+describe('training', () => {
+  const report = (errors: Record<number, number>) => ({
+    ...buildReport({ judgements: [], extras: [] }),
+    measures: Array.from({ length: 12 }, (_, measureIndex) => ({
+      measureIndex,
+      notes: 8,
+      right: 8 - (errors[measureIndex] ?? 0),
+      extras: 0,
+    })),
+  });
+
+  it('joins neighbours and begins with the worst part, slowly', () => {
+    expect(planTraining(report({}), 100)).toBeNull();
+    expect(planTraining(report({ 1: 2, 2: 1, 7: 5, 9: 1, 11: 1 }), 100)).toMatchObject({
+      segments: [{ start: 7, end: 9 }, { start: 1, end: 2 }, { start: 11, end: 11 }],
+      bpm: 70,
+      targetBpm: 100,
+    });
+  });
+
+  it('only gets faster when the pass went well, and ends at the tempo of the take', () => {
+    let training: Training = planTraining(report({ 3: 4, 8: 1 }), 100)!;
+    const log = [0.95, 0.7, 0.4, 1, 1, 1, 1, 1].map((precision) => {
+      const result = afterPass(training, precision);
+      training = result.training;
+      return `${result.step} ${training.bpm}`;
+    });
+    expect(log).toEqual([
+      'faster 78', 'again 78', 'slower 70', 'faster 78', 'faster 86', 'faster 94', 'faster 100', 'next 70',
+    ]);
+    training = { ...training, bpm: 100 };
+    expect(afterPass(training, 1).step).toBe('finished');
+  });
+
+  it('does not slow down forever', () => {
+    let training = planTraining(report({ 0: 8 }), 60)!;
+    for (let i = 0; i < 10; i++) training = afterPass(training, 0).training;
+    expect(training.bpm).toBe(30);
+  });
+});
+
+describe('measureDelay', () => {
+  const clicks = Array.from({ length: 12 }, (_, i) => 10 + i * 0.6);
+
+  it('finds the delay despite a missed click, a stray note and small variations', () => {
+    const attacks = clicks.map((t, i) => t + 0.085 + (i % 3) * 0.004);
+    attacks.splice(4, 2);
+    attacks.push(12.05, 13.3);
+    const result = measureDelay(clicks, attacks);
+    expect(result!.delay).toBeCloseTo(0.089, 2);
+  });
+
+  it('refuses what does not agree', () => {
+    expect(measureDelay(clicks, [])).toBeNull();
+    expect(measureDelay(clicks, clicks.map((t, i) => t + ((i * 7) % 12) * 0.04))).toBeNull();
+    expect(measureDelay(clicks, clicks.slice(0, 5).map((t) => t + 0.1))).toBeNull();
+  });
+});

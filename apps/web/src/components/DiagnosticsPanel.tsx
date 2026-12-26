@@ -7,6 +7,7 @@ export interface DiagnosticsPanelProps {
   warnings: ValidationIssue[];
 }
 
+/** Errors with all the detail needed to fix the file; warnings as short tips for who plays. */
 export const DiagnosticsPanel: React.FC<DiagnosticsPanelProps> = ({
   filename,
   errors,
@@ -14,21 +15,36 @@ export const DiagnosticsPanel: React.FC<DiagnosticsPanelProps> = ({
 }) => {
   if (errors.length === 0 && warnings.length === 0) return null;
 
-  const isWarningsOnly = errors.length === 0;
-  const issues = isWarningsOnly ? warnings : errors;
+  if (errors.length === 0) {
+    return (
+      <section className="diagnostics-panel warnings-only" aria-label="Avisos de digitação">
+        <div className="diagnostics-title">Avisos de digitação ({warnings.length})</div>
+        <ul className="diagnostic-tips">
+          {warnings.map((issue, idx) => (
+            <li key={idx}>
+              {issue.measure !== undefined && <strong>Compasso {issue.measure}</strong>}
+              <span>
+                {issue.message}{' '}
+                {/* The same tip is not repeated line after line */}
+                {issue.suggestion !== warnings[idx - 1]?.suggestion && (
+                  <small>{issue.suggestion}</small>
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </section>
+    );
+  }
 
   return (
-    <section
-      className={`diagnostics-panel${isWarningsOnly ? ' warnings-only' : ''}`}
-      role="alert"
-    >
+    <section className="diagnostics-panel" role="alert">
       <div className="diagnostics-title">
-        {isWarningsOnly
-          ? `Avisos ergonômicos em ${filename} (${warnings.length})`
-          : `Erros de validação em ${filename} (${errors.length}) — corrija o arquivo para habilitar reprodução`}
+        Erros de validação em {filename} ({errors.length}) — corrija o arquivo para habilitar
+        reprodução
       </div>
 
-      {issues.map((issue, idx) => (
+      {errors.map((issue, idx) => (
         <div key={idx} className="diagnostic-item">
           <div>
             <span className="diagnostic-code">[{issue.code}]</span>

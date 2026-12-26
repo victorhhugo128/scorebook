@@ -10,6 +10,7 @@ import {
   type LoopConfig,
   type MixerState,
   type PlaybackSnapshot,
+  type PlayOptions,
   type RampConfig,
 } from '../audio/AudioEngine';
 import { changeSettings } from '../practice-data';
@@ -64,20 +65,27 @@ export interface UsePlaybackReturn {
   setMixer: (next: MixerState) => void;
   /** Puts the mixer back to what the study asks for; undefined when it already is. */
   resetMixer?: () => void;
-  play: (fromMeasure?: number, options?: { skipCountIn?: boolean }) => void;
+  /** Changes tempo and loop for now, without remembering them as settings of the study. */
+  tryOut: (settings: Pick<StudySettings, 'bpm' | 'loop'>) => void;
+  /** What makes the sound, for those who need its clock. */
+  engine: AudioEngine;
+  play: (fromMeasure?: number, options?: PlayOptions) => void;
   pause: () => void;
   stop: () => void;
   togglePlayPause: () => void;
-  seekMeasure: (measureIndex: number) => void;
+  /** Goes to a measure or, with a beat (in quarters), to a place inside it. */
+  seekMeasure: (measureIndex: number, beat?: number) => void;
 }
 
 const DEFAULT_MIXER: MixerState = {
   bass: 0.85,
   comp: 0.72,
   drums: 0.65,
+  recording: 0.8,
   muteBass: false,
   muteComp: false,
   muteDrums: false,
+  muteRecording: false,
 };
 
 export function usePlayback(
@@ -181,7 +189,13 @@ export function usePlayback(
     if (doc) lastStudyKeyRef.current = studyKey;
 
     const preservePlayback = !isNewStudy && Boolean(options.preservePlaybackOnDocChange);
+    const { currentMeasureIndex } = engine.getSnapshot();
+    const cuedBeat = engine.getCuedBeat();
     engine.setDocument(doc, { preservePlayback });
+    // An edit to the open study does not lose the place
+    if (!isNewStudy && engine.getStatus() !== 'playing') {
+      engine.seekMeasure(currentMeasureIndex, cuedBeat);
+    }
 
     if (doc) {
       const maxIdx = Math.max(0, doc.measures.length - 1);
@@ -338,7 +352,14 @@ export function usePlayback(
     rememberRef.current({ mixer: next });
   }, []);
 
-  const play = useCallback((fromMeasure?: number, playOptions?: { skipCountIn?: boolean }) => {
+  const tryOut = useCallback((settings: Pick<StudySettings, 'bpm' | 'loop'>) => {
+    setBpmState(settings.bpm);
+    engineRef.current?.setBpm(settings.bpm);
+    setLoopState(settings.loop);
+    engineRef.current?.setLoop(settings.loop);
+  }, []);
+
+  const play = useCallback((fromMeasure?: number, playOptions?: PlayOptions) => {
     const engine = engineRef.current;
     if (!engine) return;
     engine.play(fromMeasure, playOptions);
@@ -370,10 +391,10 @@ export function usePlayback(
     setSnapshot(engine.getSnapshot());
   }, []);
 
-  const seekMeasure = useCallback((measureIndex: number) => {
+  const seekMeasure = useCallback((measureIndex: number, beat?: number) => {
     const engine = engineRef.current;
     if (!engine) return;
-    engine.seekMeasure(measureIndex);
+    engine.seekMeasure(measureIndex, beat);
     setSnapshot(engine.getSnapshot());
   }, []);
 
@@ -401,6 +422,8 @@ export function usePlayback(
       defaults && changesFrom(defaults, { mixer }).mixer
         ? () => setMixer(defaults.mixer)
         : undefined,
+    tryOut,
+    engine: engineRef.current,
     play,
     pause,
     stop,

@@ -1,0 +1,10 @@
+# Basic Pitch is installed apart, without its dependencies: it would bring TensorFlow along
+numpy<2
+scipy
+librosa<0.11
+soundfile
+onnxruntime
+resampy
+pretty_midi
+mir_eval
+setuptools<80

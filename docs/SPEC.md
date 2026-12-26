@@ -18,7 +18,7 @@ Criar um estúdio de prática para estudo solo que combine:
   1. Fixação de **campo harmônico**, **desenhos de acordes (tríades/tétrades/arpejos)** e **escalas/modos** no braço.
   2. **Leitura de partitura** na clave de fá (sem depender de leitura formal no início).
   3. **Técnica pura:** independência dos dedos, velocidade, precisão rítmica e saltos de cordas.
-- **Entradas:** Prompt para IA, **Cifras/Progressões** e arquivos **MIDI** (transcrição de áudio fica fora do escopo inicial por complexidade/ruído).
+- **Entradas:** Prompt para IA, **Cifras/Progressões** e arquivos **MIDI**. A transcrição de áudio ficou fora do escopo inicial e entrou depois, para gravações só do baixo (ver o Marco 5).
 - **Plataforma:** Web (TypeScript).
 
 ### Estratégia de Evolução (B → A)
@@ -156,7 +156,7 @@ Para evitar que a IA gere linhas genéricas "pensadas como piano", o projeto man
 - **`grooves-and-styles.md`** — Vocabulário geral para estudos musicais variados (Rock/Pop, Funk/Soul, Bossa/MPB, Jazz/Walking Bass, Ballad) e relação do baixo com o bumbo da bateria.
 - **`../dsl-spec.md`** (comum a todos os instrumentos) — Referência condensada da sintaxe `.epart.yaml` + exemplos canônicos já validados.
 
-> A estrutura `knowledge/<instrumento>/` permite adicionar novos instrumentos (violão, guitarra, piano) no futuro sem alterar o núcleo do sistema.
+> A estrutura `knowledge/<instrumento>/` permite adicionar novos instrumentos sem alterar o núcleo do sistema. Guitarra, violão e piano já entraram assim.
 
 ### Estratégia de Obtenção e Evolução da Base de Conhecimento
 Em vez de despejar PDFs longos em busca vetorial (onde LLMs perdem precisão), a base é construída e evoluída em **4 camadas complementares**:
@@ -280,8 +280,13 @@ e-partitura/
 - **Áudio:** Web Audio API + samples/SoundFont (`smplr` ou `Tone.js` + soundfonts).
 - **Hot-Reload local:** plugin leve no Vite servindo e observando a pasta `data/studies/`.
 
-### Roadmap Sugerido
+### Roadmap
+Os marcos 1 a 6 estão concluídos.
+
 1. **Marco 1 — Núcleo & Ferramentas da IA:** Parser `.epart.yaml`, validador musical/ergonômico de 4 e 5 cordas, CLI `epart validate`, base de conhecimento `knowledge/bass/` e 3–5 estudos de exemplo (campo harmônico + drill técnico + backing).
 2. **Marco 2 — Estúdio Web (MVP Praticável):** Leitor com hot-reload da pasta `data/studies/`, partitura (clave de fá `8vb`) + tablatura (VexFlow), braço interativo de 4/5 cordas com shapes/intervalos, toggles de scaffolding, player com baixo + cama harmônica + ritmo, mixer e loop.
 3. **Marco 3 — Treino Avançado & Importadores:** Modo Backing / Gerador interativo de progressões no app, Rampa de BPM + count-in, CLI `epart from-chords` e `epart midi-inspect`.
 4. **Marco 4 — Fase 2 (Visão A):** Painel de IA integrado direto no navegador (gerar estudos, variar compassos específicos e adaptar nível sem sair do app) + expansão para outros instrumentos.
+5. **Marco 5 — Repertório:** página de músicas, transcrição local de gravações só do baixo, revisão das notas no navegador e gravação tocando junto da tab.
+6. **Marco 6 — Avaliação:** ouvir o baixo, comparar com a partitura e treinar os compassos fracos.
+7. **Marco 7 — Treino de ouvido (em desenvolvimento):** exercícios de percepção com revisão ao longo dos dias.

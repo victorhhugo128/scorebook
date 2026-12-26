@@ -10,7 +10,7 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
 
 1. **Formato `.epart.yaml` (DSL otimizada para IA) + Validador Determinístico (`@epart/core`)** — sintaxe compacta em altura real (*concert pitch*) com herança rítmica, modos *pitch-first* e *posição-first*, cálculo automático de teoria/intervalos/voicings e validação musical e ergonômica.
 2. **Fluxo Agente-First no Terminal (`@epart/cli` + `knowledge/`)** — comandos para validar estudos, importar cifras, inspecionar arquivos MIDI e consultar estatísticas, apoiados por uma base de conhecimento modular por instrumento.
-3. **Estúdio Web Interativo (`@epart/web`)** — leitor com *hot-reload* automático sobre a pasta `data/studies/`, partitura + tablatura via VexFlow, braço interativo SVG de 4 a 6 cordas, teclado de piano, motor de áudio Web Audio com SoundFonts + fallback sintetizado, mixer de 3 canais, ferramentas de treino e **Toque Livre** (laboratório de progressões e criação de backing tracks).
+3. **Estúdio Web Interativo (`@epart/web`)** — leitor com *hot-reload* automático sobre as pastas `data/studies/` e `data/repertoire/`, partitura + tablatura via VexFlow, braço interativo SVG de 4 a 6 cordas, teclado de piano, motor de áudio Web Audio com SoundFonts + fallback sintetizado, mixer, ferramentas de treino e **Toque Livre** (laboratório de progressões e criação de backing tracks).
 
 ---
 
@@ -45,13 +45,25 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
 - `epart info <arquivo.epart.yaml>` — exibe resumo estruturado de compassos, duração estimada, acordes, contagem de notas, extensão de pitches, casas e cordas utilizadas.
 
 ### 3. Estúdio Web (`@epart/web`)
-- **Cinco páginas**, cada uma com endereço próprio (o botão voltar do navegador funciona e cada estudo tem seu link):
+- **Seis páginas**, cada uma com endereço próprio (o botão voltar do navegador funciona e cada estudo tem seu link):
   - **Biblioteca** (`#/biblioteca`): todos os estudos, com busca, favoritos e filtros por tipo, instrumento, tom e nível. **Continuar** abre o último estudo praticado, e a lista pode ser ordenada pelos mais recentes.
+  - **Repertório** (`#/repertorio`): as músicas que você já toca ou está aprendendo, separadas dos estudos, com artista, situação (`Aprendendo`, `Pronta`, `Revisar`) e data em que aprendeu. Abrem no mesmo player, com loop, PDF e progresso.
   - **Praticar** (`#/praticar/<estudo>`): a partitura e os controles de reprodução. O app abre aqui, no último estudo. Troque de estudo pelas setas ou pela lista `☰`.
   - **Toque Livre** (`#/toque-livre`): o laboratório de progressões.
   - **Ouvido** (`#/ouvido`): o treino de ouvido.
-  - **Progresso** (`#/progresso`): tempo de prática por dia ou por semana, dias seguidos, evolução do BPM em cada estudo e os estudos parados há uma semana ou mais, com um botão para retomar.
+  - **Progresso** (`#/progresso`): tempo de prática por dia ou por semana, dias seguidos, precisão das avaliações, evolução do BPM em cada estudo e os estudos parados há uma semana ou mais, com um botão para retomar.
 - **Hot-Reload em tempo real sobre `data/studies/`:** salvar, criar ou remover qualquer `.epart.yaml` em `data/studies/` atualiza o navegador instantaneamente, exibindo inclusive erros/avisos de validação na tela (`DiagnosticsPanel`).
+- **Transcrever gravação (servidor dev, instalação opcional):**
+  - Em **Repertório → Transcrever gravação**, envie um WAV só do baixo, gravado com metrônomo, e confira BPM, compasso e onde começa o tempo 1. O app detecta o BPM; se vier a metade ou o dobro, corrija com **½** e **2×**, e se ele ficar em dúvida, o campo vem vazio. O valor pode vir quebrado, como 138,09: mantenha assim, porque um décimo de diferença já desloca a tab no fim da música. Em **Região do braço**, escolha as casas onde você toca, ou deixe **Automática**. O **player** toca a gravação inteira com o clique: pause, clique para pular, arraste a onda para navegar, use a roda do mouse para o zoom, arraste a linha do tempo 1 e mude o BPM enquanto ouve, com as batidas desenhadas sobre a onda. A tecla `F` abre em tela cheia. A tab sai em cerca de um minuto, sem enviar o áudio para a internet.
+  - A tab é um rascunho bom, não uma versão final: as notas em que o transcritor ficou em dúvida vêm marcadas, como as repetidas que podem ser uma só e as que ele subiu uma oitava. A menor figura é a semicolcheia; tercinas, *swing*, slides, *hammer-ons* e *ghost notes* não são detectados, e as casas são uma sugestão.
+- **Revisar notas (servidor dev):** na página Praticar, clique em uma nota para levar a música até ela e para juntar à anterior, dividir, separar uma ligadura, mover, mudar início, fim, altura, oitava ou casa, ou apagar. **Altura** muda meio tom ou uma oitava, **Duração** escolhe a figura da nota, sem mudar onde ela começa, e **Lugar** troca a corda e a casa sem mudar a altura (com várias notas, **Corda** leva todas para a corda vizinha). Em **Tempo** ficam **Mover**, **Início** e **Fim**, e o **Passo** define quanto eles andam por clique: semicolcheia, colcheia, semínima ou tercina de colcheia. Para levar a nota a qualquer outro tempo, também em outro compasso, **arraste-a** na partitura ou na tablatura: uma marca mostra o tempo em que ela vai cair, de **Passo** em **Passo**, e `Esc` cancela. As outras notas ficam onde estão: a nota arrastada acaba onde a próxima começa e só substitui uma nota que comece exatamente no mesmo tempo. Se ela for uma das selecionadas, todas vão junto. Em **Mais** ficam juntar, separar ligadura e dividir: ao meio ou em semicolcheias, colcheias, semínimas ou tercinas, para quando várias notas repetidas foram ouvidas como uma só. As partes contam do início da nota, ficam todas selecionadas e, se sobrar um pedaço, a última é mais curta. Clique em uma pausa e use **Adicionar nota** para pôr uma nota ali, igual à anterior e com a **Duração** escolhida. Com **Ctrl + clique** você seleciona várias notas, uma a uma, e com **Shift + clique**, todas até a nota clicada; as mudanças valem para todas de uma vez. **Apagar compasso** (`Shift + Delete`) tira da música os compassos do que está selecionado, e os seguintes vêm para o lugar. A gravação pula o mesmo trecho e continua junto da tab. **Ctrl + C** copia as notas selecionadas e **Ctrl + V** (ou **Colar**) as cola a partir da nota ou pausa em que você clicar, no lugar do que houver ali. **Próxima dúvida** percorre as notas marcadas, **Ouvir trecho** repete o compasso e **Desfazer** volta cada mudança. Pelo teclado: `Enter` confirma a nota e vai para a próxima dúvida (ou adiciona a nota, em uma pausa), `↑` e `↓` mudam meio tom (com `Shift`, uma oitava), `←` e `→` movem a nota um **Passo**, `Delete` apaga e `Ctrl + Z` desfaz. Nas músicas transcritas, o canal **Gravação** do mixer toca o seu baixo junto da tab, também em outros BPMs, sem mudar a afinação.
+- **Avaliar (baixo):** ligue o baixo na interface de áudio, clique em **Avaliar** na página Praticar e toque com o clique.
+  - Cada nota fica verde (certa), amarela (adiantada ou atrasada) ou vermelha (errada ou faltando), com um sinal além da cor. No fim, o resultado mostra a precisão, a tendência de adiantar ou atrasar, os compassos mais fracos e cada erro.
+  - **Treinar o que errei** repete só os compassos fracos: começa em 70% do BPM, acelera quando a volta sai com 90% ou mais de acerto e desacelera abaixo de 60%.
+  - **Ouça a si mesmo por fora do app**, pelo monitor direto da interface ou pelo amplificador: ele não devolve o som do seu baixo. **Use fones**, para o microfone não captar o clique e a bateria como se fossem notas suas.
+  - **Antes da primeira vez, use Calibrar**, que mede o atraso do som no seu aparelho. Ao trocar de fone ou caixa, o app pede para calibrar de novo. Entrada, tolerância e sensibilidade ficam no botão de ajustes ao lado.
+  - Um resultado que saiu errado pode ser tirado do progresso com **Descartar**, na hora ou depois, em **Progresso → Ver avaliações**.
+  - Limites: uma nota por vez (acordes não), e a duração das notas não é avaliada. Em *slides* e *hammer-ons* o tempo é medido com mais folga. O som não é gravado nem sai do computador.
 - **Deletar com volta:** depois de deletar um estudo, o aviso oferece **Desfazer** por 10 segundos, e o arquivo volta idêntico.
 - **Memória de cada estudo:** BPM, loop, rampa e mixer voltam como você deixou. O app também registra cada sessão de prática, com data, duração e o maior BPM mantido por 4 compassos seguidos. Tudo fica em `data/progress.json`, igual em qualquer navegador deste computador; sem o servidor local, fica no navegador até ele voltar.
 - **Scaffolding Progressivo (camadas ligáveis/desligáveis com persistência):**
@@ -75,7 +87,7 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
 - **Motor de Áudio & Ferramentas de Prática:**
   - Scheduler Web Audio com *lookahead* preciso e sincronização visual via `requestAnimationFrame`.
   - Timbres SoundFont via `smplr` (baixo, guitarra, violão, piano e Rhodes) com **fallback sintetizado offline** automático (baixo com fundamental firme até `B0`, Rhodes/Violão e bateria sintetizada).
-  - **Mixer 3 canais:** volume + *Mute* independentes para **Instrumento**, **Harmonia** (Rhodes/Violão) e **Ritmo** (bateria/metrônomo).
+  - **Mixer:** volume + *Mute* independentes para **Instrumento**, **Harmonia** (Rhodes/Violão), **Ritmo** (bateria/metrônomo) e, nas músicas transcritas, **Gravação**.
   - **Ferramentas de treino:** atalho `Espaço` (Play/Pause; `Shift + Espaço` pula a contagem), controle de BPM (40%–150%) e **Loop de compassos** sempre à mão; no painel `Treino`, **Contagem inicial (*count-in*)** de 1 compasso, metade/dobro do tempo, modo de ritmo e **Rampa de BPM** (`+N BPM` automático a cada volta do loop até o alvo).
 - **Treino de ouvido:**
   - Cinco exercícios: **Intervalos** (subindo, descendo e juntos), **Graus no tom**, **Acordes**, **Progressões** de quatro acordes e **Tirar de ouvido**, em que você responde a uma frase curta no braço ou no teclado.
@@ -174,6 +186,14 @@ O padrão é a DeepSeek. Qualquer serviço compatível com o protocolo *chat com
 
 O campo **Esforço da IA**, no gerador e na conversa, define quanto o modelo pensa antes de responder. Quanto maior, mais demorado; em `high` pode levar minutos. A escolha vale para os dois e fica salva no navegador.
 
+### Instalar o transcritor (opcional)
+
+Só é preciso para **Transcrever gravação**. Exige o **Python 3.11** e ocupa cerca de 500 MB em `tools/transcribe/.venv/`:
+
+```bash
+npm run transcribe:setup
+```
+
 ### Usar a CLI `epart`
 
 > Certifique-se de ter rodado `npm run build` ao menos uma vez para gerar `packages/cli/dist/index.js`.
@@ -202,6 +222,9 @@ npm run epart -- midi-inspect caminho/para/musica.mid --track 1 --max-measures 1
 # Execução única (Vitest)
 npm test
 
+# No navegador, com um baixo simulado (precisa do Chrome instalado e de `npm run build` antes)
+npm run test:e2e
+
 # Modo watch durante desenvolvimento
 npm run test:watch
 ```
@@ -224,10 +247,12 @@ Os estudos, as *backing tracks* e o progresso são pessoais: ficam só no seu co
 | Caminho | Conteúdo |
 | --- | --- |
 | `data/studies/` | Estudos e *backing tracks* (`.epart.yaml`) |
+| `data/repertoire/` | Músicas do Repertório (`.epart.yaml`) e as gravações de onde vieram (`.wav`) |
 | `data/ear.json` | Rodadas do treino de ouvido |
-| `data/progress.json` | Sessões de prática com data, favoritos e ajustes de cada estudo |
+| `data/progress.json` | Sessões de prática com data, resultado das avaliações, favoritos e ajustes de cada estudo |
 
 - **Backup:** copie a pasta `data/` para um lugar seguro, como um drive na nuvem. O git não guarda mais versões desses arquivos.
+- **Gravações:** deletar uma música não apaga o `.wav` dela; apague-o na pasta se quiser liberar espaço.
 - **Instalação nova:** a pasta é criada por `npm run dev` e começa vazia. Crie estudos com a IA, com o **Toque Livre** ou com `epart from-chords`.
 
 ---
@@ -248,10 +273,12 @@ e-partitura/
 │   ├── bass/                     # Guias de contrabaixo
 │   ├── guitar/                   # Guias de guitarra e violão
 │   └── piano/                    # Guias de piano
-├── data/                         # Pessoal, fora do git: data/studies/ (com hot-reload) e progress.json
+├── data/                         # Pessoal, fora do git: studies/, repertoire/ (com hot-reload) e progress.json
 ├── packages/
 │   ├── core/                     # @epart/core — DSL, teoria, validador, backing, importadores
 │   └── cli/                      # @epart/cli  — binário `epart` (validate, from-chords, midi-inspect, info)
+├── tools/
+│   └── transcribe/               # Transcritor de gravações em Python (opcional)
 └── apps/
     └── web/                      # @epart/web  — Estúdio React + Vite + VexFlow + Fretboard SVG + Áudio
 ```
@@ -270,3 +297,6 @@ e-partitura/
 
 - **Fase 1 (Concluída):** Núcleo musical (`@epart/core`), CLI (`@epart/cli`), importadores de cifra/MIDI, base de conhecimento `knowledge/bass/`, Estúdio Web com hot-reload, VexFlow, braço SVG interativo, sistema de temas, motor de áudio/mixer/rampa de BPM e Toque Livre (`LiveLab`).
 - **Fase 2 (Concluída):** Geração de estudos com IA, chat e edição por compasso no navegador, com o validador em loop fechado; guitarra, violão e piano.
+- **Repertório (Concluído):** página de músicas, transcrição de gravações de baixo, revisão das notas e gravação tocando junto da tab.
+- **Avaliação (Concluída):** o app ouve o baixo, mostra o que saiu certo ou errado e treina os compassos fracos.
+- **Próximo passo:** treino de ouvido, em desenvolvimento, fora da `main`.
