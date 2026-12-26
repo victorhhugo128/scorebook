@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import {
   findPositionsForPitch,
+  linkOf,
   measureTicks,
   NOTE_STEPS,
   SIXTEENTH,
@@ -88,7 +89,21 @@ function pitchLabel(note: LineNote): string {
   return names.join(' + ');
 }
 
-type EditButton = [text: string, title: string, edit: NoteEdit];
+type Attack = Extract<NoteEdit, { type: 'technique' }>['technique'];
+
+const ATTACKS: ReadonlyArray<readonly [text: string, title: string, attack: Attack]> = [
+  ['Ligada', 'Soa a partir da nota anterior, só com a mão esquerda (hammer-on ou pull-off)', 'legato'],
+  ['Slide', 'O dedo escorrega da nota anterior até esta', 'slide'],
+  ['Slap', 'Batida na corda com o polegar', 'slap'],
+  ['Pop', 'Corda puxada com o dedo', 'pop'],
+];
+
+function attackOf({ techniques }: LineNote): Attack {
+  if (techniques.includes('S')) return 'slap';
+  return techniques.includes('P') ? 'pop' : linkOf(techniques);
+}
+
+type EditButton = [text: string, title: string, edit: NoteEdit, isOn?: boolean];
 
 const EditGroup: React.FC<{
   label: string;
@@ -98,14 +113,16 @@ const EditGroup: React.FC<{
 }> = ({ label, disabled, buttons, onEdit }) => (
   <div className="review-group" role="group" aria-label={label}>
     <span>{label}</span>
-    {buttons.map(([text, title, edit]) => (
+    {buttons.map(([text, title, edit, isOn]) => (
       <button
         key={title}
         type="button"
-        className="btn btn-icon"
+        className={`btn btn-icon${isOn ? ' is-on' : ''}`}
         disabled={disabled}
         title={title}
-        aria-label={title}
+        // A word is a name already; a sign needs one
+        aria-label={isOn === undefined ? title : undefined}
+        aria-pressed={isOn}
         onClick={() => onEdit(edit)}
       >
         {text}
@@ -138,6 +155,7 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
   const length = lengths.size === 1 ? notes[0].length : 0;
   const isTied = notes.some((note) => tiedStarts(doc, note).length > 0);
   const place = single?.position && `${single.position.string}${single.position.fret}`;
+  const isDead = notes.every((note) => note.kind === 'ghost');
 
   // A list keeps the focus after the mouse picks something, and would take the next arrow keys
   const byMouse = useRef(false);
@@ -522,6 +540,22 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
             <Icon name="trash" />
           </button>
           {dropButton}
+        </div>
+      )}
+      {notes.length > 0 && (
+        <div className="review-row review-tools">
+          <EditGroup
+            label="Técnica"
+            disabled={busy}
+            buttons={[
+              ...ATTACKS.map(([text, title, attack]): EditButton => {
+                const isOn = notes.every((note) => attackOf(note) === attack);
+                return [text, title, { type: 'technique', technique: isOn ? null : attack }, isOn];
+              }),
+              ['Nota morta', 'Corda abafada, sem altura', { type: 'ghost', dead: !isDead }, isDead],
+            ]}
+            onEdit={edit}
+          />
         </div>
       )}
       {error && (

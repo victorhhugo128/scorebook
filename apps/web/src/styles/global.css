@@ -128,6 +128,12 @@ input[type='checkbox'] {
   background: var(--epart-ui-surface-active);
 }
 
+/* Beside others that are off, it has to stand out */
+.review-group .btn.is-on {
+  border-color: var(--epart-ui-accent);
+  box-shadow: inset 0 0 0 1px var(--epart-ui-accent);
+}
+
 .btn-primary {
   background: var(--epart-ui-accent);
   border-color: var(--epart-ui-accent);
