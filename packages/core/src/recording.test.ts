@@ -120,6 +120,48 @@ describe('song from a recording', () => {
     expect(low.document.measures[0].events[0].position).toEqual({ string: 'E', fret: 0 });
   });
 
+  describe('notes that were not plucked', () => {
+    const LEGATO = { kind: 'legato', rise: 0, brightness: -1 } as const;
+    const notesOf = (notes: HeardNote[], options?: Partial<RecordingSongOptions>) => {
+      const song = write(notes, '4/4', options);
+      return { ...song, notes: song.document.measures.map((m) => m.notesRaw) };
+    };
+
+    it('are hammered when the pitch jumped and slid when it passed over the frets, always to be checked', () => {
+      const song = write([
+        heard(0, 4, 38),
+        heard(4, 4, 40, { ...LEGATO, glided: false }),
+        heard(8, 4, 43, { ...LEGATO, glided: true }),
+        heard(12, 2, 40, { ...LEGATO, glided: true }),
+        heard(14, 2, 38, { ...LEGATO, glided: false }),
+      ]);
+      expect(song.rows).toEqual(['D2/4 E2[h] G2[/] E2/8[\\] D2[p]']);
+      expect(song.review).toBe(4);
+      expect(reviewMarks(song.document)).toEqual([48, 96, 144, 168]);
+    });
+
+    it('stay on the string of the one before, wherever that is', () => {
+      const { notes } = notesOf(
+        [heard(0, 4, 38), heard(4, 4, 43, LEGATO), heard(8, 8, 45, LEGATO)],
+        { frets: [4, 9] },
+      );
+      const strings = [...notes[0]!.matchAll(/@([A-G])/g)].map((m) => m[1]);
+      expect(new Set(strings).size).toBe(1);
+      expect(notes[0]).toMatch(/\[h\].*\[h\]/);
+    });
+
+    it('are hammered in the results from before slides were told apart', () => {
+      expect(write([heard(0, 8, 38), heard(8, 8, 40, LEGATO)]).rows).toEqual(['D2/2 E2[h]']);
+    });
+
+    it('do not slide out of an open string, nor come out of a rest', () => {
+      const open = write([heard(0, 8, 28), heard(8, 8, 30, { ...LEGATO, glided: true })]);
+      expect(open.rows).toEqual(['E1/2 F#1[h]']);
+      const rest = write([heard(0, 4, 38), heard(8, 8, 40, { ...LEGATO, glided: true })]);
+      expect(rest.rows).toEqual(['D2/4 r E2/2']);
+    });
+  });
+
   it('works in other time signatures and refuses silence', () => {
     expect(write([heard(0, 12, 38), heard(12, 12, 40)], '3/4').rows).toEqual(['D2/2.', 'E2/2.']);
     expect(() => write([])).toThrow();
