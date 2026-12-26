@@ -88,7 +88,7 @@ const BackingSchema = z
   .optional();
 
 const MeasureSchema = z.object({
-  section: z.string().min(1).optional(),
+  section: z.string().optional(),
   chord: z.string().optional(),
   scale: z.string().optional(),
   tip: z.string().optional(),

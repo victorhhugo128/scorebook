@@ -124,6 +124,8 @@ flowchart LR
   - **Avisos (`severity: 'warning'`):** `ERGONOMIC_STRETCH` (abertura > 4 casas em notas consecutivas rápidas), `ERGONOMIC_JUMP` (salto > 7 casas em semicolcheias sem técnica de slide), `ERGONOMIC_FINGERING` (inconsistência entre dedo e sentido das casas), `ERGONOMIC_CHORD` (acorde largo demais para uma mão).
 - **`measure-edit.ts`**
   `replaceMeasures` troca compassos direto no texto do YAML, sem alterar comentários nem formatação do resto do arquivo.
+- **`parts.ts`**
+  As partes da música. O arquivo só guarda onde cada uma começa (`section`), e `readParts` diz onde acaba: na próxima marca, que pode ser vazia (`section: ""`). `setPart` calcula a parte de cada compasso depois da mudança e regrava só as marcas que ficaram diferentes. Partes com o mesmo nome são a mesma, mas cada repetição tem suas próprias notas, para guardar variações e seguir a gravação compasso a compasso.
 - **`techniques.ts`**
   O que liga uma nota à anterior: `linkOf` lê a ligação escrita, `linkMoves` diz que notas mudam de altura na mesma corda, e `linkDirection`, se sobem ou descem.
 - **`backing-patterns.ts`**

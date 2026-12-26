@@ -19,6 +19,7 @@ import {
   writeMeasureNotes,
   type LineNote,
 } from './note-line.js';
+import { marksWithout, withSection } from './parts.js';
 import { recordedMeasure, setRecordingSkip } from './song-info.js';
 import {
   linkDirection,
@@ -911,7 +912,7 @@ export function moveNotes(
 /**
  * Takes whole measures (0-based) out of the piece; the next ones come in their place, as they are
  * written. A note held across them goes on being held. The recording skips the same measures, so it
- * stays lined up with the others.
+ * stays lined up with the others, and a part that loses its first measure starts at the next one.
  */
 export function removeMeasures(
   yamlText: string,
@@ -944,12 +945,17 @@ export function removeMeasures(
   settleLinks(line, origins, doc);
 
   const updates = new Map<number, (measure: Record<string, unknown>) => Record<string, unknown>>();
+  const sections = marksWithout(doc, removed);
   kept.forEach((index, i) => {
     // Only a tie into, or out of, what was taken out is written in another way
     const notes = writeMeasureNotes(line, i, doc.time);
-    if (notes === writeMeasureNotes(before, index, doc.time)) return;
-    if (notes === null) throw new NoteEditError('Não há figura para esta duração.');
-    updates.set(index, (measure) => ({ ...measure, notes }));
+    const notesChanged = notes !== writeMeasureNotes(before, index, doc.time);
+    if (!notesChanged && !sections.has(index)) return;
+    if (notesChanged && notes === null) throw new NoteEditError('Não há figura para esta duração.');
+    updates.set(index, (measure) => ({
+      ...(sections.has(index) ? withSection(measure, sections.get(index)) : measure),
+      ...(notesChanged ? { notes } : {}),
+    }));
   });
   let yaml = updates.size > 0 ? updateMeasures(yamlText, updates) : yamlText;
   yaml = deleteMeasures(yaml, removed);

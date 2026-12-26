@@ -32,7 +32,8 @@ recording: { file: musica.wav, bpm: 120, offset: 1.08 }  # escrito pelo transcri
                             # skip: [9, 10] (opcional) = compassos da gravação que foram tirados da tab
 
 measures:
-  - section: "A"            # opcional (marca o início de uma seção)
+  - section: "A"            # opcional (início de uma parte, que vai até a próxima marca; nomes iguais = a mesma parte)
+                            # section: "" acaba a parte anterior sem começar outra
     chord: Dm7              # ou múltiplos: "Dm7(2) G7(2)" ou "Dm7 G7"
     scale: D dorian         # opcional (se omitido, inferido automaticamente); múltiplos separados por "|"
     tip: "Dica didática curta para o compasso."

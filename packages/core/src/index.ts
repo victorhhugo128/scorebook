@@ -9,6 +9,7 @@ export * from './measure-edit.js';
 export * from './note-line.js';
 export * from './techniques.js';
 export * from './note-edit.js';
+export * from './parts.js';
 export * from './song-info.js';
 export * from './backing-styles.js';
 export * from './backing-patterns.js';

@@ -258,7 +258,7 @@ export interface ResolvedMeasure {
   index: number;
   /** 1-based measure number. */
   number: number;
-  /** Optional Real Book section marker (e.g. "A", "B", "Turnaround"). */
+  /** Name of the part that starts here (e.g. "A", "Refrão"); empty where one ends and no other starts. */
   section?: string;
   chordRaw?: string;
   scaleRaw?: string;
