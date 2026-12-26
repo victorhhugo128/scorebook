@@ -59,6 +59,8 @@ const USUAL_BPM = 110;
 const DIVISIONS = [1, 2, 4];
 const MIN_ATTACKS = 16;
 const MIN_SPAN_SEC = 8;
+/** A whole number must fit this well, next to the exact tempo, to be what the metronome was set to. */
+const WHOLE_SHARE = 0.9;
 /** The second best tempo must fit clearly worse than the best one. */
 const MAX_RIVAL = 0.85;
 
@@ -105,8 +107,9 @@ export function detectTempo(attacks: readonly Attack[]): number | null {
     const here = { bpm, fit: fit(bpm) };
     if (here.fit > exact.fit) exact = here;
   }
-  // Metronomes are set to whole numbers
+  // Metronomes are set to whole numbers, but other tracks are not always: a tenth of a BPM adds up
+  // to a whole sixteenth in a few minutes
   const whole = Math.round(exact.bpm);
-  const isWhole = Math.abs(exact.bpm - whole) < Math.min(0.3, Math.max(0.1, 8 / span));
+  const isWhole = Math.abs(exact.bpm - whole) < 0.3 && fit(whole) > exact.fit * WHOLE_SHARE;
   return isWhole ? whole : Math.round(exact.bpm * 100) / 100;
 }

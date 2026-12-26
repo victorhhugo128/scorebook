@@ -211,6 +211,12 @@ describe('tempo of a recording', () => {
     expect(tempoOf(pluck(FUNK, 110.5, 60))).toBeCloseTo(110.5, 1);
   });
 
+  it('keeps a small difference that adds up along the recording', () => {
+    const bpm = tempoOf(pluck(FUNK, 138.1, 170))!;
+    expect(Math.abs(bpm - 138.1)).toBeLessThan(0.02);
+    expect(tempoOf(pluck(FUNK, 138, 170))).toBe(138);
+  });
+
   it('does not guess without a steady beat, or with too little sound', () => {
     const loose = Array.from({ length: 80 }, (_, i) => ({
       time: i * 0.5 + 0.24 * Math.sin(i * i),
