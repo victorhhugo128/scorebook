@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   addNote,
   editNotes,
+  moveNotes,
   noteAt,
   NoteEditError,
   pasteNotes,
@@ -46,7 +47,12 @@ export interface NoteReview {
   nextMark: number | null;
   apply: (edit: NoteEdit) => Promise<void>;
   /** Puts a note in place of the selected rest. */
-  add: (by: NoteStep) => Promise<void>;
+  add: () => Promise<void>;
+  /** How far the arrows take a note, and the places where a dragged one can be dropped. */
+  step: NoteStep;
+  setStep: (step: NoteStep) => void;
+  /** Takes notes, selected or not, to another place of the music, and selects them. */
+  move: (starts: readonly number[], ticks: number) => Promise<void>;
   /** The notes that were copied, ready to be pasted. */
   copied: readonly LineNote[];
   copy: () => void;
@@ -67,6 +73,7 @@ export function useNoteReview(
   const [selected, setSelected] = useState<readonly number[]>([]);
   const [history, setHistory] = useState<Change[]>([]);
   const [copied, setCopied] = useState<readonly LineNote[]>([]);
+  const [step, setStep] = useState<NoteStep>('sixteenth');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -134,9 +141,12 @@ export function useNoteReview(
     });
   };
 
-  const add = async (by: NoteStep) => {
-    if (rest) await commit((yaml, current) => addNote(yaml, current, rest.start, by));
+  const add = async () => {
+    if (rest) await commit((yaml, current) => addNote(yaml, current, rest.start, step));
   };
+
+  const move = (from: readonly number[], ticks: number) =>
+    commit((yaml, current) => moveNotes(yaml, current, from, ticks, step));
 
   const copy = () => {
     if (notes.length > 0) setCopied(notes);
@@ -203,6 +213,9 @@ export function useNoteReview(
     nextMark,
     apply,
     add,
+    step,
+    setStep,
+    move,
     copied,
     copy,
     paste,

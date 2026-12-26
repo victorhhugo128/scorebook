@@ -265,7 +265,7 @@ Componentes em `src/components/`:
 | `LibraryPage.tsx` | Página Biblioteca: cards com busca e filtros (lógica pura em `src/library.ts`), exclusão e gerador com IA. Fica montada ao trocar de página, para não cancelar uma geração em andamento. |
 | `RepertoirePage.tsx` / `RecordingForm.tsx` | Página Repertório: cards com situação e busca; formulário que envia a gravação, com BPM detectado e o `RecordingPlayer.tsx`, player próprio para conferir e corrigir o BPM e o início enquanto a música toca. Fica montada ao trocar de página, como a Biblioteca. |
 | `SongInfo.tsx` | Artista, situação e data da música aberta, gravados no arquivo com `setSongField`. |
-| `NoteReviewPanel.tsx` | Revisão nota a nota; seleção, gravação e desfazer ficam em `src/hooks/useNoteReview.ts`, e as mudanças, em `note-edit.ts` do core. |
+| `NoteReviewPanel.tsx` | Revisão nota a nota; seleção, gravação e desfazer ficam em `src/hooks/useNoteReview.ts`, e as mudanças, em `note-edit.ts` do core. Arrastar uma nota começa em `ScoreView.tsx`. |
 | `StudyHeader.tsx` / `StudyDrawer.tsx` | Título e ações do estudo na página Praticar; lista rápida para trocar de estudo sem sair dela. |
 | `Popover.tsx` / `Icon.tsx` | Botão com painel flutuante e conjunto único de ícones SVG, usados em toda a interface. |
 | `LiveLab.tsx` | Toque Livre: laboratório ao vivo, em memória, com presets, cifra livre, salvamento sob demanda em `data/studies/`, fila da próxima progressão e evolução automática por volta (lógica pura em `src/live-lab.ts`). |

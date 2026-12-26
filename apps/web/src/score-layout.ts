@@ -1,4 +1,4 @@
-import { toTicks, type EpartDocument, type ResolvedMeasure, type ResolvedNoteEvent } from '@epart/core';
+import { TICKS_PER_QUARTER, toTicks, type EpartDocument, type ResolvedMeasure, type ResolvedNoteEvent } from '@epart/core';
 import type { ScaffoldingSettings } from './types/studies';
 
 export interface PlacedMeasure {
@@ -41,6 +41,47 @@ export function findTriplets(
     }
   }
   return groups;
+}
+
+/** Where a place of a measure is drawn: ticks since the barline, and pixels. */
+export interface PlacedTick {
+  tick: number;
+  x: number;
+}
+
+/** Reads a line drawn through some points, which go up on both axes. */
+function follow(points: readonly PlacedTick[], from: 'tick' | 'x', value: number): number {
+  const to = from === 'tick' ? 'x' : 'tick';
+  if (points.length === 0) return 0;
+  if (value <= points[0][from]) return points[0][to];
+  for (let i = 1; i < points.length; i++) {
+    const [a, b] = [points[i - 1], points[i]];
+    if (value > b[from] || b[from] <= a[from]) continue;
+    return a[to] + ((value - a[from]) / (b[from] - a[from])) * (b[to] - a[to]);
+  }
+  return points[points.length - 1][to];
+}
+
+/** The place of the measure under a pixel. Figures are not spaced by time, only between them. */
+export const tickAtX = (points: readonly PlacedTick[], x: number) => follow(points, 'x', x);
+
+/** Where a place of the measure would be drawn. */
+export const xAtTick = (points: readonly PlacedTick[], tick: number) => follow(points, 'tick', tick);
+
+const FRACTIONS: Record<number, string> = {
+  0: '',
+  0.25: '¼',
+  0.33: '⅓',
+  0.5: '½',
+  0.67: '⅔',
+  0.75: '¾',
+};
+
+/** The beat of a place of the measure, as in "2½"; without the fraction when it has no sign. */
+export function beatLabel(tick: number, beatUnitQuarter: number): string {
+  const beats = tick / (beatUnitQuarter * TICKS_PER_QUARTER);
+  const whole = Math.floor(beats);
+  return `${whole + 1}${FRACTIONS[Number((beats - whole).toFixed(2))] ?? ''}`;
 }
 
 /** Splits the music in rows that fit the width; the busier the measures, the fewer per row. */

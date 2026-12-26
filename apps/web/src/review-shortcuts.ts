@@ -6,6 +6,7 @@ export const REVIEW_SHORTCUTS: ReadonlyArray<readonly [keys: string, action: str
   ['↑ / ↓', 'Meio tom acima ou abaixo'],
   ['Shift + ↑ / ↓', 'Uma oitava acima ou abaixo'],
   ['← / →', 'Mover a nota um passo'],
+  ['Arrastar a nota', 'Levar para outro tempo (Esc cancela)'],
   ['Delete', 'Apagar a nota'],
   ['Ctrl + C / V', 'Copiar e colar notas'],
   ['Ctrl + Z', 'Desfazer'],

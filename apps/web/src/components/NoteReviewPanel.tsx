@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import {
   findPositionsForPitch,
   measureTicks,
@@ -119,7 +119,7 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
 }) => {
   const { notes, rest, marks, busy, error, nextMark, apply, add, copied, copy, paste, undo } =
     review;
-  const [by, setBy] = useState<NoteStep>('sixteenth');
+  const { step: by, setStep } = review;
   const panelRef = useRef<HTMLElement | null>(null);
   const edit = (change: NoteEdit) => void apply(change);
 
@@ -172,7 +172,7 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
       if (e.key === 'Enter' && target?.closest('button, summary, a')) return;
       if (rest && e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
-        void add(by);
+        void add();
         return;
       }
       const change = notes.length > 0 ? shortcutEdit(e.key, e.shiftKey, by) : null;
@@ -190,9 +190,9 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
       <select
         className="field"
         value={by}
-        title={rest ? 'Duração da nota nova' : 'Quanto Mover, Início e Fim andam a cada clique'}
+        title={rest ? 'Duração da nota nova' : 'Quanto Mover, Início e Fim andam a cada clique, e onde uma nota arrastada pode cair'}
         onChange={(e) => {
-          setBy(e.target.value as NoteStep);
+          setStep(e.target.value as NoteStep);
           letGo(e.currentTarget);
         }}
       >
@@ -235,7 +235,7 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
             className="btn btn-primary"
             disabled={busy}
             title="Pôr uma nota no lugar da pausa (Enter)"
-            onClick={() => void add(by)}
+            onClick={() => void add()}
           >
             Adicionar nota
           </button>

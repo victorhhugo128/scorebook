@@ -2394,3 +2394,32 @@ kbd {
   outline: 2px solid var(--epart-ui-accent);
   outline-offset: -2px;
 }
+
+/* Where a dragged note would go, with the beat */
+.note-mark.is-drop {
+  z-index: 1;
+  outline: 2px dashed var(--epart-ui-accent);
+  outline-offset: -2px;
+}
+
+.note-mark.is-drop > span {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  padding: 0 6px;
+  border-radius: var(--radius-s);
+  background: var(--epart-ui-accent);
+  color: var(--epart-ui-accent-text);
+  font-size: var(--text-s);
+  font-weight: 600;
+  transform: translateX(-50%);
+}
+
+/* A drag would also select the numbers of the tab */
+.score-measures-grid.is-reviewing {
+  user-select: none;
+}
+
+.score-measures-grid.is-dragging .score-measure-wrapper {
+  cursor: grabbing;
+}

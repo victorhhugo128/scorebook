@@ -24,17 +24,29 @@ import {
   analyzeChordFunction,
   eventTones,
   measureTicks,
+  nearestPlace,
+  noteAt,
+  readNoteLine,
   toTicks,
   type DurationDenom,
   type EpartDocument,
   type HarmonicFunctionInfo,
   type InstrumentProfile,
+  type NoteStep,
   type ResolvedMeasure,
   type ResolvedNoteEvent,
 } from '@epart/core';
 import { useFollowPlayhead } from '../hooks/useFollowPlayhead';
 import { getHarmonicFunctionColor, getIntervalColor, useTheme, type ThemeTokens } from '../theme';
-import { findTriplets, layoutScoreRows, showsAsChart } from '../score-layout';
+import {
+  beatLabel,
+  findTriplets,
+  layoutScoreRows,
+  showsAsChart,
+  tickAtX,
+  xAtTick,
+  type PlacedTick,
+} from '../score-layout';
 import type { Span } from '../hooks/useNoteReview';
 import type { ScaffoldingSettings } from '../types/studies';
 import { ChordChart } from './ChordChart';
@@ -66,6 +78,29 @@ export interface ScoreReview {
   /** The selected notes, or a rest. */
   selected: readonly Span[];
   onSelect: (tick: number, pick: NotePick) => void;
+  /** The places where a dragged note can be dropped. */
+  step: NoteStep;
+  /** Takes the notes that start at these ticks to another place. */
+  onMove: (starts: readonly number[], ticks: number) => void;
+}
+
+/** A hand that moves less than this meant to click, not to drag. */
+const DRAG_PX = 4;
+/** How far from the middle of a note it can still be grabbed. */
+const GRAB_PX = 16;
+
+interface NoteDrag {
+  /** Every note that goes along, and the one under the pointer. */
+  starts: readonly number[];
+  grabbed: number;
+  /** From where the grabbed figure is written to where its note starts, as it may be a tied one. */
+  figureTicks: number;
+  /** From the middle of the figure to the pointer. */
+  offsetX: number;
+  from: { x: number; y: number };
+  moved: boolean;
+  /** How far the notes would go if they were dropped now. */
+  ticks: number;
 }
 
 const KEY_SIGNATURE_ACCIDENTALS: Record<string, Record<string, '#' | 'b'>> = {
@@ -218,10 +253,27 @@ interface SingleMeasureSvgProps {
   onNoteClick?: (tick: number, pick: NotePick) => void;
   /** What is selected in this measure. */
   selectedSpans?: readonly Span[];
+  /** Where the notes being dragged would start in this measure. */
+  dropStarts?: readonly number[];
+  /** Tells where the figures were drawn, for the notes to be dragged. */
+  onDrawn?: (measureIndex: number, points: readonly PlacedTick[]) => void;
 }
 
 /** Always the same list, or the measures with nothing selected would be drawn again. */
 const NOTHING: readonly Span[] = [];
+const NOWHERE: readonly number[] = [];
+
+/** The figures of a measure and its last barline, by when they are played. */
+function placesOf(
+  measure: ResolvedMeasure,
+  time: EpartDocument['time'],
+  meta: Pick<MeasureRenderMeta, 'eventPositions' | 'noteEndX'>,
+): PlacedTick[] {
+  return [
+    ...measure.events.map((ev) => ({ tick: toTicks(ev.startBeat), x: meta.eventPositions[ev.id] })),
+    { tick: measureTicks(time), x: meta.noteEndX },
+  ];
+}
 
 /** Whether a measure begins with the note the one before is still holding. */
 function isHeldInto(document: EpartDocument, measureIndex: number): boolean {
@@ -273,6 +325,8 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
     onMeasureClick,
     onNoteClick,
     selectedSpans = NOTHING,
+    dropStarts = NOWHERE,
+    onDrawn,
   }) => {
     const isFirstOverall = measure.index === 0;
     const isLastOverall = measure.index === document.measures.length - 1;
@@ -865,6 +919,12 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
       theme,
     ]);
 
+    const places = useMemo(
+      () => (meta ? placesOf(measure, document.time, meta) : []),
+      [meta, measure, document.time],
+    );
+    useEffect(() => onDrawn?.(measure.index, places), [onDrawn, measure.index, places]);
+
     // Lightweight 60fps active-note highlight directly on SVG elements (no VexFlow re-render)
     useEffect(() => {
       const host = containerRef.current;
@@ -971,7 +1031,7 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
         onClick={handleClick}
         title={
           onNoteClick
-            ? `Compasso ${measure.number} — Clique em uma nota para revisar e ouvir a partir dela`
+            ? `Compasso ${measure.number} — Clique em uma nota para revisar e ouvir a partir dela, ou arraste para outro tempo`
             : measure.tip
             ? `Compasso ${measure.number}: ${measure.tip}`
             : `Compasso ${measure.number} — Clique para definir loop`
@@ -1030,6 +1090,16 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
         <div className="score-measure-svg-host">
           <div ref={containerRef} />
           {noteMarks}
+          {meta &&
+            dropStarts.map((tick) => (
+              <span
+                key={tick}
+                className="note-mark is-drop"
+                style={{ left: xAtTick(places, tick - firstTick) }}
+              >
+                <span>{beatLabel(tick - firstTick, document.time.beatUnitQuarter)}</span>
+              </span>
+            ))}
           {cursorX !== null && (isPlaying || activeEventId !== null) && (
             <div
               style={{
@@ -1138,6 +1208,132 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
     return byMeasure;
   }, [selected, ticks]);
 
+  const drawnRef = useRef(new Map<number, readonly PlacedTick[]>());
+  const onDrawn = useCallback((index: number, points: readonly PlacedTick[]) => {
+    drawnRef.current.set(index, points);
+  }, []);
+
+  /** The measure under the pointer and where in it, in the scale it was drawn. */
+  const placeUnder = (target: Element | null, clientX: number) => {
+    const el = target?.closest<HTMLElement>('[data-measure]');
+    if (!el || !containerRef.current?.contains(el)) return null;
+    const index = Number(el.dataset.measure);
+    const points = drawnRef.current.get(index);
+    const box = el.getBoundingClientRect();
+    // The staves may be zoomed
+    const x = (clientX - box.left) / (box.width / parseFloat(el.style.width));
+    return points ? { index, points, x } : null;
+  };
+
+  const dragRef = useRef<NoteDrag | null>(null);
+  // The end of a drag may be a click too
+  const skipClickRef = useRef(false);
+  const [drop, setDrop] = useState<{ starts: readonly number[]; ticks: number } | null>(null);
+  const isDragging = drop !== null;
+
+  const grabNote = (e: React.PointerEvent) => {
+    dragRef.current = null;
+    skipClickRef.current = false;
+    if (!review || e.button !== 0 || e.shiftKey || e.ctrlKey || e.metaKey) return;
+    const place = placeUnder(e.target as Element, e.clientX);
+    if (!place) return;
+    // The last point is the barline
+    const figures = place.points.slice(0, -1);
+    if (figures.length === 0) return;
+    const distance = (p: PlacedTick) => Math.abs(p.x - place.x);
+    const figure = figures.reduce((a, b) => (distance(b) < distance(a) ? b : a));
+    if (distance(figure) > GRAB_PX) return;
+    const tick = place.index * ticks + figure.tick;
+    const note = noteAt(readNoteLine(document), tick);
+    if (!note) return;
+    const isSelected = review.selected.some((span) => span.start === note.start);
+    dragRef.current = {
+      starts: isSelected ? review.selected.map((span) => span.start) : [note.start],
+      grabbed: note.start,
+      figureTicks: tick - note.start,
+      offsetX: place.x - figure.x,
+      from: { x: e.clientX, y: e.clientY },
+      moved: false,
+      ticks: 0,
+    };
+  };
+
+  const dragNote = (e: PointerEvent) => {
+    const drag = dragRef.current;
+    if (!drag || !review) return;
+    if (!(e.buttons & 1)) return letGo();
+    if (!drag.moved) {
+      if (Math.hypot(e.clientX - drag.from.x, e.clientY - drag.from.y) < DRAG_PX) return;
+      drag.moved = true;
+    }
+    const place = placeUnder(window.document.elementFromPoint(e.clientX, e.clientY), e.clientX);
+    if (place) {
+      const under = place.index * ticks + tickAtX(place.points, place.x - drag.offsetX);
+      const wanted = under - drag.figureTicks;
+      const nearest = nearestPlace(document, wanted, review.step);
+      // Where it was is also a place to drop it, even off the grid of the step
+      const isBack = Math.abs(wanted - drag.grabbed) <= Math.abs(wanted - nearest);
+      drag.ticks = isBack ? 0 : nearest - drag.grabbed;
+    } else {
+      // Out of the score there is nowhere to drop it
+      drag.ticks = 0;
+    }
+    setDrop((prev) =>
+      prev?.ticks === drag.ticks ? prev : { starts: drag.starts, ticks: drag.ticks },
+    );
+  };
+
+  const letGo = () => {
+    dragRef.current = null;
+    setDrop(null);
+  };
+
+  const dropNote = () => {
+    const drag = dragRef.current;
+    letGo();
+    if (!drag?.moved) return;
+    skipClickRef.current = true;
+    if (drag.ticks !== 0) review?.onMove(drag.starts, drag.ticks);
+  };
+
+  // On the window, as the pointer may leave the score with the note
+  const dragHandlers = useRef({ dragNote, dropNote, letGo });
+  dragHandlers.current = { dragNote, dropNote, letGo };
+  const canDrag = review !== undefined;
+  useEffect(() => {
+    if (!canDrag) return;
+    const onMove = (e: PointerEvent) => dragHandlers.current.dragNote(e);
+    const onUp = () => dragHandlers.current.dropNote();
+    const onCancel = () => dragHandlers.current.letGo();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || !dragRef.current?.moved) return;
+      skipClickRef.current = true;
+      onCancel();
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onCancel);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      onCancel();
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onCancel);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [canDrag]);
+
+  /** As with the selection, only the measures that get a note hear about it. */
+  const dropIn = useMemo(() => {
+    const byMeasure = new Map<number, number[]>();
+    for (const start of drop?.starts ?? []) {
+      const at = start + drop!.ticks;
+      const index = Math.floor(at / ticks);
+      byMeasure.set(index, [...(byMeasure.get(index) ?? []), at]);
+    }
+    return byMeasure;
+  }, [drop, ticks]);
+
   const asChart = showsAsChart(document, scaffolding);
   const activeMeasure = document.measures[activeMeasureIndex];
   // The chart already shows each tip inside its measure
@@ -1184,7 +1380,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
           <span className="score-hint">
             {loopEnabled && 'Repetindo a música toda · '}
             {review
-              ? 'Clique em uma nota para revisar, ou em uma pausa para pôr uma nota · Ctrl ou Shift + clique seleciona várias'
+              ? 'Clique em uma nota para revisar, ou em uma pausa para pôr uma nota · Arraste para mudar o tempo · Ctrl ou Shift + clique seleciona várias'
               : 'Clique em um compasso para repetir um trecho'}
           </span>
         )}
@@ -1203,7 +1399,17 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
             onMeasureClick={onMeasureClick}
           />
         ) : (
-          <div className="score-measures-grid" style={{ zoom: viewport.scale }}>
+          <div
+            className={`score-measures-grid${review ? ' is-reviewing' : ''}${
+              isDragging ? ' is-dragging' : ''
+            }`}
+            style={{ zoom: viewport.scale }}
+            onPointerDown={grabNote}
+            onClickCapture={(e) => {
+              if (skipClickRef.current) e.stopPropagation();
+              skipClickRef.current = false;
+            }}
+          >
             {rows.map((row, rowIdx) => (
               <div
                 key={rowIdx}
@@ -1236,6 +1442,8 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
                     onMeasureClick={clickMeasure}
                     onNoteClick={review && clickNote}
                     selectedSpans={selectedIn.get(measure.index)}
+                    dropStarts={dropIn.get(measure.index)}
+                    onDrawn={onDrawn}
                   />
                 ))}
               </div>

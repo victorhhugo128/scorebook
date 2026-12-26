@@ -490,7 +490,16 @@ export function App() {
         loopEnd={playback.loop.endMeasure}
         onMeasureClick={handleMeasureClick}
         onResetLoop={handleResetLoop}
-        review={isReviewing ? { selected: review.spans, onSelect: pickNote } : undefined}
+        review={
+          isReviewing
+            ? {
+                selected: review.spans,
+                onSelect: pickNote,
+                step: review.step,
+                onMove: (starts, ticks) => void review.move(starts, ticks),
+              }
+            : undefined
+        }
       />
     </>
   );
