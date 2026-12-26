@@ -1,5 +1,5 @@
 import { findPositionsForPitch, getInstrument, midiToPitch, suggestPosition } from './instruments.js';
-import { updateMeasures } from './measure-edit.js';
+import { deleteMeasures, updateMeasures } from './measure-edit.js';
 import {
   measureTicks,
   readNoteLine,
@@ -9,6 +9,7 @@ import {
   writeMeasureNotes,
   type LineNote,
 } from './note-line.js';
+import { recordedMeasure, setRecordingSkip } from './song-info.js';
 import type { EpartDocument, StringName } from './types.js';
 
 /** Raised when a note cannot be changed as asked; the message is shown to the player. */
@@ -591,6 +592,58 @@ export function moveNotes(
     yaml: writeLine(yamlText, doc, before, line, [...starts, ...selected]),
     starts: selected,
   };
+}
+
+/**
+ * Takes whole measures (0-based) out of the piece; the next ones come in their place, as they are
+ * written. A note held across them goes on being held. The recording skips the same measures, so it
+ * stays lined up with the others.
+ */
+export function removeMeasures(
+  yamlText: string,
+  doc: EpartDocument,
+  measures: readonly number[],
+): { yaml: string; starts: NoteStart[] } {
+  if (doc.instrumentProfile.strings.length === 0) {
+    throw new NoteEditError('A edição de notas só existe para instrumentos de corda.');
+  }
+  const removed = [...new Set(measures)].sort((a, b) => a - b);
+  const kept = doc.measures.map((m) => m.index).filter((index) => !removed.includes(index));
+  if (removed.length === 0 || kept.length + removed.length > doc.measures.length) {
+    throw new NoteEditError('O compasso não existe mais.');
+  }
+  if (kept.length === 0) throw new NoteEditError('A música precisa ter pelo menos um compasso.');
+
+  const size = measureTicks(doc.time);
+  /** Where a tick goes; the ones that were taken out go to the barline that closes the gap. */
+  const placeOf = (tick: number) =>
+    removed.reduce((at, i) => at - Math.min(size, Math.max(0, tick - i * size)), tick);
+  const before = readNoteLine(doc);
+  const line = before.flatMap((note) => {
+    const start = placeOf(note.start);
+    const length = placeOf(note.start + note.length) - start;
+    if (length === 0) return [];
+    const lostAttack = removed.includes(Math.floor(note.start / size));
+    return [{ ...note, start, length, techniques: lostAttack ? [] : note.techniques }];
+  });
+
+  const updates = new Map<number, (measure: Record<string, unknown>) => Record<string, unknown>>();
+  kept.forEach((index, i) => {
+    // Only a tie into, or out of, what was taken out is written in another way
+    const notes = writeMeasureNotes(line, i, doc.time);
+    if (notes === writeMeasureNotes(before, index, doc.time)) return;
+    if (notes === null) throw new NoteEditError('Não há figura para esta duração.');
+    updates.set(index, (measure) => ({ ...measure, notes }));
+  });
+  let yaml = updates.size > 0 ? updateMeasures(yamlText, updates) : yamlText;
+  yaml = deleteMeasures(yaml, removed);
+  const { recording } = doc;
+  if (recording) {
+    const skipped = removed.map((index) => recordedMeasure(recording, index) + 1);
+    const skip = [...new Set([...(recording.skip ?? []), ...skipped])].sort((a, b) => a - b);
+    yaml = setRecordingSkip(yaml, skip);
+  }
+  return { yaml, starts: [Math.min(removed[0], kept.length - 1) * size] };
 }
 
 /** Writes the measures that changed, without the marks of the notes that were settled. */

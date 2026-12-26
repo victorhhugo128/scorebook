@@ -29,6 +29,7 @@ artist: "Nome do Artista"
 status: learning            # learning | ready | review
 learned: "2026-01-31"       # dia em que a música ficou pronta
 recording: { file: musica.wav, bpm: 120, offset: 1.08 }  # escrito pelo transcritor; offset = segundo em que começa o compasso 1
+                            # skip: [9, 10] (opcional) = compassos da gravação que foram tirados da tab
 
 measures:
   - section: "A"            # opcional (marca o início de uma seção)

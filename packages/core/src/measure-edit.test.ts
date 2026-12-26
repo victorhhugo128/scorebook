@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MeasureEditError, replaceMeasures } from './measure-edit.js';
+import { deleteMeasures, MeasureEditError, replaceMeasures } from './measure-edit.js';
 import { validateEpartYaml } from './validator.js';
 
 const SOURCE = `title: "Teste" # titulo
@@ -54,5 +54,24 @@ describe('replaceMeasures', () => {
     expect(() => replaceMeasures(SOURCE, 2, 3, '- chord: C\n- chord: C')).toThrow(MeasureEditError);
     expect(() => replaceMeasures(SOURCE, 0, 0, 'chord: C')).toThrow(MeasureEditError);
     expect(() => replaceMeasures(SOURCE, 0, 0, '- "x: [')).toThrow(MeasureEditError);
+  });
+});
+
+describe('deleteMeasures', () => {
+  const chords = (yaml: string) => validateEpartYaml(yaml).document?.measures.map((m) => m.chordRaw);
+
+  it('takes out only the chosen measures', () => {
+    expect(deleteMeasures(SOURCE, [1])).toBe(SOURCE.replace('  - chord: F\n    notes: "F1/1@E1"\n', ''));
+    expect(chords(deleteMeasures(SOURCE, [0, 2]))).toEqual(['F']);
+    expect(chords(deleteMeasures(SOURCE.trimEnd(), [2, 1]))).toEqual(['C']);
+    expect(deleteMeasures(SOURCE.replace(/\n/g, '\r\n'), [0])).not.toMatch(/[^\r]\n/);
+    expect(() => deleteMeasures(SOURCE, [3])).toThrow(MeasureEditError);
+  });
+
+  it('works with measures on one line, one by one or all together', () => {
+    const lines = 'title: "T"\nmode: backing\nmeasures:\n  - { chord: C } # um\n  - { chord: G }\n  - { chord: F }\n';
+    expect(deleteMeasures(lines, [0])).toBe(lines.replace('  - { chord: C } # um\n', ''));
+    const flow = 'title: "T"\nmode: backing\nmeasures: [{ chord: C }, { chord: G }, { chord: F }]\n';
+    expect(chords(deleteMeasures(flow, [1, 2]))).toEqual(['C']);
   });
 });

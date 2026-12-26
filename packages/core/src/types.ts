@@ -197,6 +197,8 @@ export interface RecordingInfo {
   bpm: number;
   /** Seconds from the start of the file to the first beat of the first measure. */
   offset: number;
+  /** Measures of the recording, from 1, that were taken out of the tab. */
+  skip?: number[];
 }
 
 export type BackingStyle =

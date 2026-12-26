@@ -6,6 +6,7 @@ import {
   nearestPlace,
   NoteEditError,
   pasteNotes,
+  removeMeasures,
   reviewMarks,
   splitCount,
   type NoteEdit,
@@ -399,6 +400,44 @@ describe('note edits', () => {
     // The grid starts over at the barline
     expect(nearestPlace(seven, 170, 'quarter')).toBe(168);
     expect(nearestPlace(seven, 336, 'quarter')).toBe(312);
+  });
+
+  it('takes whole measures out of the piece', () => {
+    const line = song([
+      '  - { notes: "D2/2@A5 E2/2@A7_", review: [2] }',
+      '  - { notes: "E2/4@A7 F2@A8 r G2@D5_", review: [1, 3] }',
+      '  - { notes: "G2/4@D5 A2@D7 r/2", review: [1], tip: "Leve" }',
+      '  - { notes: "E2/1@A7" }',
+    ]);
+    const remove = (yaml: string, ...measures: number[]) => removeMeasures(yaml, read(yaml), measures);
+
+    const one = remove(line, 1);
+    // The others stay as they were, only without the ties to what is gone
+    expect(notesOf(one.yaml)).toEqual(['D2/2@A5 E2@A7', 'G2/4@D5 A2@D7 r/2', 'E2/1@A7']);
+    expect(reviewMarks(read(one.yaml))).toEqual([96, 240]);
+    expect(read(one.yaml).measures[1].tip).toBe('Leve');
+    expect(one.starts).toEqual([192]);
+
+    // The same pitch on both sides of the gap is still two notes
+    expect(readNoteLine(read(remove(line, 1, 2).yaml)).map((n) => n.length)).toEqual([96, 96, 192]);
+    expect(remove(line, 3).starts).toEqual([384]);
+    expect(() => remove(line, 0, 1, 2, 3)).toThrow('pelo menos um');
+    expect(() => remove(line, 4)).toThrow('não existe mais');
+
+    // One long note over the three goes on
+    const held = song(['  - { notes: "D2/1@A5_" }', '  - { notes: "D2/1@A5_" }', '  - { notes: "D2/1@A5" }']);
+    expect(notesOf(remove(held, 1).yaml)).toEqual(['D2/1@A5_', 'D2/1@A5']);
+  });
+
+  it('keeps the recording lined up when measures are taken out', () => {
+    const recorded = song(['  - { notes: "D2/1@A5" }', '  - { notes: "E2/1@A7" }', '  - { notes: "F2/1@A8" }', '  - { notes: "G2/1@D5" }'])
+      .replace('measures:', 'recording: { file: a.wav, bpm: 120, offset: 1 }\nmeasures:');
+    const first = removeMeasures(recorded, read(recorded), [1]).yaml;
+    expect(read(first).recording?.skip).toEqual([2]);
+    // The second one now is the third of the recording
+    const second = removeMeasures(first, read(first), [1]).yaml;
+    expect(read(second).recording?.skip).toEqual([2, 3]);
+    expect(notesOf(second)).toEqual(['D2/1@A5', 'G2/1@D5']);
   });
 
   it('takes a note to the next string at the same pitch', () => {
