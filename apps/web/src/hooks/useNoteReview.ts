@@ -132,7 +132,8 @@ export function useNoteReview(
         if (!(await save(after, before))) return;
         setHistory((prev) => [...prev, { before, after, selected }]);
       }
-      setSelected(settled);
+      // What was picked while it was being saved stays picked
+      setSelected((now) => (now === selected ? settled : now));
     } catch (e) {
       if (!(e instanceof NoteEditError)) throw e;
       setError(e.message);
