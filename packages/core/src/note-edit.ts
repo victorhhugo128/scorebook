@@ -968,6 +968,146 @@ export function removeMeasures(
   return { yaml, starts: [Math.min(removed[0], kept.length - 1) * size] };
 }
 
+/** A measure and the one its notes go to, both 0-based. */
+export interface MeasureCopy {
+  from: number;
+  to: number;
+}
+
+/**
+ * Puts the notes of some measures in the place of others. What the measures around them hold into
+ * the copies, or out of them, follows the source where it can; a note that is left without its
+ * attack gets one, and a mark to be checked.
+ */
+function copyInto(
+  doc: EpartDocument,
+  copies: readonly MeasureCopy[],
+): { before: LineNote[]; line: LineNote[]; marks: NoteStart[] } {
+  if (doc.instrumentProfile.strings.length === 0) {
+    throw new NoteEditError('A edição de notas só existe para instrumentos de corda.');
+  }
+  const count = doc.measures.length;
+  if (copies.some(({ from, to }) => Math.min(from, to) < 0 || Math.max(from, to) >= count)) {
+    throw new NoteEditError('O compasso não existe mais.');
+  }
+  // Measures in a row go together, so what is held between them goes on being held
+  const runs: Array<MeasureCopy & { count: number }> = [];
+  for (const { from, to } of [...copies].sort((a, b) => a.to - b.to)) {
+    const run = runs[runs.length - 1];
+    if (run && run.from + run.count === from && run.to + run.count === to) run.count += 1;
+    else runs.push({ from, to, count: 1 });
+  }
+
+  const size = measureTicks(doc.time);
+  const before = readNoteLine(doc);
+  const { copies: old, origins } = copyLine(before);
+  let line = old;
+  let struck: NoteStart[] = [];
+  for (const run of runs) {
+    const [from, to] = [run.from * size, run.to * size];
+    const [fromEnd, end] = [from + run.count * size, to + run.count * size];
+    const endOf = (note: LineNote) => note.start + note.length;
+    const heldOut = line.find((note) => note.start < end && endOf(note) > end);
+    const heldUntil = heldOut ? endOf(heldOut) : end;
+    const others = line.filter((note) => note.start < to || note.start >= end);
+    struck = struck.filter((start) => start < to || start >= end);
+
+    const previous = others.filter((note) => note.start < to).at(-1);
+    const reaches = previous !== undefined && endOf(previous) >= to;
+    if (previous && reaches) previous.length = to - previous.start;
+
+    let last: LineNote | undefined;
+    before.forEach((note, i) => {
+      if (note.start >= fromEnd || endOf(note) <= from) return;
+      const start = Math.max(note.start, from) + to - from;
+      const length = Math.min(endOf(note), fromEnd) + to - from - start;
+      const isHeld = note.start < from;
+      if (isHeld && previous && reaches && soundsLike(previous.tones, note.tones)) {
+        previous.length += length;
+        last = previous;
+        return;
+      }
+      last = { ...note, start, length, techniques: isHeld ? [] : note.techniques };
+      const direction = directionInto(before, i) || writtenDirection(note.techniques);
+      origins.set(last, { tones: note.tones, direction });
+      if (isHeld) struck.push(start);
+      others.push(last);
+    });
+
+    if (heldOut) {
+      const goesOn = before.some((note) => note.start < fromEnd && endOf(note) > fromEnd);
+      if (goesOn && last) last.length = heldUntil - last.start;
+      else {
+        const tail = { ...heldOut, start: end, length: heldUntil - end, techniques: [] };
+        origins.set(tail, { tones: tail.tones, direction: 0 });
+        struck.push(end);
+        others.push(tail);
+      }
+    }
+    line = others.sort((a, b) => a.start - b.start);
+  }
+  settleLinks(line, origins, doc);
+
+  const isSame = (index: number) =>
+    writeMeasureNotes(line, index, doc.time) === writeMeasureNotes(before, index, doc.time);
+  const sources = new Map(copies.map(({ from, to }) => [to, from]));
+  const marks = reviewMarks(doc);
+  const copied = marks.filter((mark) => {
+    const to = Math.floor(mark / size);
+    const from = sources.get(to);
+    // The same notes, already checked in one of the two places
+    return from === undefined || (isSame(to) && marks.includes(mark + (from - to) * size));
+  });
+  for (const [to, from] of sources) {
+    if (isSame(to)) continue;
+    const inSource = marks.filter((mark) => Math.floor(mark / size) === from);
+    copied.push(...inSource.map((mark) => mark + (to - from) * size));
+  }
+  const wasThere = (start: NoteStart) =>
+    isSame(Math.floor(start / size)) && before.some((note) => note.start === start);
+  return { before, line, marks: [...copied, ...struck.filter((start) => !wasThere(start))] };
+}
+
+/** What a copy would change in a measure. */
+export interface MeasureChange extends MeasureCopy {
+  /** The notes, or only which of them are still to be checked. */
+  kind: 'notes' | 'marks';
+  /** Its notes as they are and as they would be. */
+  before: string;
+  after: string;
+}
+
+/** What each measure would become with the notes of another; the ones left as they are do not come. */
+export function previewCopy(doc: EpartDocument, copies: readonly MeasureCopy[]): MeasureChange[] {
+  const { before, line, marks } = copyInto(doc, copies);
+  const size = measureTicks(doc.time);
+  const starts = new Set(line.map((note) => note.start));
+  const marksIn = (all: readonly NoteStart[], index: number) =>
+    [...new Set(all)].filter((mark) => Math.floor(mark / size) === index && starts.has(mark)).length;
+  const old = reviewMarks(doc);
+  return copies.flatMap(({ from, to }): MeasureChange[] => {
+    const notes = {
+      before: writeMeasureNotes(before, to, doc.time) ?? '',
+      after: writeMeasureNotes(line, to, doc.time) ?? '',
+    };
+    if (notes.before !== notes.after) return [{ from, to, kind: 'notes', ...notes }];
+    return marksIn(old, to) === marksIn(marks, to) ? [] : [{ from, to, kind: 'marks', ...notes }];
+  });
+}
+
+/**
+ * Puts the notes of some measures in the place of others, all of them or none. The marks to check
+ * go along, but the same notes stay checked if they were checked in either place.
+ */
+export function copyMeasures(
+  yamlText: string,
+  doc: EpartDocument,
+  copies: readonly MeasureCopy[],
+): string {
+  const { before, line, marks } = copyInto(doc, copies);
+  return writeMarkedLine(yamlText, doc, before, line, marks);
+}
+
 /** Writes the measures that changed, without the marks of the notes that were settled. */
 function writeLine(
   yamlText: string,
@@ -976,8 +1116,20 @@ function writeLine(
   line: readonly LineNote[],
   settled: readonly NoteStart[],
 ): string {
+  const marks = reviewMarks(doc).filter((mark) => !settled.includes(mark));
+  return writeMarkedLine(yamlText, doc, before, line, marks);
+}
+
+/** Writes the measures that changed, with these marks where there still is a note. */
+function writeMarkedLine(
+  yamlText: string,
+  doc: EpartDocument,
+  before: readonly LineNote[],
+  line: readonly LineNote[],
+  wanted: readonly NoteStart[],
+): string {
   const left = new Set(line.map((note) => note.start));
-  const marks = reviewMarks(doc).filter((mark) => !settled.includes(mark) && left.has(mark));
+  const marks = [...new Set(wanted)].filter((mark) => left.has(mark)).sort((a, b) => a - b);
 
   const size = measureTicks(doc.time);
   const changed = changedMeasures(before, line, size);
@@ -989,7 +1141,10 @@ function writeLine(
     const notes = changed.has(i) ? writeMeasureNotes(line, i, doc.time) : undefined;
     // A note untied from the measure before is still written the same way in this one
     const notesChanged = notes !== undefined && notes !== writeMeasureNotes(before, i, doc.time);
-    if (!notesChanged && review.length === (oldReview?.length ?? 0)) continue;
+    const old = oldReview ?? [];
+    const marksChanged =
+      review.length !== old.length || review.some((beat) => !old.some((o) => toTicks(o) === toTicks(beat)));
+    if (!notesChanged && !marksChanged) continue;
     if (notes === null) throw new NoteEditError('Não há figura para esta duração.');
     updates.set(i, ({ review: _old, ...measure }) => ({
       ...measure,
