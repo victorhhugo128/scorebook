@@ -22,6 +22,8 @@ export interface TakeReport {
   /** In the order of the score. */
   measures: MeasureResult[];
   mistakes: Judgement[];
+  /** Notes that were plucked instead of coming out of the one before; it does not lower the precision. */
+  struck: Judgement[];
 }
 
 /** Fewer notes than this say nothing about a tendency. */
@@ -76,6 +78,7 @@ export function buildReport({ judgements, extras }: Alignment): TakeReport {
     spread: enough ? spread : null,
     measures: [...measures.values()].sort((a, b) => a.measureIndex - b.measureIndex),
     mistakes: judged.filter((j) => j.verdict !== 'right'),
+    struck: judged.filter((j) => j.struck),
   };
 }
 

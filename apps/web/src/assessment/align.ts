@@ -12,6 +12,8 @@ export interface Judgement {
   verdict: Verdict | null;
   /** How late it was played, in seconds; negative when early. */
   delay: number | null;
+  /** Plucked, though the score has it coming out of the note before. It is no mistake. */
+  struck?: boolean;
 }
 
 export interface Alignment {
@@ -31,6 +33,8 @@ export interface AlignOptions {
 export const REACH_SEC = 0.28;
 /** Notes without an attack of their own have no exact beginning. */
 const LEGATO_TOLERANCE = 1.6;
+/** A hammer also makes a small noise; only a pluck makes the string this much louder, in dB. */
+const STRUCK_RISE = 8;
 
 // What each way of explaining the performance costs; the cheapest explanation wins
 const MISSED = 1;
@@ -149,5 +153,6 @@ function judge(note: ExpectedNote, heard: HeardNote, tolerance: number): Judgeme
   }
   const slack = note.legato || heard.kind === 'legato' ? tolerance * LEGATO_TOLERANCE : tolerance;
   const verdict = delay < -slack ? 'early' : delay > slack ? 'late' : 'right';
-  return { note, heard, verdict, delay };
+  const struck = note.linked && heard.kind === 'attack' && (heard.rise ?? 0) >= STRUCK_RISE;
+  return { note, heard, verdict, delay, ...(struck ? { struck } : {}) };
 }

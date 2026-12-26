@@ -67,6 +67,13 @@ describe('expectedNotes', () => {
     expect(play(doc).map((n) => [n.midis, n.legato])).toEqual([[[], false], [[31], false], [[33], true]]);
   });
 
+  it('knows which notes come out of the one before, on the same string', () => {
+    const doc = study('E1/4 G1[h] r G1[h]', 'A1/2@E5[/] C2@A3[h]', 'D2/2[h] D2[p]');
+    expect(play(doc).map((n) => n.linked)).toEqual([false, true, false, true, false, true, false]);
+    // Nothing comes before where the music begins
+    expect(play(doc, [1]).map((n) => [n.legato, n.linked])).toEqual([[false, false], [true, false]]);
+  });
+
   it('is only offered for a bass with written notes', () => {
     expect(canAssess(SCALE)).toBe(true);
     expect(canAssess(study('r/1'))).toBe(false);
@@ -153,7 +160,7 @@ describe('a whole take, from the sound to the report', () => {
   const RATE = 48000;
   const notes = play(SCALE);
 
-  function assess(take: SimulatedNote[]) {
+  function assess(take: SimulatedNote[], asked = notes) {
     const heard: HeardNote[] = [];
     const listener = new NoteListener(RATE, {
       range: { low: 28, high: 67 },
@@ -163,7 +170,7 @@ describe('a whole take, from the sound to the report', () => {
     for (let i = 0; i < sound.length; i += 1024) listener.push(sound.subarray(i, i + 1024), i / RATE);
     listener.flush();
     heard.sort((a, b) => a.time - b.time);
-    return align(notes, heard, TOLERANCE);
+    return align(asked, heard, TOLERANCE);
   }
   const perfect = notes.map((n): SimulatedNote => ({ time: n.time, midi: n.midis[0] }));
 
@@ -187,6 +194,31 @@ describe('a whole take, from the sound to the report', () => {
       [12, 'missed'],
     ]);
     expect(report.extras).toBe(0);
+  });
+
+  describe('with notes that come out of the one before', () => {
+    const asked = play(study('A1/4 B1[h] A1[p] C2@E8[/]', 'D2/4 E2[h] G1 C2@E8[/]', 'C2/4@E8 A1[\\\\] A1/2'));
+    const played = (link: 'legato' | 'slide' | undefined) =>
+      asked.map(({ time, midis, linked }): SimulatedNote => ({
+        time,
+        midi: midis[0],
+        ...(linked && link ? { link } : {}),
+      }));
+
+    it.each(['legato', 'slide'] as const)('approves a %s, whichever is written', (link) => {
+      expect(buildReport(assess(played(link), asked))).toMatchObject({ precision: 1, extras: 0, struck: [] });
+    });
+
+    it('tells the ones that were plucked, without lowering the precision', () => {
+      const report = buildReport(assess(played(undefined), asked));
+      expect(report).toMatchObject({ precision: 1, extras: 0 });
+      expect(report.struck.map((j) => j.note.index)).toEqual([1, 2, 3, 5, 7, 9]);
+    });
+
+    it('misses the ones that were not played', () => {
+      const report = buildReport(assess(played('legato').filter((_, i) => i !== 1 && i !== 2), asked));
+      expect(report.mistakes.map((j) => [j.note.index, j.verdict])).toEqual([[1, 'missed'], [2, 'missed']]);
+    });
   });
 
   it('measures a tendency to rush', () => {

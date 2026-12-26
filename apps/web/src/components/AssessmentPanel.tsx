@@ -62,10 +62,16 @@ function tendency(bias: number): string {
   return ms < 0 ? `Tende a adiantar ${-ms} ms` : `Tende a atrasar ${ms} ms`;
 }
 
-function mistakeLabel({ note, heard, verdict, delay }: Judgement, doc: EpartDocument): string {
+/** Where a note is in the score, and what it is. */
+function noteLabel({ note }: Judgement, doc: EpartDocument): string {
   const beat = note.beat / doc.time.beatUnitQuarter;
   const part = { 0.25: '¼', 0.5: '½', 0.75: '¾' }[beat % 1] ?? '';
   const asked = note.midis.length === 0 ? 'nota morta' : note.midis.map(pitchName).join(' + ');
+  return `Compasso ${note.measureIndex + 1}, tempo ${Math.floor(beat) + 1}${part}: ${asked}`;
+}
+
+function mistakeLabel(mistake: Judgement, doc: EpartDocument): string {
+  const { note, heard, verdict, delay } = mistake;
   const midi = heard?.midi;
   const what = {
     right: 'certa',
@@ -77,7 +83,7 @@ function mistakeLabel({ note, heard, verdict, delay }: Judgement, doc: EpartDocu
         ? 'soou em outra oitava'
         : `soou ${midi === null || midi === undefined ? 'outra nota' : pitchName(midi)}`,
   }[verdict ?? 'missed'];
-  return `Compasso ${note.measureIndex + 1}, tempo ${Math.floor(beat) + 1}${part}: ${asked}, ${what}`;
+  return `${noteLabel(mistake, doc)}, ${what}`;
 }
 
 /** Loudness and pitch of what is coming in, on a clock of its own so the page is not redrawn. */
@@ -222,7 +228,7 @@ const Report: React.FC<{
 }> = ({ document: doc, report, assessment, onGoToMeasure }) => {
   const weak = weakMeasures(report);
   const equipment = likelyEquipmentDelay(report);
-  const { mistakes, bias } = report;
+  const { mistakes, struck, bias } = report;
   const { isDiscarded, toggleDiscarded } = assessment;
   return (
     <>
@@ -284,6 +290,20 @@ const Report: React.FC<{
               <li key={mistake.note.index}>{mistakeLabel(mistake, doc)}</li>
             ))}
             {mistakes.length > MAX_MISTAKES && <li>E mais {mistakes.length - MAX_MISTAKES}.</li>}
+          </ul>
+        </details>
+      )}
+      {struck.length > 0 && (
+        <details className="chart-table">
+          <summary>
+            {plural(struck.length, 'nota tocada', 'notas tocadas')} em vez de{' '}
+            {struck.length === 1 ? 'ligada' : 'ligadas'} (não muda a precisão)
+          </summary>
+          <ul className="mistake-list">
+            {struck.slice(0, MAX_MISTAKES).map((judgement) => (
+              <li key={judgement.note.index}>{noteLabel(judgement, doc)}</li>
+            ))}
+            {struck.length > MAX_MISTAKES && <li>E mais {struck.length - MAX_MISTAKES}.</li>}
           </ul>
         </details>
       )}

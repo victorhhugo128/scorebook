@@ -12,6 +12,8 @@ export interface HeardNote {
   level: number;
   /** Too weak to be sure that it is a new note, and not the last one still ringing. */
   doubtful: boolean;
+  /** How much louder it got when it began, in dB; only of an attack. */
+  rise?: number;
 }
 
 export interface ListenerOptions {
@@ -72,6 +74,7 @@ const midiToFrequency = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
 interface OpenNote {
   time: number;
   level: number;
+  rise: number;
   /** Its attack is so weak that only another pitch tells it from the note before. */
   weak: boolean;
   /** Sum over its frames of how unlike itself the sound is when delayed by each lag. */
@@ -249,6 +252,7 @@ export class NoteListener {
     this.open = {
       time,
       level: loudest - this.peak,
+      rise: loudest - quietest,
       weak: value < usual + 2 * threshold && loudest - quietest < 3,
       sum: new Float64Array(this.maxLag + 1),
       frames: 0,
@@ -341,7 +345,8 @@ export class NoteListener {
     const doubtful =
       midi === null || note.level < FAINT_LEVEL || (note.weak && midi === this.sounding);
     this.sounding = midi;
-    this.options.onNote({ time: note.time, midi, kind: 'attack', level: note.level, doubtful });
+    const { time, level, rise } = note;
+    this.options.onNote({ time, midi, kind: 'attack', level, doubtful, rise });
   }
 
   /** YIN: how unlike itself the sound is when delayed, relative to the shorter delays. */
