@@ -64,6 +64,7 @@ describe('transcription request', () => {
       bpm: 120,
       offset: 0,
     });
+    expect(read({ frets: '4-9' }).frets).toEqual([4, 9]);
   });
 
   it.each<Record<string, string>>([
@@ -76,6 +77,8 @@ describe('transcription request', () => {
     { bpm: '900' },
     { offset: '' },
     { offset: '-1' },
+    { frets: '9-4' },
+    { frets: 'todas' },
   ])('refuses %o', (changes) => {
     expect(() => read(changes)).toThrow();
   });

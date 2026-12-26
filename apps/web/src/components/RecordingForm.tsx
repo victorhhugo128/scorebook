@@ -11,6 +11,12 @@ export interface RecordingFormProps {
 }
 
 const BASSES = INSTRUMENT_LIST.filter(({ family }) => family === 'bass');
+const FRETS: ReadonlyArray<readonly [range: string, label: string]> = [
+  ['', 'Automática'],
+  ['0-5', 'Casas 0–5'],
+  ['4-9', 'Casas 4–9'],
+  ['7-12', 'Casas 7–12'],
+];
 const TIMES = ['4/4', '3/4', '2/4', '5/4', '6/8', '12/8'];
 
 interface Take {
@@ -34,6 +40,7 @@ export const RecordingForm: React.FC<RecordingFormProps> = ({ onCreated }) => {
   const [artist, setArtist] = useState('');
   const [instrument, setInstrument] = useState<InstrumentId>('bass_4_eadg');
   const [time, setTime] = useState(TIMES[0]);
+  const [frets, setFrets] = useState('');
   const [bpm, setBpm] = useState('');
   const [offset, setOffset] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -83,7 +90,7 @@ export const RecordingForm: React.FC<RecordingFormProps> = ({ onCreated }) => {
     setBusy(true);
     setError(null);
     try {
-      const params = new URLSearchParams({ title, artist, instrument, time, bpm, offset });
+      const params = new URLSearchParams({ title, artist, instrument, time, frets, bpm, offset });
       const res = await fetch(`/api/transcribe?${params}`, {
         method: 'POST',
         headers: { 'Content-Type': 'audio/wav' },
@@ -191,6 +198,22 @@ export const RecordingForm: React.FC<RecordingFormProps> = ({ onCreated }) => {
               >
                 {TIMES.map((option) => (
                   <option key={option}>{option}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Região do braço
+              <select
+                className="field"
+                value={frets}
+                disabled={busy}
+                title="Onde você toca a música; o resto só é usado quando a nota não existe ali"
+                onChange={(e) => setFrets(e.target.value)}
+              >
+                {FRETS.map(([range, label]) => (
+                  <option key={range} value={range}>
+                    {label}
+                  </option>
                 ))}
               </select>
             </label>

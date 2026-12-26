@@ -6,7 +6,13 @@ import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Logger, Plugin } from 'vite';
-import { getInstrument, INSTRUMENT_LIST, songFromRecording, type HeardNote } from '@epart/core';
+import {
+  getInstrument,
+  INSTRUMENT_LIST,
+  songFromRecording,
+  type FretRange,
+  type HeardNote,
+} from '@epart/core';
 import { REPERTOIRE_PREFIX } from './src/repertoire';
 import { sanitizeStudyFilename } from './vite-plugin-studies';
 
@@ -24,6 +30,8 @@ export interface TranscribeRequest {
   time: string;
   bpm: number;
   offset: number;
+  /** Where on the neck the song is played; anywhere when it was not said. */
+  frets?: FretRange;
 }
 
 export function readTranscribeRequest(params: URLSearchParams): TranscribeRequest {
@@ -42,7 +50,20 @@ export function readTranscribeRequest(params: URLSearchParams): TranscribeReques
   if (!(bpm >= 30 && bpm <= 280)) throw new BadRequestError('Informe o BPM, de 30 a 280.');
   const offset = Number(params.get('offset') || Number.NaN);
   if (!(offset >= 0 && offset < 3600)) throw new BadRequestError('Informe onde começa o tempo 1.');
-  return { title, artist: text('artist') || undefined, instrument, time, bpm, offset };
+  const range = text('frets');
+  const [lowest, highest] = range.split('-').map(Number);
+  if (range && !(/^\d{1,2}-\d{1,2}$/.test(range) && lowest < highest)) {
+    throw new BadRequestError('Região do braço inválida.');
+  }
+  return {
+    title,
+    artist: text('artist') || undefined,
+    instrument,
+    time,
+    bpm,
+    offset,
+    ...(range ? { frets: [lowest, highest] as const } : {}),
+  };
 }
 
 /** Name for the song and its recording that neither of them has taken yet. */
