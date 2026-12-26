@@ -299,4 +299,4 @@ e-partitura/
 - **Fase 2 (Concluída):** Geração de estudos com IA, chat e edição por compasso no navegador, com o validador em loop fechado; guitarra, violão e piano.
 - **Repertório (Concluído):** página de músicas, transcrição de gravações de baixo, revisão das notas e gravação tocando junto da tab.
 - **Avaliação (Concluída):** o app ouve o baixo, mostra o que saiu certo ou errado e treina os compassos fracos.
-- **Próximo passo:** treino de ouvido, em desenvolvimento, fora da `main`.
+- **Treino de ouvido (Concluído):** cinco exercícios com níveis e revisão ao longo dos dias.
