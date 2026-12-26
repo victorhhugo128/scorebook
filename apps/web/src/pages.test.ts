@@ -10,6 +10,7 @@ describe('routes', () => {
       { page: 'library' },
       { page: 'live-lab' },
       { page: 'repertoire' },
+      { page: 'ear' },
       { page: 'progress' },
       { page: 'practice', studyId: null },
       { page: 'practice', studyId: '01-campo-harmonico' },

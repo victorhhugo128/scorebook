@@ -50,6 +50,7 @@ export const TopBar: React.FC<TopBarProps> = ({
     { route: { page: 'repertoire' }, label: 'Repertório' },
     { route: { page: 'practice', studyId }, label: 'Praticar' },
     { route: { page: 'live-lab' }, label: 'Toque Livre' },
+    { route: { page: 'ear' }, label: 'Ouvido' },
     { route: { page: 'progress' }, label: 'Progresso' },
   ];
 

@@ -126,6 +126,12 @@ flowchart LR
   `replaceMeasures` troca compassos direto no texto do YAML, sem alterar comentários nem formatação do resto do arquivo.
 - **`backing-patterns.ts`**
   Gera eventos determinísticos de bateria (`kick`, `snare`, `rimshot`, `hihat`, `ride`, `click`, `click_accent`) e *comping* harmônico para cada estilo (`metronome_only`, `pop_rock`, `bossa`, `funk`, `jazz_swing`, `ballad`), adaptados à fórmula de compasso (`4/4`, `3/4`, `6/8`, etc.).
+- **`ear/`** (treino de ouvido)
+  - `items.ts`: o que cada exercício pergunta (`EAR_STEPS`), na ordem em que entra. Um nível é a quantidade de passos já liberados.
+  - `question.ts`: sorteia a pergunta sobre um item e corrige a resposta (`gradeEarAnswer`), dizendo com o que cada item foi confundido. As progressões vêm de `generateChordProgression`, filtradas pelos acordes que o nível já trouxe. Em uma frase, os itens são os saltos entre as notas; depois da primeira nota errada, as seguintes não contam.
+  - `sound.ts`: as notas de qualquer resposta, certa ou errada, a grafia e o lugar delas no instrumento.
+- **`random.ts`**
+  `seededRandom`: sorteio que se repete com a mesma semente, usado nas progressões e no treino de ouvido.
 - **`importers/chords.ts`, `importers/presets.ts` e `importers/midi.ts`**
   - `chords.ts`: parseia cifras livres com barras (`|`), subdivisões (`Dm7(2) G7(2)`), repetições (`%` / `/`) e cabeçalhos de seção (`[A]`, `Verso:`), emitindo `.epart.yaml` válido em `mode: backing`.
   - `presets.ts`: gera as progressões dos presets nas 12 tonalidades com enarmonia limpa; `buildMarch` repete um padrão em outros tons (marchas modulantes).
@@ -184,6 +190,7 @@ Endpoints expostos durante `npm run dev`:
 - **`GET /api/recordings/<arquivo>.wav`** (`vite-plugin-recordings.ts`): devolve a gravação de uma música.
 - **`GET /api/transcribe`**: informa em `{ ready }` se o transcritor está instalado. **`POST /api/transcribe`** recebe o WAV no corpo e os dados na URL, e cria a música (seção 5.5). Roda uma por vez e para se a página cancelar.
 - **`GET /api/progress`** e **`POST /api/progress`** (`vite-plugin-practice.ts`): leem `data/progress.json` e juntam a ele as novidades enviadas pelo navegador.
+- **`GET /api/ear`** e **`POST /api/ear`**: o mesmo, para `data/ear.json`.
 - **`POST /api/generate`** e **`POST /api/edit`**: criam e alteram estudos com IA (seção 7).
 - **Módulo virtual `virtual:epart-studies`**: pré-carrega os estudos validados também para a build estática de produção (`npm run build`).
 
@@ -242,14 +249,14 @@ Detalhes-chave do `AudioEngine.ts`:
 
 ### 5.4. Páginas e Componentes de Interface
 
-As páginas ficam no *hash* do endereço (`src/routes.ts` e `src/hooks/useRoute.ts`), o que dispensa regras de servidor na build estática. Ir para a Biblioteca, o Repertório ou o Progresso pausa a reprodução, porque lá não há barra de transporte.
+As páginas ficam no *hash* do endereço (`src/routes.ts` e `src/hooks/useRoute.ts`), o que dispensa regras de servidor na build estática. Ir para a Biblioteca, o Repertório, o Ouvido ou o Progresso pausa a reprodução, porque lá não há barra de transporte.
 
 Tamanhos de texto e raios de canto vêm das escalas no topo de `src/styles/global.css`.
 
 O que é do usuário fica por estudo (chave: o `id`, ou seja, o caminho do arquivo; renomear o arquivo começa do zero):
 
 - `src/practice-data.ts`: formato e regras das sessões de prática, das avaliações (`takes`), dos favoritos e dos ajustes, em funções puras usadas também pelo servidor. Cada sessão tem um identificador, e cada escolha, uma data; assim, `mergePractice` junta cópias em qualquer ordem sem perder nem contar em dobro.
-- `src/practice-store.ts`: grava primeiro no `localStorage` e depois envia só as novidades para `data/progress.json`. Com o servidor desligado, elas seguem na próxima sincronização (ao abrir o app ou voltar à janela). Na primeira vez, importa o que as versões anteriores guardavam no navegador.
+- `src/synced-store.ts` (usado por `src/practice-store.ts` e `src/ear/ear-store.ts`): grava primeiro no `localStorage` e depois envia só as novidades para o arquivo. Com o servidor desligado, elas seguem na próxima sincronização (ao abrir o app ou voltar à janela). Na primeira vez, importa o que as versões anteriores guardavam no navegador.
 - `vite-plugin-practice.ts`: troca o arquivo de uma vez só, para uma queda não o deixar pela metade; um arquivo ilegível é guardado com outro nome, nunca sobrescrito.
 - `src/study-settings.ts`: BPM, loop, rampa e mixer. Guarda só o que difere do arquivo, para que mudanças no `.epart.yaml` continuem valendo.
 - `src/progress.ts` e `src/hooks/useProgress.ts`: registro da prática e totais por estudo (tempo, última vez e maior BPM), somados das sessões. Também calcula o que a página Progresso mostra: tempo por dia ou semana, dias seguidos, BPM por dia, precisão por dia e estudos parados. O que veio das versões anteriores (`imported`) não tem data certa e fica fora do gráfico de tempo.
@@ -273,6 +280,8 @@ Componentes em `src/components/`:
 | `LiveLab.tsx` | Toque Livre: laboratório ao vivo, em memória, com presets, cifra livre, salvamento sob demanda em `data/studies/`, fila da próxima progressão e evolução automática por volta (lógica pura em `src/live-lab.ts`). |
 | `KeyboardView.tsx` | Teclado de 88 teclas com o acorde/escala atual e as notas de cada mão; substitui o braço no piano. |
 | `StudyChat.tsx` | Painel lateral "Editar com IA": conversa sobre o estudo aberto, com alteração de compassos selecionados e desfazer. |
+| `Neck.tsx` | Desenho do braço vazio (madeira, trastes, cordas) e a posição de cada casa; usado pelo `FretboardView` e pelas respostas do treino de ouvido. |
+| `ear/` | Página Ouvido: `EarHome` (exercícios e níveis), `EarQuestionView` (uma pergunta), `EarSummary` (resultado), `EarProgress` (evolução) e `AnswerInstrument` (braço ou teclado que recebe notas, com mouse ou setas). |
 | `FretboardView.tsx` | SVG responsivo de 4 a 6 cordas (`0–20` casas) com camada de fundo (mapa harmônico colorido por grau + filtro de região) e camada de frente (nota ativa + dedilhado). |
 | `ScoreView.tsx` | Renderização VexFlow SVG da pauta (clave de fá, de sol ou sistema duplo do piano) + tablatura alinhada, armadura de clave, acidentes por compasso, quiálteras, ligaduras, overlays didáticos. A divisão em linhas fica em `src/score-layout.ts`. |
 | `ChordChart.tsx` | Grade de acordes (*chord chart*) interativa, usada no modo `backing` ou com partitura e tablatura desligadas. |
@@ -309,6 +318,14 @@ flowchart LR
 - **Descartar** marca o `take` com `discarded` em vez de apagá-lo: apagado, ele voltaria na junção com outra cópia dos dados.
 - **`bass-simulator.ts`:** corda simulada, usada só nos testes.
 
+### 5.7. Treino de Ouvido (`src/ear/`)
+
+- **`ear-data.ts`:** formato de `data/ear.json`. Guarda, por rodada, os acertos e as trocas de cada item; nível, revisão e estatísticas são sempre calculados a partir disso. Fica fora de `progress.json` porque uma versão do app sem o treino o apagaria de lá ao salvar.
+- **`ear-review.ts`:** revisão espaçada, subida de nível e escolha do próximo item. Repetir um item antes do dia dele não aumenta o intervalo.
+- **`ear-session.ts`:** a rodada, em funções puras. O nível e os itens não mudam no meio dela. Na rodada mista, cada exercício ganha a sua própria rodada nos dados.
+- **`src/hooks/useEar.ts`:** junta rodada, som e gravação. Cada resposta é salva na hora, então sair no meio não perde nada.
+- **`src/audio/ear-player.ts`:** tocador separado do `AudioEngine`, que segue estudos. Espera os timbres por até 4 s e, sem internet, usa um som próprio.
+
 ---
 
 ## 6. Arquitetura de Testes e Verificação
@@ -324,6 +341,8 @@ Configuração central em `vitest.config.ts`, apontando o alias `@epart/core` di
 - **`apps/web/src/repertoire.test.ts`:** testa o repertório, os dados da transcrição, a prévia da gravação e a detecção do BPM.
 - **`apps/web/src/pages.test.ts`:** testa rotas, busca e filtros da biblioteca e nomes dos tons.
 - **`apps/web/src/practice.test.ts`:** testa ajustes por estudo, progresso, recarga da lista e rolagem automática.
+- **`packages/core/src/ear/ear.test.ts`:** percorre todos os itens de todos os níveis e confere que há uma só resposta certa, que as notas cabem no instrumento e que nada soa grave demais.
+- **`apps/web/src/ear/ear.test.ts`** e **`apps/web/src/audio/ear-player.test.ts`:** testam datas de revisão, níveis, rodadas completas, junção dos dados e o tocador com os timbres lentos ou fora do ar.
 - **`apps/web/src/progress.test.ts`:** testa os cálculos da página Progresso e a junção das avaliações.
 - **`apps/web/src/score-layout.test.ts`:** testa a divisão da partitura em linhas e a escolha entre pauta e grade de acordes.
 - **`apps/web/src/web.test.ts`:** testa integridade da paleta de temas e tokens de intervalo, carregamento/validação do módulo virtual em `vite-plugin-studies.ts`, sanitização de nomes de arquivo (`sanitizeStudyFilename`) e geração em memória do `LiveLab`.

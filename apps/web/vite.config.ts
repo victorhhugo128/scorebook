@@ -26,6 +26,7 @@ export default defineConfig(({ mode }) => ({
     }),
     practicePlugin({
       file: path.join(dataDir, 'progress.json'),
+      earFile: path.join(dataDir, 'ear.json'),
     }),
     aiPlugin({
       knowledgeDir: path.join(rootDir, 'knowledge'),

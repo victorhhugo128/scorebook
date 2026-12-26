@@ -9,6 +9,7 @@ import {
 import { canAssess } from './assessment/score-notes';
 import { AssessmentPanel } from './components/AssessmentPanel';
 import { DiagnosticsPanel } from './components/DiagnosticsPanel';
+import { EarPage } from './components/ear/EarPage';
 import { FretboardView } from './components/FretboardView';
 import { KeyboardView } from './components/KeyboardView';
 import { LibraryPage } from './components/LibraryPage';
@@ -638,6 +639,8 @@ export function App() {
               {practiceViews}
             </LiveLab>
           )}
+
+          {route.page === 'ear' && <EarPage />}
 
           {route.page === 'progress' && (
             <ProgressPage

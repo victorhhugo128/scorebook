@@ -7,13 +7,13 @@ import type {
   IntervalRole,
   ResolvedMeasure,
   ResolvedNoteEvent,
-  StringName,
 } from '@epart/core';
 import { useStored } from '../hooks/useStored';
 import { getIntervalColor, useTheme } from '../theme';
 import type { ScaffoldingSettings } from '../types/studies';
 import { ChordHeadline } from './ChordHeadline';
 import { Icon } from './Icon';
+import { MAX_DISPLAY_FRET, NeckSvg, useNeckGeometry } from './Neck';
 import { Popover } from './Popover';
 
 export interface FretboardViewProps {
@@ -38,27 +38,6 @@ interface FretboardSettings {
 }
 
 const DEFAULT_SETTINGS: FretboardSettings = { region: 'all', labels: 'auto', layer: 'all' };
-
-const MAX_DISPLAY_FRET = 20;
-const INLAY_FRETS = new Set([3, 5, 7, 9, 15, 17, 19]);
-
-function buildFretEdges(startX: number, totalWidth: number, maxFret: number): number[] {
-  const weights: number[] = [];
-  let sum = 0;
-  for (let f = 1; f <= maxFret; f++) {
-    const w = Math.pow(0.972, f - 1);
-    weights.push(w);
-    sum += w;
-  }
-
-  const edges: number[] = [startX];
-  let cursor = startX;
-  for (const w of weights) {
-    cursor += (w / sum) * totalWidth;
-    edges.push(cursor);
-  }
-  return edges;
-}
 
 function noteClassOnly(pitch?: string): string {
   if (!pitch) return '';
@@ -105,11 +84,6 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
   const patch = (next: Partial<FretboardSettings>) =>
     changeSettings((prev) => ({ ...prev, ...next }));
 
-  const stringsTopDown = useMemo(
-    () => [...instrument.strings].reverse(),
-    [instrument.strings],
-  );
-
   const effectiveLabelMode: 'degree' | 'note' = useMemo(() => {
     if (labelMode !== 'auto') return labelMode;
     if (scaffolding.showDegrees) return 'degree';
@@ -143,33 +117,8 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
     return [Math.max(0, minF - 1), Math.min(MAX_DISPLAY_FRET, Math.max(maxF + 1, minF + 4))];
   }, [regionPreset, activeEvent, nextEvent, activeMeasure]);
 
-  const numStrings = stringsTopDown.length;
-  const viewWidth = 1140;
-  const neckLeft = 58;
-  const nutX = 96;
-  const neckRight = viewWidth - 22;
-  const neckTop = 26;
-  const stringSpacing = numStrings === 6 ? 27 : numStrings === 5 ? 30 : 35;
-  const neckHeight = (numStrings - 1) * stringSpacing + 34;
-  const neckBottom = neckTop + neckHeight;
-  const viewHeight = neckBottom + 32;
-
-  const fretEdges = useMemo(
-    () => buildFretEdges(nutX, neckRight - nutX, MAX_DISPLAY_FRET),
-    [nutX, neckRight],
-  );
-
-  const getFretCenterX = (fret: number): number => {
-    if (fret === 0) return (neckLeft + nutX) / 2;
-    const clamped = Math.min(MAX_DISPLAY_FRET, Math.max(1, fret));
-    return (fretEdges[clamped - 1] + fretEdges[clamped]) / 2;
-  };
-
-  const getStringY = (stringName: StringName): number => {
-    const idx = stringsTopDown.findIndex((s) => s.name === stringName);
-    const safeIdx = idx >= 0 ? idx : 0;
-    return neckTop + 17 + safeIdx * stringSpacing;
-  };
+  const geometry = useNeckGeometry(instrument);
+  const { neckLeft, neckRight, neckTop, neckHeight, fretEdges, getFretCenterX, getStringY } = geometry;
 
   const backgroundHighlights = useMemo(() => {
     if (!activeChord) return [] as FretboardHighlight[];
@@ -290,217 +239,72 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
 
       <div className="fretboard-body">
         <div className="fretboard-svg-wrap">
-          <svg
-            viewBox={`0 0 ${viewWidth} ${viewHeight}`}
-            width="100%"
-            style={{ display: 'block', minWidth: 740, maxHeight: 240 }}
-            role="img"
-            aria-label={`Braço interativo de ${instrument.label}`}
-          >
-            <defs>
-              <linearGradient id="epart-neck-wood" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor={theme.fretboard.woodGradientStart} />
-                <stop offset="100%" stopColor={theme.fretboard.woodGradientEnd} />
-              </linearGradient>
-              <filter id="epart-active-glow" x="-40%" y="-40%" width="180%" height="180%">
-                <feGaussianBlur stdDeviation="3.5" result="blur" />
-                <feMerge>
-                  <feMergeNode in="blur" />
-                  <feMergeNode in="SourceGraphic" />
-                </feMerge>
-              </filter>
-              <marker
-                id="epart-next-note-arrow"
-                viewBox="0 0 10 10"
-                refX="7"
-                refY="5"
-                markerWidth="6"
-                markerHeight="6"
-                orient="auto-start-reverse"
-              >
-                <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill={theme.ui.warning} />
-              </marker>
-            </defs>
-
-            {/* Open string / headstock zone */}
-            <rect
-              x={neckLeft}
-              y={neckTop}
-              width={nutX - neckLeft}
-              height={neckHeight}
-              rx={6}
-              fill={theme.ui.bgElevated}
-              stroke={theme.fretboard.border}
-              strokeWidth={1}
-            />
-
-            {/* Main fretboard wood */}
-            <rect
-              x={nutX}
-              y={neckTop}
-              width={neckRight - nutX}
-              height={neckHeight}
-              rx={5}
-              fill="url(#epart-neck-wood)"
-              stroke={theme.fretboard.border}
-              strokeWidth={1.2}
-            />
-
-            {/* Position inlays */}
-            {Array.from({ length: MAX_DISPLAY_FRET }, (_, idx) => {
-              const fret = idx + 1;
-              const cx = getFretCenterX(fret);
-              const midY = neckTop + neckHeight / 2;
-
-              if (fret === 12) {
-                return (
-                  <g key={`inlay-${fret}`}>
-                    <circle
-                      cx={cx}
-                      cy={midY - neckHeight * 0.23}
-                      r={5.5}
-                      fill={theme.fretboard.inlay}
-                    />
-                    <circle
-                      cx={cx}
-                      cy={midY + neckHeight * 0.23}
-                      r={5.5}
-                      fill={theme.fretboard.inlay}
-                    />
-                  </g>
-                );
-              }
-              if (INLAY_FRETS.has(fret)) {
-                return (
-                  <circle
-                    key={`inlay-${fret}`}
-                    cx={cx}
-                    cy={midY}
-                    r={5.5}
-                    fill={theme.fretboard.inlay}
-                  />
-                );
-              }
-              return null;
-            })}
-
-            {/* Active region focus highlight */}
-            {activeRegion && (
-              <g pointerEvents="none">
-                {activeRegion[0] > 0 && (
-                  <rect
-                    x={neckLeft}
-                    y={neckTop}
-                    width={fretEdges[activeRegion[0] - 1] - neckLeft}
-                    height={neckHeight}
-                    fill={theme.fretboard.regionShade}
-                  />
-                )}
-                {activeRegion[1] < MAX_DISPLAY_FRET && (
-                  <rect
-                    x={fretEdges[activeRegion[1]]}
-                    y={neckTop}
-                    width={neckRight - fretEdges[activeRegion[1]]}
-                    height={neckHeight}
-                    fill={theme.fretboard.regionShade}
-                  />
-                )}
-                <rect
-                  x={activeRegion[0] === 0 ? neckLeft : fretEdges[activeRegion[0] - 1]}
-                  y={neckTop}
-                  width={
-                    fretEdges[activeRegion[1]] -
-                    (activeRegion[0] === 0 ? neckLeft : fretEdges[activeRegion[0] - 1])
-                  }
-                  height={neckHeight}
-                  fill="none"
-                  stroke={theme.fretboard.regionBorder}
-                  strokeWidth={2}
-                  strokeDasharray="5 4"
-                  rx={4}
-                />
-              </g>
-            )}
-
-            {/* Fret wires */}
-            {fretEdges.map((x, fretIdx) => (
-              <line
-                key={`fret-${fretIdx}`}
-                x1={x}
-                y1={neckTop}
-                x2={x}
-                y2={neckBottom}
-                stroke={fretIdx === 0 ? theme.fretboard.nut : theme.fretboard.fretWire}
-                strokeWidth={fretIdx === 0 ? 5 : 1.5}
-              />
-            ))}
-
-            {/* Fret numbers */}
-            <text
-              x={getFretCenterX(0)}
-              y={neckBottom + 19}
-              textAnchor="middle"
-              fill={theme.fretboard.fretNumber}
-              fontFamily="JetBrains Mono, monospace"
-              fontSize="10.5"
-              fontWeight="600"
-            >
-              0
-            </text>
-            {Array.from({ length: MAX_DISPLAY_FRET }, (_, idx) => {
-              const fret = idx + 1;
-              const isLandmark = fret === 12 || INLAY_FRETS.has(fret);
-              return (
-                <text
-                  key={`fnum-${fret}`}
-                  x={getFretCenterX(fret)}
-                  y={neckBottom + 19}
-                  textAnchor="middle"
-                  fill={isLandmark ? theme.ui.textPrimary : theme.fretboard.fretNumber}
-                  fontFamily="JetBrains Mono, monospace"
-                  fontSize={isLandmark ? '11' : '10'}
-                  fontWeight={isLandmark ? '700' : '500'}
+          <NeckSvg
+            geometry={geometry}
+            label={`Braço interativo de ${instrument.label}`}
+            activeStrings={activeStringNames}
+            defs={
+              <>
+                <filter id="epart-active-glow" x="-40%" y="-40%" width="180%" height="180%">
+                  <feGaussianBlur stdDeviation="3.5" result="blur" />
+                  <feMerge>
+                    <feMergeNode in="blur" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+                <marker
+                  id="epart-next-note-arrow"
+                  viewBox="0 0 10 10"
+                  refX="7"
+                  refY="5"
+                  markerWidth="6"
+                  markerHeight="6"
+                  orient="auto-start-reverse"
                 >
-                  {fret}
-                </text>
-              );
-            })}
-
-            {/* Strings */}
-            {stringsTopDown.map((str, idx) => {
-              const y = neckTop + 17 + idx * stringSpacing;
-              const thickness = 1.4 + idx * 0.72;
-              const isStrActive = activeStringNames.has(str.name);
-              return (
-                <g key={`string-${str.name}`}>
-                  <text
-                    x={26}
-                    y={y + 4.5}
-                    textAnchor="middle"
-                    fill={
-                      isStrActive ? theme.fretboard.stringActive : theme.fretboard.stringLabel
+                  <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill={theme.ui.warning} />
+                </marker>
+              </>
+            }
+            // Active region focus highlight
+            underlay={
+              activeRegion && (
+                <g pointerEvents="none">
+                  {activeRegion[0] > 0 && (
+                    <rect
+                      x={neckLeft}
+                      y={neckTop}
+                      width={fretEdges[activeRegion[0] - 1] - neckLeft}
+                      height={neckHeight}
+                      fill={theme.fretboard.regionShade}
+                    />
+                  )}
+                  {activeRegion[1] < MAX_DISPLAY_FRET && (
+                    <rect
+                      x={fretEdges[activeRegion[1]]}
+                      y={neckTop}
+                      width={neckRight - fretEdges[activeRegion[1]]}
+                      height={neckHeight}
+                      fill={theme.fretboard.regionShade}
+                    />
+                  )}
+                  <rect
+                    x={activeRegion[0] === 0 ? neckLeft : fretEdges[activeRegion[0] - 1]}
+                    y={neckTop}
+                    width={
+                      fretEdges[activeRegion[1]] -
+                      (activeRegion[0] === 0 ? neckLeft : fretEdges[activeRegion[0] - 1])
                     }
-                    fontFamily="JetBrains Mono, monospace"
-                    fontSize="13"
-                    fontWeight="700"
-                  >
-                    {str.name}
-                  </text>
-                  <line
-                    x1={neckLeft}
-                    y1={y}
-                    x2={neckRight}
-                    y2={y}
-                    stroke={
-                      isStrActive ? theme.fretboard.stringActive : theme.fretboard.stringColor
-                    }
-                    strokeWidth={isStrActive ? thickness + 0.8 : thickness}
-                    opacity={isStrActive ? 1 : 0.85}
+                    height={neckHeight}
+                    fill="none"
+                    stroke={theme.fretboard.regionBorder}
+                    strokeWidth={2}
+                    strokeDasharray="5 4"
+                    rx={4}
                   />
                 </g>
-              );
-            })}
-
+              )
+            }
+          >
             {/* LAYER 0.5: Upcoming Chord Ghost Roots (dashed anticipation rings) */}
             {ghostNextRoots.map((item) => {
               const cx = getFretCenterX(item.fret);
@@ -848,7 +652,7 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
                 })()}
               </g>
             )}
-          </svg>
+          </NeckSvg>
         </div>
 
         {/* Interval & Ghost Root Legend */}
