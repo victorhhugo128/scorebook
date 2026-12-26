@@ -91,4 +91,14 @@ describe('note review', () => {
     await button(/^Tirar /).last().click();
     await expectSaved(1, 'A1/2@E5 D2@A5');
   });
+
+  it('deletes a note or its whole measure from the same menu', async () => {
+    await selectNote(0, 3);
+    await button('Apagar').click();
+    await page.getByRole('button', { name: /^Apagar nota/ }).click();
+    await expectSaved(0, 'D2/4@A5 E2@A7 D2@A5 r');
+    await button('Apagar').click();
+    await page.getByRole('button', { name: /^Apagar compasso/ }).click();
+    await expectSaved(0, 'A1/2@E5 D2/2@A5');
+  });
 });

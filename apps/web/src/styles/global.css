@@ -2713,6 +2713,11 @@ kbd {
   flex: 1 1 200px;
 }
 
+/* Far from the tools in constant use */
+.review-remove {
+  margin-left: auto;
+}
+
 .review-count {
   color: var(--epart-ui-text-secondary);
   font-variant-numeric: tabular-nums;

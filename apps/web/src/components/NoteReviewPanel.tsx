@@ -389,20 +389,56 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
     </label>
   );
 
-  const dropButton = (
-    <button
-      type="button"
-      className="btn btn-quiet"
-      disabled={busy || !dropMeasures}
-      title={
-        dropMeasures
-          ? 'Tirar da música; os compassos seguintes vêm para o lugar (Shift + Delete)'
-          : 'A música precisa ter pelo menos um compasso'
-      }
-      onClick={() => void dropMeasures?.()}
-    >
-      {measures.length > 1 ? `Apagar ${measures.length} compassos` : 'Apagar compasso'}
-    </button>
+  const removeMenu = (
+    <div className="review-remove">
+      <Popover
+        label="Apagar"
+        title="Apagar"
+        buttonClassName="btn btn-quiet"
+        trigger={
+          <>
+            <Icon name="trash" />
+            <Icon name="down" size={14} />
+          </>
+        }
+      >
+        {(close) => (
+          <div className="menu-list">
+            {notes.length > 0 && (
+              <button
+                type="button"
+                className="menu-item"
+                disabled={busy}
+                onClick={() => {
+                  close();
+                  edit({ type: 'remove' });
+                }}
+              >
+                {several ? `Apagar ${notes.length} notas` : 'Apagar nota'}
+                <span className="menu-count">Delete</span>
+              </button>
+            )}
+            <button
+              type="button"
+              className="menu-item is-danger"
+              disabled={busy || !dropMeasures}
+              title={
+                dropMeasures
+                  ? 'Tirar da música; os compassos seguintes vêm para o lugar'
+                  : 'A música precisa ter pelo menos um compasso'
+              }
+              onClick={() => {
+                close();
+                void dropMeasures?.();
+              }}
+            >
+              {measures.length > 1 ? `Apagar ${measures.length} compassos` : 'Apagar compasso'}
+              <span className="menu-count">Shift + Delete</span>
+            </button>
+          </div>
+        )}
+      </Popover>
+    </div>
   );
 
   return (
@@ -501,7 +537,7 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
       {rest && (
         <div className="review-row review-tools">
           {stepSelect}
-          {dropButton}
+          {removeMenu}
         </div>
       )}
       {notes.length > 0 && (
@@ -685,17 +721,7 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
               </div>
             )}
           </Popover>
-          <button
-            type="button"
-            className="btn btn-quiet btn-icon"
-            disabled={busy}
-            title="Apagar (Delete)"
-            aria-label="Apagar"
-            onClick={() => edit({ type: 'remove' })}
-          >
-            <Icon name="trash" />
-          </button>
-          {dropButton}
+          {removeMenu}
         </div>
       )}
       {notes.length > 0 && (
