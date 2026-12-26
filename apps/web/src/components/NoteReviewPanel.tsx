@@ -25,6 +25,8 @@ export interface NoteReviewPanelProps {
   onGoTo: (tick: number) => void;
   /** Repeats the measures of what is selected. */
   onListen: () => void;
+  /** The part to stay in when going from one doubt to the next, and the way out of it. */
+  scope?: { name: string; onLeave: () => void };
   onClose: () => void;
 }
 
@@ -252,9 +254,10 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
   review,
   onGoTo,
   onListen,
+  scope,
   onClose,
 }) => {
-  const { notes, rest, marks, busy, error, nextMark, apply, add, copied, copy, paste, undo } =
+  const { notes, rest, marks, pending, busy, error, nextMark, apply, add, copied, copy, paste, undo } =
     review;
   const { step: by, setStep, measures, dropMeasures } = review;
   const panelRef = useRef<HTMLElement | null>(null);
@@ -485,11 +488,23 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
             {several ? 'Estão certas' : 'Está certa'}
           </button>
         )}
-        <span className="review-count">
-          {marks.length === 0
+        <span className="review-count" role="status">
+          {pending.length === 0
             ? 'Nenhuma dúvida'
-            : `${marks.length} ${marks.length === 1 ? 'dúvida' : 'dúvidas'}`}
+            : `${pending.length} ${pending.length === 1 ? 'dúvida' : 'dúvidas'}`}
+          {scope && ` na parte ${scope.name}`}
         </span>
+        {scope && (
+          <button
+            type="button"
+            className="btn"
+            title="Voltar a revisar a música toda"
+            onClick={scope.onLeave}
+          >
+            Só a parte {scope.name}
+            <Icon name="close" size={14} />
+          </button>
+        )}
         <span className="review-divider" />
         <button
           type="button"

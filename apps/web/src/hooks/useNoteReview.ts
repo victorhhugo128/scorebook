@@ -38,6 +38,8 @@ export interface NoteReview {
   spans: readonly Span[];
   /** Starts of the notes still to be checked. */
   marks: number[];
+  /** The ones to go through now: all of them, or only those of the part under review. */
+  pending: number[];
   busy: boolean;
   error: string | null;
   select: (tick: number) => void;
@@ -82,6 +84,8 @@ export function useNoteReview(
   entry: StudyEntry | null,
   doc: EpartDocument | null,
   onUpdate: (relativePath: string, yaml: string, expected: string) => Promise<UpdateStudyResponse>,
+  /** The measures to stay in when going from one doubt to the next. */
+  scope: { start: number; end: number } | null = null,
 ): NoteReview {
   const [selected, setSelected] = useState<readonly number[]>([]);
   const [history, setHistory] = useState<Change[]>([]);
@@ -112,10 +116,16 @@ export function useNoteReview(
   const spans = useMemo(() => (rest ? [rest] : notes), [rest, notes]);
 
   const size = doc ? measureTicks(doc.time) : 1;
+  const [scopeStart, scopeEnd] = scope ? [scope.start * size, (scope.end + 1) * size] : [0, Infinity];
+  const pending = useMemo(
+    () => marks.filter((mark) => mark >= scopeStart && mark < scopeEnd),
+    [marks, scopeStart, scopeEnd],
+  );
+
   const starts = spans.map((span) => span.start);
   const lastStart = Math.max(-1, ...starts);
   const nextMark =
-    marks.find((m) => m > lastStart) ?? marks.find((m) => !starts.includes(m)) ?? null;
+    pending.find((m) => m > lastStart) ?? pending.find((m) => !starts.includes(m)) ?? null;
 
   const save = async (yaml: string, expected: string): Promise<boolean> => {
     if (!entry) return false;
@@ -238,6 +248,7 @@ export function useNoteReview(
     rest,
     spans,
     marks,
+    pending,
     busy,
     error,
     select,

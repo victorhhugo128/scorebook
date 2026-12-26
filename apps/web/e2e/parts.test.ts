@@ -135,6 +135,36 @@ describe('parts of a song', () => {
     await expectSaved([...before.slice(0, 6), 'A| D2/1@A5', 'E2/1@A7']);
   });
 
+  it('are reviewed without going to the rest of the music', async () => {
+    fs.writeFileSync(
+      file(),
+      `${HEAD}${[
+        'section: "A", notes: "D2/1@A5"',
+        'notes: "E2/2@A7 G2@D5", review: [0, 2]',
+        'section: "", notes: "G2/1@D5", review: [0]',
+      ]
+        .map((text) => `  - { ${text} }\n`)
+        .join('')}`,
+    );
+    await page.reload();
+    await button('Parte A, compassos 1 a 2').click();
+    await button('Revisar só esta parte').click();
+    const panel = page.getByRole('region', { name: 'Revisar notas' });
+    await panel.getByText('Mi · compasso 2').waitFor();
+    await panel.getByText('2 dúvidas na parte A').waitFor();
+    await button('Está certa').click();
+    await panel.getByText('Sol · compasso 2').waitFor();
+    await button('Está certa').click();
+    await panel.getByText('Nenhuma dúvida na parte A').waitFor();
+    // The next one is out of the part, so it stays here
+    await panel.getByText('Sol · compasso 2').waitFor();
+
+    await button('Só a parte A').click();
+    await panel.getByText('1 dúvida', { exact: true }).waitFor();
+    await button('Ir para a dúvida').click();
+    await panel.getByText('Sol · compasso 3').waitFor();
+  });
+
   it('can be marked and updated with the review open', async () => {
     await markPart(1, 2, 'A');
     await markPart(5, 6, 'A');

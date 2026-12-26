@@ -417,11 +417,24 @@ export function App() {
   /** A part is known by its name and place, so that what is used is always how it is now. */
   const findPart = (key: PartKey | null) =>
     (key && parts.find(({ name, start }) => name === key.name && start === key.start)) || null;
+  const [scopeKey, setScopeKey] = useState<PartKey | null>(null);
   const [copiedKey, setCopiedKey] = useState<PartKey | null>(null);
+  const scope = reviewOpen ? findPart(scopeKey) : null;
   const copiedPart = findPart(copiedKey);
-  useEffect(() => setCopiedKey(null), [selectedId]);
+  useEffect(() => {
+    setScopeKey(null);
+    setCopiedKey(null);
+  }, [selectedId]);
+  useEffect(() => {
+    if (!reviewOpen) setScopeKey(null);
+  }, [reviewOpen]);
 
-  const review = useNoteReview(selectedEntry, isLabMode ? null : activeDocument, updateStudy);
+  const review = useNoteReview(
+    selectedEntry,
+    isLabMode ? null : activeDocument,
+    updateStudy,
+    scope,
+  );
   const canReview =
     hasLocalServer &&
     route.page === 'practice' &&
@@ -527,6 +540,28 @@ export function App() {
     playback.seekMeasure(start);
     // Under review, the tools for the part are used next
     if (!isReviewing) scrollToMeasure(start);
+  };
+
+  const openReviewOf = (part: Part) => {
+    setReviewOpen(true);
+    setAssessmentOpen(false);
+    playback.setLoop({ enabled: true, startMeasure: part.start, endMeasure: part.end });
+  };
+
+  /** Goes to the first doubt of a part and stays in it, or lets go of it. */
+  const reviewPart = (part: Part) => {
+    if (scope === part) return setScopeKey(null);
+    openReviewOf(part);
+    setScopeKey(part);
+    if (!activeDocument) return;
+    const size = measureTicks(activeDocument.time);
+    const isInside = (tick: number) => tick >= part.start * size && tick < (part.end + 1) * size;
+    const first =
+      review.marks.find(isInside) ??
+      readNoteLine(activeDocument).find((note) => isInside(note.start))?.start;
+    if (first === undefined) return;
+    review.select(first);
+    scrollToMeasure(Math.floor(first / size));
   };
 
   const pasteAt = (start: number) =>
@@ -652,6 +687,8 @@ export function App() {
                   onMark: markPart,
                   notes: canReview
                     ? {
+                        isReviewed: scope !== null && scope === target.part,
+                        onReview: reviewPart,
                         onApply: (copies) =>
                           void review.change((yaml, current) => copyMeasures(yaml, current, copies)),
                         onCopy: setCopiedKey,
@@ -853,6 +890,7 @@ export function App() {
                       review={review}
                       onGoTo={goToNote}
                       onListen={listenToNote}
+                      scope={scope ? { name: scope.name, onLeave: () => setScopeKey(null) } : undefined}
                       onClose={() => setReviewOpen(false)}
                     />
                   )}

@@ -20,6 +20,9 @@ import { Popover } from './Popover';
 
 /** What can be done with the notes of a part. */
 export interface PartNotes {
+  /** The review stays in the part being shown. */
+  isReviewed: boolean;
+  onReview: (part: Part) => void;
   /** Updates measures of the other parts with the same name. */
   onApply: (copies: readonly MeasureCopy[]) => void;
   /** Keeps the part to be pasted elsewhere. */
@@ -320,14 +323,26 @@ export const PartsBar: React.FC<PartsBarProps> = ({
                 )}
               </Popover>
               {notes && (
-                <button
-                  type="button"
-                  className="btn"
-                  title="Copiar as notas e o nome, para colar em outro lugar da música"
-                  onClick={() => notes.onCopy(part)}
-                >
-                  Copiar parte
-                </button>
+                <>
+                  <button
+                    type="button"
+                    className={`btn${notes.isReviewed ? ' is-on' : ''}`}
+                    aria-pressed={notes.isReviewed}
+                    disabled={locked}
+                    title="Passar pelas dúvidas desta parte, sem ir para o resto da música"
+                    onClick={() => notes.onReview(part)}
+                  >
+                    Revisar só esta parte
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    title="Copiar as notas e o nome, para colar em outro lugar da música"
+                    onClick={() => notes.onCopy(part)}
+                  >
+                    Copiar parte
+                  </button>
+                </>
               )}
               {notes && others.length > 0 && (
                 <Popover
