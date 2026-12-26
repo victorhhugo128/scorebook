@@ -109,6 +109,18 @@ function stepFrom(tick: number, steps: 1 | -1, by: NoteStep, doc: EpartDocument)
     : measure + (Math.ceil(place) - 1) * step;
 }
 
+/** The place of the step's grid nearest to a tick; the grid starts over at each barline. */
+export function nearestPlace(doc: EpartDocument, tick: number, by: NoteStep): NoteStart {
+  const step = NOTE_STEPS[by];
+  const size = measureTicks(doc.time);
+  const last = doc.measures.length - 1;
+  const index = Math.min(last, Math.max(0, Math.floor(tick / size)));
+  const place = Math.max(0, Math.round((tick - index * size) / step) * step);
+  if (place < size) return index * size + place;
+  // Past the last place of a measure comes the next one, if there is any
+  return index < last ? (index + 1) * size : index * size + (Math.ceil(size / step) - 1) * step;
+}
+
 /** The length of a moved note: a straight eighth becomes a triplet one, and the other way around. */
 function lengthFor(length: number, by: NoteStep): number {
   const third = NOTE_STEPS.triplet;
@@ -488,6 +500,60 @@ export function pasteNotes(
   );
   const starts = pasted.map((note) => note.start);
   return { yaml: writeLine(yamlText, doc, before, line, starts), starts };
+}
+
+/**
+ * Takes notes to another place of the piece, all by the same distance, leaving rests where they
+ * were. The others stay where they are: whatever would sound over the next note ends where that one
+ * starts, and only a note that starts at the very same place is replaced.
+ */
+export function moveNotes(
+  yamlText: string,
+  doc: EpartDocument,
+  starts: readonly NoteStart[],
+  ticks: number,
+  by: NoteStep,
+): { yaml: string; starts: NoteStart[] } {
+  if (doc.instrumentProfile.strings.length === 0) {
+    throw new NoteEditError('A edição de notas só existe para instrumentos de corda.');
+  }
+  const before = readNoteLine(doc);
+  const chosen = before.filter((note) => starts.includes(note.start));
+  if (chosen.length === 0 || chosen.length < new Set(starts).size) {
+    throw new NoteEditError('A nota não existe mais.');
+  }
+  if (ticks === 0) return { yaml: yamlText, starts: chosen.map((note) => note.start) };
+
+  const total = doc.measures.length * measureTicks(doc.time);
+  // Whole beats away the rhythm is the same, so a triplet goes on being one
+  const keepsLength = ticks % TICKS_PER_QUARTER === 0;
+  const moved = chosen.map((note) => ({
+    ...note,
+    start: note.start + ticks,
+    length: keepsLength ? note.length : lengthFor(note.length, by),
+  }));
+  if (moved[0].start < 0) throw new NoteEditError('As notas não cabem: a música começa depois.');
+  if (moved[moved.length - 1].start >= total) {
+    throw new NoteEditError('As notas não cabem: a música acaba antes.');
+  }
+
+  const places = new Set(moved.map((note) => note.start));
+  const others = before
+    .filter((note) => !chosen.includes(note) && !places.has(note.start))
+    .map((note) => ({ ...note }));
+  const line = [...others, ...moved].sort((a, b) => a.start - b.start);
+  line.forEach((note, i) => {
+    const next = line[i + 1] as LineNote | undefined;
+    note.length = Math.min(note.length, (next?.start ?? total) - note.start);
+    if (by === 'triplet' && next && !moved.includes(note) && moved.includes(next)) {
+      fitBeforeTriplet(note, next.start, doc);
+    }
+  });
+  const selected = moved.map((note) => note.start);
+  return {
+    yaml: writeLine(yamlText, doc, before, line, [...starts, ...selected]),
+    starts: selected,
+  };
 }
 
 /** Writes the measures that changed, without the marks of the notes that were settled. */

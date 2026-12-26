@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { addNote, editNotes, NoteEditError, pasteNotes, reviewMarks, type NoteEdit, type NoteStep } from './note-edit.js';
+import {
+  addNote,
+  editNotes,
+  moveNotes,
+  nearestPlace,
+  NoteEditError,
+  pasteNotes,
+  reviewMarks,
+  type NoteEdit,
+  type NoteStep,
+} from './note-edit.js';
 import { readNoteLine, SIXTEENTH, splitInFigures, writeMeasureNotes } from './note-line.js';
 import { parseTimeSignature } from './parser.js';
 import type { EpartDocument } from './types.js';
@@ -287,6 +297,70 @@ describe('note edits', () => {
     expect(paste(0).yaml).toBe(yaml);
     expect(() => paste(11)).toThrow('acaba antes');
     expect(() => paste(4, [])).toThrow('copiada');
+  });
+
+  it('takes notes to any other place, without moving the others', () => {
+    const line = song([
+      '  - { notes: "D2/4@A5:1[S] E2/8@A7 F2@A8 r/2", review: [0, 1, 1.5] }',
+      '  - { notes: "G2/4@D5_ G2/8@D5 A2@D7 r/2", review: [0] }',
+    ]);
+    const move = (beats: number[], by: number, step: NoteStep = 'sixteenth') =>
+      moveNotes(line, read(line), beats.map((b) => b * 48), by * 48, step);
+
+    // Past other notes, to a rest
+    const far = move([0], 2.5);
+    expect(far.starts).toEqual([120]);
+    expect(notesOf(far.yaml)[0]).toBe('r/4 E2/8@A7 F2@A8 r D2/4@A5:1[S] r/8');
+    // Only the note that was moved counts as checked
+    expect(reviewMarks(read(far.yaml))).toEqual([48, 72, 192]);
+
+    // It ends where the next one starts, and what was sounding ends where it starts
+    expect(notesOf(move([0], 1.25).yaml)[0]).toBe('r/4 E2/16@A7 D2@A5:1[S] F2/8@A8 r/2');
+    expect(notesOf(move([0], 4.5).yaml)[1]).toBe('G2/8@D5 D2/4@A5:1[S] A2/8@D7 r/2');
+    // Into another measure and back
+    expect(readNoteLine(read(moveNotes(far.yaml, read(far.yaml), [120], -120, 'sixteenth').yaml))).toEqual(
+      readNoteLine(read(line)),
+    );
+
+    // Only a note at the very same place gives way, with its mark
+    const over = move([0], 1);
+    expect(notesOf(over.yaml)[0]).toBe('r/4 D2/8@A5:1[S] F2@A8 r/2');
+    expect(reviewMarks(read(over.yaml))).toEqual([72, 192]);
+
+    // Several keep their distance, also when one takes the place another left
+    const both = move([1, 1.5], 0.5);
+    expect(both.starts).toEqual([72, 96]);
+    expect(notesOf(both.yaml)[0]).toBe('D2/4@A5:1[S] r/8 E2@A7 F2@A8 r r/4');
+
+    expect(notesOf(move([5.5], 2.25).yaml)[1]).toBe('G2/4.@D5 r/8 r/4 r/8. A2/16@D7');
+    expect(move([1], 0).yaml).toBe(line);
+    expect(() => move([0], -1)).toThrow('começa depois');
+    expect(() => move([5.5], 2.5)).toThrow('acaba antes');
+    expect(() => move([0.5], 1)).toThrow('não existe mais');
+  });
+
+  it('takes notes to triplets and out of them', () => {
+    const line = song(['  - { notes: "D2/8t@A5 E2@A7 F2@A8 G2/8@D5 r r/2" }']);
+    const move = (beats: number[], ticks: number, by: NoteStep) =>
+      notesOf(moveNotes(line, read(line), beats.map((b) => Math.round(b * 48)), ticks, by).yaml)[0];
+    expect(move([1], 64, 'triplet')).toBe('D2/8t@A5 E2@A7 F2@A8 r/2t G2/8t@D5 r r/4');
+    // Whole beats away, triplets are still triplets
+    expect(move([0, 1 / 3, 2 / 3], 96, 'sixteenth')).toBe('r/4 G2/8@D5 r D2/8t@A5 E2@A7 F2@A8 r/4');
+    expect(move([1 / 3], 80, 'sixteenth')).toBe('D2/8t@A5 r F2@A8 G2/8@D5 r E2@A7 r r/4');
+  });
+
+  it('finds the nearest place of the step', () => {
+    const doc = read(song(['  - { notes: "r/1" }', '  - { notes: "r/1" }']));
+    expect(nearestPlace(doc, 29, 'sixteenth')).toBe(24);
+    expect(nearestPlace(doc, 29, 'triplet')).toBe(32);
+    expect(nearestPlace(doc, 29, 'quarter')).toBe(48);
+    expect(nearestPlace(doc, 190, 'sixteenth')).toBe(192);
+    expect(nearestPlace(doc, -20, 'eighth')).toBe(0);
+    expect(nearestPlace(doc, 384, 'eighth')).toBe(360);
+    const seven = read(song(['  - { notes: "r/2 r/4." }', '  - { notes: "r/2 r/4." }'], '7/8'));
+    // The grid starts over at the barline
+    expect(nearestPlace(seven, 170, 'quarter')).toBe(168);
+    expect(nearestPlace(seven, 336, 'quarter')).toBe(312);
   });
 
   it('takes a note to the next string at the same pitch', () => {
