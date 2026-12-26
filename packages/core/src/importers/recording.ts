@@ -387,7 +387,7 @@ export function songFromRecording(
     `instrument: ${options.instrument}`,
     `time: ${time.raw}`,
     'tempo:',
-    `  default: ${bpm}`,
+    `  default: ${Math.round(bpm)}`,
     `  min: ${Math.max(20, Math.round(bpm / 2))}`,
     `  max: ${Math.min(300, Math.round(bpm * 1.25))}`,
     'backing:',

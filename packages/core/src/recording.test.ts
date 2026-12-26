@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { songFromRecording, type HeardNote } from './importers/recording.js';
+import { songFromRecording, type HeardNote, type RecordingSongOptions } from './importers/recording.js';
 import { reviewMarks } from './note-edit.js';
 import { validateEpartYaml } from './validator.js';
 
@@ -18,13 +18,14 @@ function heard(slot: number, length: number, midi: number, change: Partial<Heard
   };
 }
 
-function write(notes: HeardNote[], time = '4/4') {
+function write(notes: HeardNote[], time = '4/4', options: Partial<RecordingSongOptions> = {}) {
   const song = songFromRecording(notes, {
     title: 'Música "nova"',
     artist: 'Alguém',
     instrument: 'bass_4_eadg',
     time,
     recording: { file: 'nova.wav', bpm: 120, offset: 1 },
+    ...options,
   });
   const { document, errors } = validateEpartYaml(song.yaml);
   expect(errors).toEqual([]);
@@ -52,6 +53,13 @@ describe('song from a recording', () => {
       'D2/1',
     ]);
     expect(write([heard(0, 8, 38), heard(8, 8, 38)]).rows).toEqual(['D2/2 D2']);
+  });
+
+  it('keeps the exact tempo of the recording, and a whole one to practice', () => {
+    const recording = { file: 'nova.wav', bpm: 120.1, offset: 1 };
+    const { document } = write([heard(0, 4, 38)], '4/4', { recording });
+    expect(document.recording?.bpm).toBe(120.1);
+    expect(document.tempo.default).toBe(120);
   });
 
   it('marks a doubtful second attack that nothing else can settle', () => {
