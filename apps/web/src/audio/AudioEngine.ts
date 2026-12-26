@@ -406,8 +406,10 @@ export class AudioEngine {
   }
 
   public setMixer(mixer: MixerState): void {
+    const recordingIsBack = this.mixer.muteRecording && !mixer.muteRecording;
     this.mixer = { ...mixer };
     this.applyMixerGains();
+    if (recordingIsBack) this.joinRecording();
   }
 
   /** Leaves the lead instrument and the recording out, whatever the mixer says. */
@@ -899,9 +901,11 @@ export class AudioEngine {
     }
   }
 
-  /** Brings the recording into the measures that were scheduled before it was ready. */
+  /** Brings the recording into the measures that were scheduled before it was ready, or while muted. */
   private joinRecording(): void {
-    if (!this.ctx || this.status !== 'playing') return;
+    if (!this.ctx || !this.recordingGain || this.status !== 'playing') return;
+    // What was scheduled before a short mute would sound twice
+    this.recordingVoices = replaceVoiceBus(this.ctx, this.recordingVoices, this.recordingGain);
     const soon = this.ctx.currentTime + 0.05;
     for (const span of this.spans) {
       if (span.isCountIn || span.endTime <= soon) continue;

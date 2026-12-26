@@ -493,6 +493,42 @@ describe('AudioEngine recording', () => {
   });
 
   it.each([
+    ['muted from the start', 0],
+    ['muted for a moment', 0.5],
+  ])('comes back in the middle of the measure, and only once, when %s', async (_, mutedAt) => {
+    vi.stubGlobal('fetch', async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) }));
+    const engine = openSong();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const mute = (muteRecording: boolean) =>
+      engine.setMixer({
+        bass: 1,
+        comp: 1,
+        drums: 1,
+        recording: 1,
+        muteBass: false,
+        muteComp: false,
+        muteDrums: false,
+        muteRecording,
+      });
+    if (mutedAt === 0) mute(true);
+    engine.play();
+    advanceTo(mutedAt);
+    mute(true);
+    advanceTo(0.76);
+    mute(false);
+
+    const heard = sources.filter(
+      (s) => s.buffer && s.buffer.length > 20 && s.buffer.getChannelData()[0] >= 100 && isRoutedToOutput(s),
+    );
+    expect(heard).toHaveLength(1);
+    expect(heard[0].startTime).toBeGreaterThan(clock);
+    expect(heard[0].startTime).toBeLessThan(clock + 0.1);
+    // In time with the tab, which began at 0.06, one second into the "file"
+    const from = heard[0].buffer!.getChannelData()[0];
+    expect(Math.abs(from - (100 + (heard[0].startTime - 0.06) * 100))).toBeLessThanOrEqual(1);
+  });
+
+  it.each([
     [120, 200],
     [60, 400],
   ])('plays each measure of the recording under its own bars at %s BPM', async (bpm, samples) => {
