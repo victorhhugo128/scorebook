@@ -2337,9 +2337,15 @@ kbd {
     display: none;
   }
 
-  .popover-panel {
+  /* With the sides it would open to, or they would win and take it off the screen */
+  .popover-panel:is(.is-top, .is-bottom):is(.is-start, .is-end) {
     position: fixed;
     inset: auto 12px 12px;
+  }
+
+  /* Its menus go over the transport bar */
+  .review-panel:has(.popover-panel) {
+    z-index: 21;
   }
 }
 
