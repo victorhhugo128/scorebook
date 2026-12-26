@@ -648,6 +648,34 @@ describe('note edits', () => {
     });
   });
 
+  it('makes a dead note and gives it back the pitch of its fret', () => {
+    const line = song([
+      '  - { notes: "D2/8@A5:1[S] E2@A7[h][.] F#2@A9[h] r D2/4@A5_ D2/16@A5 r/8.", review: [0.5] }',
+      '  - { notes: "x/4 r/2." }',
+    ]).replace('time:', 'key: Bb\ntime:');
+    const ghost = (yaml: string, beats: number[], dead: boolean) =>
+      editAll(yaml, beats, { type: 'ghost', dead });
+    const dead = ghost(line, [0.5], true).yaml;
+    // Nothing can be hammered from it, nor on it
+    expect(notesOf(dead)[0]).toBe('D2/8@A5:1[S] x@A7[.] F#2@A9 r D2/4@A5_ D2/16@A5 r/8.');
+    expect(reviewMarks(read(dead))).toEqual([24]);
+    expect(notesOf(ghost(dead, [0.5], false).yaml)[0]).toContain('E2@A7[.] F#2@A9 r');
+    // How it is struck stays, and a held one becomes a single short one
+    expect(notesOf(ghost(line, [0, 2], true).yaml)[0]).toBe(
+      'x/8@A5:1[S] E2@A7[.] F#2@A9[h] r x/4@A5 r',
+    );
+    // The fret may be spelled in another way, and one without a place gets the one before
+    const sharp = ghost(line, [1], true).yaml;
+    expect(notesOf(ghost(sharp, [1], false).yaml)[0]).toContain('Gb2@A9');
+    expect(notesOf(ghost(line, [4], false).yaml)[1]).toBe('D2/4@A5 r/2.');
+    const alone = song(['  - { notes: "x/4 r/2." }']);
+    expect(notesOf(ghost(alone, [0], false).yaml)).toEqual(['E1/4@E0 r/2.']);
+    // Several at once, some of them already dead
+    expect(notesOf(ghost(dead, [0, 0.5], true).yaml)[0]).toMatch(/^x\/8@A5:1\[S\] x@A7\[\.\]/);
+    const chord = song(['  - { notes: "D2/4@A5+D3@G7 r/2." }']);
+    expect(() => ghost(chord, [0], true)).toThrow('sozinha');
+  });
+
   it('refuses what cannot be written, without changing anything', () => {
     const refused: Array<[number, NoteEdit]> = [
       [0, { type: 'join' }],

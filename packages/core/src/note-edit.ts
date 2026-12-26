@@ -1,9 +1,16 @@
-import { findPositionsForPitch, getInstrument, midiToPitch, suggestPosition } from './instruments.js';
+import {
+  findPositionsForPitch,
+  fretToMidi,
+  getInstrument,
+  midiToPitch,
+  suggestPosition,
+} from './instruments.js';
 import { deleteMeasures, updateMeasures } from './measure-edit.js';
 import {
   measureTicks,
   readNoteLine,
   SIXTEENTH,
+  splitInFigures,
   toTicks,
   TICKS_PER_QUARTER,
   writeMeasureNotes,
@@ -60,6 +67,8 @@ export type NoteEdit =
   | { type: 'technique'; technique: Link | 'slap' | 'pop' | null }
   /** Makes a slide of a hammer-on or pull-off, or the other way around, and changes nothing else. */
   | { type: 'swapLegato' }
+  /** Makes it a dead note, or gives it back the pitch of its fret. */
+  | { type: 'ghost'; dead: boolean }
   | { type: 'remove' }
   /** The note was checked and is right. */
   | { type: 'confirm' };
@@ -262,6 +271,24 @@ function writtenDirection(techniques: readonly Technique[]): Direction {
 
 const SWAPPED: Partial<Record<Technique, Technique>> = { h: '/', p: '\\', '/': 'h', '\\': 'p' };
 
+const prefersFlats = (doc: EpartDocument) => Boolean(doc.key?.includes('b')) || doc.key === 'F';
+
+const isPitched = (note: LineNote) => note.kind === 'note' && note.tones[0].midi !== undefined;
+
+/** The note that sounded last before a place of the line, or else the first one after it. */
+function soundNear(line: readonly LineNote[], tick: number): LineNote | undefined {
+  return (
+    line.filter((note) => note.start < tick && isPitched(note)).at(-1) ??
+    line.find((note) => note.start > tick && isPitched(note))
+  );
+}
+
+/** The lowest string, played open. */
+function lowestPlace(doc: EpartDocument): { string: StringName; fret: number } {
+  const [lowest] = [...doc.instrumentProfile.strings].sort((a, b) => a.openMidi - b.openMidi);
+  return { string: lowest.name, fret: 0 };
+}
+
 function halfOf(note: LineNote): number {
   const half = note.length / 2;
   // Whole sixteenths when there is room for them
@@ -426,11 +453,10 @@ function applyEdit(line: LineNote[], index: number, edit: NoteEdit, doc: EpartDo
         (!isOctave && options.find((p) => p.string === tone.position?.string)) ||
         suggestPosition(instrument, midi, tone.position?.fret);
       if (!place) throw new NoteEditError('Esta altura não existe no instrumento.');
-      const flats = Boolean(doc.key?.includes('b')) || doc.key === 'F';
       note.tones = [
         {
           midi,
-          pitch: midiToPitch(midi, flats),
+          pitch: midiToPitch(midi, prefersFlats(doc)),
           position: { string: place.string, fret: place.fret },
         },
       ];
@@ -483,6 +509,29 @@ function applyEdit(line: LineNote[], index: number, edit: NoteEdit, doc: EpartDo
       if (!linkOf(note.techniques)) throw new NoteEditError('Esta nota não é ligada nem slide.');
       note.techniques = note.techniques.map((t) => SWAPPED[t] ?? t);
       return note.start;
+
+    case 'ghost': {
+      if (edit.dead === (note.kind === 'ghost')) return note.start;
+      const [{ position, finger }] = note.tones;
+      if (edit.dead) {
+        if (note.tones.length > 1) {
+          throw new NoteEditError('Só dá para abafar uma nota sozinha. Tire a outra antes.');
+        }
+        note.kind = 'ghost';
+        note.tones = [{ position, finger }];
+        // It cannot be held, so each figure of a long one would be another attack
+        const size = measureTicks(doc.time);
+        const at = note.start % size;
+        const figures = splitInFigures(at, Math.min(note.length, size - at), doc.time);
+        note.length = figures?.[0].ticks ?? note.length;
+      } else {
+        const place = position ?? soundNear(line, note.start)?.tones[0].position ?? lowestPlace(doc);
+        const midi = fretToMidi(doc.instrument, place.string, place.fret);
+        note.kind = 'note';
+        note.tones = [{ midi, pitch: midiToPitch(midi, prefersFlats(doc)), position: place, finger }];
+      }
+      return note.start;
+    }
 
     case 'remove':
       line.splice(index, 1);
@@ -603,7 +652,7 @@ export function editNotes(
       .filter((start) => spans.some((span) => start >= span.start && start < span.end));
   }
   // How a note is played says nothing about its pitch and place, which are still to be checked
-  const isTechnique = edit.type === 'technique' || edit.type === 'swapLegato';
+  const isTechnique = ['technique', 'swapLegato', 'ghost'].includes(edit.type);
   // The note selected after a removal was not checked
   const settled = isTechnique ? [] : edit.type === 'remove' ? starts : [...starts, ...selected];
   return { yaml: writeLine(yamlText, doc, before, line, settled), starts: selected };
@@ -619,8 +668,7 @@ export function addNote(
   tick: NoteStart,
   by: NoteStep,
 ): { yaml: string; starts: NoteStart[] } {
-  const lowest = [...doc.instrumentProfile.strings].sort((a, b) => a.openMidi - b.openMidi)[0];
-  if (!lowest) {
+  if (doc.instrumentProfile.strings.length === 0) {
     throw new NoteEditError('A edição de notas só existe para instrumentos de corda.');
   }
   const rest = restAt(doc, tick);
@@ -632,14 +680,12 @@ export function addNote(
   // A straight note would leave a sliver of the triplet
   const length = isStraight(rest.length) ? NOTE_STEPS[by] : rest.length;
 
-  const pitched = (note: LineNote) => note.kind === 'note' && note.tones[0].midi !== undefined;
-  const model =
-    before.filter((note) => note.start < tick && pitched(note)).at(-1) ??
-    before.find((note) => note.start > tick && pitched(note));
-  const { pitch, midi, position } = model?.tones[0] ?? {
-    pitch: midiToPitch(lowest.openMidi),
-    midi: lowest.openMidi,
-    position: { string: lowest.name, fret: 0 },
+  const open = lowestPlace(doc);
+  const openMidi = fretToMidi(doc.instrument, open.string, open.fret);
+  const { pitch, midi, position } = soundNear(before, tick)?.tones[0] ?? {
+    pitch: midiToPitch(openMidi),
+    midi: openMidi,
+    position: open,
   };
   const added: LineNote = {
     start: tick,
