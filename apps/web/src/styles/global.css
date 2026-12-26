@@ -2382,7 +2382,8 @@ kbd {
   }
 
   /* Its menus go over the transport bar */
-  .review-panel:has(.popover-panel) {
+  .review-panel:has(.popover-panel),
+  [data-pins-parts] > .parts-bar.is-following:has(.popover-panel) {
     z-index: 21;
   }
 }
@@ -2741,6 +2742,24 @@ kbd {
   flex-direction: column;
   gap: 10px;
   padding: 12px 16px;
+}
+
+/* Follows the page, right below the review panel */
+[data-pins-parts] > .parts-bar.is-following {
+  position: sticky;
+  top: calc(var(--pinned-panel, 0px) - 16px);
+  z-index: 5;
+  flex-shrink: 0;
+}
+
+/* Once the bar stops at the top, scrolling the page would not show the rest of a long panel */
+[data-pins-parts] > .parts-bar .popover-panel {
+  max-height: max(200px, min(70vh, calc(var(--below-pinned) - 16px)));
+}
+
+/* A measure that is scrolled to does not stop behind what follows the page */
+.workspace-main [data-measure] {
+  scroll-margin-top: var(--pinned, 0px);
 }
 
 .parts-map {

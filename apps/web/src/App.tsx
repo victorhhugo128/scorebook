@@ -37,6 +37,7 @@ import { TransportBar } from './components/TransportBar';
 import { useAiEffort } from './hooks/useAiEffort';
 import { useAssessment } from './hooks/useAssessment';
 import { useNoteReview } from './hooks/useNoteReview';
+import { usePinnedPanels } from './hooks/usePinnedPanels';
 import { usePlayback } from './hooks/usePlayback';
 import { usePractice } from './hooks/usePractice';
 import { useProgress } from './hooks/useProgress';
@@ -530,6 +531,9 @@ export function App() {
     (parts.length > 0 ||
       (canMarkParts && (target.range !== null || activeDocument.measures.length >= 8)));
 
+  const practiceRef = useRef<HTMLElement | null>(null);
+  usePinnedPanels(practiceRef, route.page === 'practice');
+
   const pickPart = ({ start, end }: Part) => {
     if (assessment.locksTempo) return;
     if (selectedMeasures?.start === start && selectedMeasures.end === end) {
@@ -855,7 +859,7 @@ export function App() {
           )}
 
           {route.page === 'practice' && (
-            <main className="workspace-main">
+            <main className="workspace-main" ref={practiceRef}>
               {selectedEntry ? (
                 <>
                   <StudyHeader

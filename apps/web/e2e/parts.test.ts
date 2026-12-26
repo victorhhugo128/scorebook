@@ -106,6 +106,62 @@ describe('parts of a song', () => {
     await expectSaved(before as string[]);
   });
 
+  it('stay in sight when the page is scrolled, without covering the music', async () => {
+    const rows = Array.from({ length: 40 }, () => '  - notes: "D2/4@A5 E2@A7 D2@A5 A1@E5"\n');
+    rows[0] = '  - { section: "A", notes: "D2/1@A5" }\n';
+    rows[4] = '  - { section: "B", notes: "D2/1@A5" }\n';
+    rows[36] = '  - { section: "A", notes: "D2/1@A5" }\n';
+    fs.writeFileSync(file(), HEAD + rows.join(''));
+    await page.reload();
+    const bar = page.getByRole('region', { name: 'Partes da música' });
+    await bar.waitFor();
+    expect(await bar.textContent()).not.toContain('Clique em uma parte');
+
+    const main = page.locator('.workspace-main');
+    const topOf = async (target: typeof bar) => (await target.boundingBox())!.y;
+    const bottomOf = async (target: typeof bar) => {
+      const box = (await target.boundingBox())!;
+      return box.y + box.height;
+    };
+    await measure(20).hover();
+    await page.mouse.wheel(0, 600);
+    await expect.poll(async () => Math.round((await topOf(bar)) - (await topOf(main)))).toBe(0);
+
+    // It is still what it was, and the measure it goes to is not behind it
+    await button('Parte A, compassos 37 a 40').click();
+    await expect.poll(async () => (await topOf(measure(37))) < 900).toBe(true);
+    await expect
+      .poll(async () => (await topOf(measure(37))) >= (await bottomOf(bar)) - 1)
+      .toBe(true);
+
+    // Nor is the line being played
+    await main.evaluate((el) => el.scrollTo(0, 0));
+    await button('Tocar').click();
+    await expect
+      .poll(async () => {
+        const top = await topOf(measure(37));
+        return top >= (await bottomOf(bar)) - 1 && top < 700;
+      })
+      .toBe(true);
+    await button('Pausar').click();
+
+    // Under the review panel, and not over it
+    await button('Revisar notas').click();
+    const panel = page.getByRole('region', { name: 'Revisar notas' });
+    await measure(20).hover();
+    await page.mouse.wheel(0, 600);
+    await expect
+      .poll(async () => Math.abs((await topOf(bar)) - (await bottomOf(panel))) <= 1)
+      .toBe(true);
+
+    // With little room, the music comes first
+    const covered = (await bottomOf(bar)) - (await topOf(main));
+    const height = (await main.boundingBox())!.height;
+    expect(covered).toBeLessThan(height / 2);
+    await page.setViewportSize({ width: 1280, height: Math.round(900 - height + covered * 1.8) });
+    await expect.poll(async () => (await bottomOf(bar)) < (await topOf(main))).toBe(true);
+  });
+
   it('are pasted elsewhere as the same part', async () => {
     await markPart(1, 2, 'A');
     const before = saved() as string[];

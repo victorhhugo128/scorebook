@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react';
+import { pinnedHeight } from './usePinnedPanels';
 import { findUpcomingLine, followScrollTop, type Extent } from '../score-follow';
 
 function findScroller(element: HTMLElement): HTMLElement | null {
@@ -45,14 +46,15 @@ export function useFollowPlayhead(
     if (followed === followedRef.current) return;
     followedRef.current = followed;
 
+    const pinned = pinnedHeight(scroller);
     const top = followScrollTop(
-      { top: scroller.scrollTop, height: scroller.clientHeight },
+      { top: scroller.scrollTop + pinned, height: scroller.clientHeight - pinned },
       current,
       next === null ? null : extents[next],
     );
     if (top === null) return;
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    scroller.scrollTo({ top, behavior: reduceMotion ? 'auto' : 'smooth' });
+    scroller.scrollTo({ top: Math.max(0, top - pinned), behavior: reduceMotion ? 'auto' : 'smooth' });
     // Follows the music, not every change of the loop
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isPlaying, measureIndex]);

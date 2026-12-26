@@ -248,12 +248,16 @@ export const PartsBar: React.FC<PartsBarProps> = ({
   const segments = useMemo(() => mapSegments(parts, doc.measures.length), [parts, doc]);
   const { range = null, part = null, busy = false, notes } = editing ?? {};
   const copied = notes?.copied;
+  const hasParts = parts.length > 0;
   // The same list until something changes, or the preview would be done again on every frame
   const others = useMemo(() => (part ? otherParts(parts, part) : []), [parts, part]);
 
   return (
-    <section className="panel-card parts-bar" aria-label="Partes da música">
-      {parts.length > 0 && (
+    <section
+      className={`panel-card parts-bar${hasParts || range ? ' is-following' : ''}`}
+      aria-label="Partes da música"
+    >
+      {hasParts && (
         <div className="parts-map">
           {segments.map(({ part: segment, start, end }) => {
             const style = {
@@ -286,13 +290,11 @@ export const PartsBar: React.FC<PartsBarProps> = ({
           })}
         </div>
       )}
-      {editing && (
+      {editing && (range || part || editing.onUndo || !hasParts) && (
         <div className="parts-tools">
-          {!range && !part && (
+          {!range && !hasParts && (
             <span className="parts-hint">
-              {parts.length === 0
-                ? 'Para marcar uma parte, como A, B ou Refrão, escolha um trecho na partitura'
-                : 'Clique em uma parte para repetir, ou escolha um trecho na partitura para marcar outra'}
+              Para marcar uma parte, como A, B ou Refrão, escolha um trecho na partitura
             </span>
           )}
           {part && (
