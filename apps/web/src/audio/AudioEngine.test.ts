@@ -2,10 +2,21 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { validateEpartYaml } from '@epart/core';
 import { AudioEngine } from './AudioEngine';
 
+/** Sounds that were asked for, what each one played, and whether they can be fetched. */
+const sounds = vi.hoisted(() => ({ online: false, asked: [] as string[], played: [] as string[] }));
+
 vi.mock('smplr', () => ({
   Soundfont: class {
-    load = Promise.reject(new Error('offline'));
-    start() {}
+    load = sounds.online ? Promise.resolve(this) : Promise.reject(new Error('offline'));
+    constructor(
+      _context: unknown,
+      private options: { instrument: string },
+    ) {
+      sounds.asked.push(options.instrument);
+    }
+    start({ note }: { note: number }) {
+      sounds.played.push(`${this.options.instrument} ${note}`);
+    }
     stop() {}
   },
 }));
@@ -126,6 +137,7 @@ function createEngine(callbacks?: ConstructorParameters<typeof AudioEngine>[0]):
 beforeEach(() => {
   clock = 0;
   sources = [];
+  Object.assign(sounds, { online: false, asked: [], played: [] });
   vi.stubGlobal('window', {
     AudioContext: FakeAudioContext,
     OfflineAudioContext: FakeAudioContext,
@@ -307,6 +319,51 @@ describe('AudioEngine techniques', () => {
     const [held, hammered] = play(['r/2. D2/4@A5_', 'D2/4@A5 E2@A7[h] r/2']);
     expect(held.sec).toBeGreaterThan(1);
     expect(hammered.velocity).toBeLessThan(held.velocity);
+  });
+
+  describe('slap', () => {
+    async function open(notes: string, instrument = 'bass_4_eadg') {
+      const engine = new AudioEngine();
+      const yaml = `${SONG}measures:\n  - { notes: "${notes}" }\n`;
+      engine.setDocument(validateEpartYaml(yaml.replace('bass_4_eadg', instrument)).document!);
+      engine.setCountIn(false);
+      engine.getContext();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      return engine;
+    }
+    const lead = () => sounds.played.filter((s) => s.includes('bass'));
+
+    it('has its own sound, loaded only by the songs that use it', async () => {
+      sounds.online = true;
+      const engine = await open('D2/4@A5 r/2.');
+      expect(sounds.asked).toContain('electric_bass_finger');
+      expect(sounds.asked).not.toContain('slap_bass_1');
+      const slaps = 'E1/4@E0[S] E2@D2[P] E1@E0 r';
+      engine.setDocument(validateEpartYaml(`${SONG}measures:\n  - { notes: "${slaps}" }\n`).document!);
+      expect(sounds.asked).toContain('slap_bass_1');
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      engine.play();
+      expect(lead()).toEqual(['slap_bass_1 28', 'slap_bass_1 40', 'electric_bass_finger 28']);
+    });
+
+    it('is synthesized without the internet, with the click of the string', async () => {
+      const count = async (notes: string) => {
+        const engine = await open(notes);
+        sources = [];
+        engine.play();
+        engine.stop();
+        return sources.length;
+      };
+      const plucked = await count('E1/4@E0 r/2.');
+      expect(await count('E1/4@E0[S] r/2.')).toBe(plucked + 1);
+      expect(lead()).toEqual([]);
+    });
+
+    it('is only for the bass', async () => {
+      sounds.online = true;
+      await open('E2/4@E0[S] r/2.', 'electric_guitar_6');
+      expect(sounds.asked).not.toContain('slap_bass_1');
+    });
   });
 
   it('strikes a linked note when nothing sounds before it', () => {
