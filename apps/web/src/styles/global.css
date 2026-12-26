@@ -2226,6 +2226,11 @@ kbd {
 
 @media (max-width: 1280px) {
   .transport-bar .btn-summary {
+    max-width: 120px;
+  }
+
+  /* What is muted always shows, or the silence would look like a fault */
+  .transport-bar .btn-summary:not(.is-muted) {
     display: none;
   }
 }
