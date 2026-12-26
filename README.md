@@ -288,4 +288,5 @@ e-partitura/
 - **Fase 1 (Concluída):** Núcleo musical (`@epart/core`), CLI (`@epart/cli`), importadores de cifra/MIDI, base de conhecimento `knowledge/bass/`, Estúdio Web com hot-reload, VexFlow, braço SVG interativo, sistema de temas, motor de áudio/mixer/rampa de BPM e Toque Livre (`LiveLab`).
 - **Fase 2 (Concluída):** Geração de estudos com IA, chat e edição por compasso no navegador, com o validador em loop fechado; guitarra, violão e piano.
 - **Repertório (Concluído):** página de músicas, transcrição de gravações de baixo, revisão das notas e gravação tocando junto da tab.
-- **Próximos passos:** avaliação de quem toca, ouvindo o baixo, e treino de ouvido. As duas estão em desenvolvimento, fora da `main`.
+- **Avaliação (Concluída):** o app ouve o baixo, mostra o que saiu certo ou errado e treina os compassos fracos.
+- **Próximo passo:** treino de ouvido, em desenvolvimento, fora da `main`.
