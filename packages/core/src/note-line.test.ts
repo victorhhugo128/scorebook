@@ -498,6 +498,156 @@ describe('note edits', () => {
     expect(editAll(line, [0, 1, 1.5, 2, 3.5], { type: 'remove' }).starts).toEqual([]);
   });
 
+  describe('techniques', () => {
+    const technique = (yaml: string, beats: number[], kind: 'legato' | 'slide' | 'slap' | 'pop' | null) =>
+      editAll(yaml, beats, { type: 'technique', technique: kind });
+    const swap = (yaml: string, beats: number[]) => editAll(yaml, beats, { type: 'swapLegato' });
+    const phrase = song(['  - { notes: "D2/8@A5 E2@A7 D2@A5 r D2@A5 D2@A5 A2/4@D7", review: [0.5] }']);
+
+    it('finds the direction of a link in the note before', () => {
+      expect(notesOf(technique(phrase, [0.5], 'legato').yaml)[0]).toMatch(/^D2\/8@A5 E2@A7\[h\] D2@A5 r/);
+      expect(notesOf(technique(phrase, [1], 'legato').yaml)[0]).toContain('E2@A7 D2@A5[p] r');
+      expect(notesOf(technique(phrase, [0.5], 'slide').yaml)[0]).toContain('E2@A7[/] D2@A5');
+      expect(notesOf(technique(phrase, [1], 'slide').yaml)[0]).toContain('D2@A5[\\] r');
+    });
+
+    it('refuses a link that the hand cannot make', () => {
+      const refused: Array<[string, number, RegExp]> = [
+        [phrase, 0, /encostada/],
+        [phrase, 2, /encostada/],
+        [phrase, 2.5, /mesma altura/],
+        [song(['  - { notes: "G2/4@G0 F1@E1 x@E3 G1@E3" }']), 1, /não existe na corda G/],
+        [song(['  - { notes: "G2/4@G0 F1@E1 x@E3 G1@E3" }']), 2, /morta/],
+        [song(['  - { notes: "G2/4@G0 F1@E1 x@E3 G1@E3" }']), 3, /morta/],
+      ];
+      for (const [yaml, beat, message] of refused) {
+        expect(() => technique(yaml, [beat], 'legato')).toThrow(message);
+      }
+    });
+
+    it('takes the note to the string of the one before', () => {
+      const line = song(['  - { notes: "D2/4@A5:1 E2@D2:2 F#2@D4:4[h] r" }']);
+      // The one that was linked to it goes along
+      expect(notesOf(technique(line, [1], 'legato').yaml)[0]).toBe('D2/4@A5:1 E2@A7[h] F#2@A9[h] r');
+      expect(notesOf(edit(line, 1, { type: 'place', string: 'A', fret: 7 }).yaml)[0]).toBe(
+        'D2/4@A5:1 E2@A7 F#2@A9[h] r',
+      );
+    });
+
+    it('turns a link with the line, and drops it when it makes no sense', () => {
+      const line = song(['  - { notes: "D2/4@A5 E2/8@A7[h][.] G2@A10[/] A2/4@A12 r" }']);
+      const change = (beats: number[], what: NoteEdit) => notesOf(editAll(line, beats, what).yaml)[0];
+      const lower = (semitones: 1 | -1): NoteEdit => ({ type: 'pitch', semitones });
+      const same = [1, 2].reduce((yaml) => edit(yaml, 1, lower(-1)).yaml, line);
+      expect(notesOf(same)[0]).toContain('D2/8@A5[.] G2@A10[/]');
+      // The note before may be the one that changes
+      const reached = [1, 2].reduce((yaml) => edit(yaml, 0, lower(1)).yaml, line);
+      expect(notesOf(reached)[0]).toContain('E2/4@A7 E2/8@A7[.] G2@A10[/]');
+      const low = song(['  - { notes: "G1/4@E3 F2@E13[h][.] r/2" }']);
+      const under = edit(low, 1, { type: 'pitch', semitones: -12 }).yaml;
+      expect(notesOf(under)[0]).toBe('G1/4@E3 F1@E1[p][.] r/2');
+      // Both together keep it
+      expect(change([0, 1], lower(1))).toContain('D#2/4@A6 F2/8@A8[h][.]');
+      // A rest in between, the note before gone, or another string
+      expect(change([0], { type: 'end', steps: -1 })).toContain('r/16 E2/8@A7[.] G2@A10[/]');
+      expect(change([0], { type: 'remove' })).toContain('r/4 E2/8@A7[.] G2@A10[/]');
+      expect(change([1], { type: 'place', string: 'D', fret: 2 })).toContain('E2/8@D2[.] G2@D5[/]');
+      // What it was joined to now is another note
+      expect(change([1.5], { type: 'join' })).toBe('D2/4@A5 E2@A7[h][.] A2@A12 r');
+    });
+
+    it('leaves alone the links it does not touch, and what was never a link', () => {
+      const line = song([
+        '  - { notes: "D2/4@A5[/] E2@A7[p] r A2@D7[/]" }',
+        '  - { notes: "D2/4@A5 E2@D2[h] r/2" }',
+      ]);
+      expect(notesOf(edit(line, 4, { type: 'confirm' }).yaml)).toEqual(notesOf(line));
+      expect(notesOf(edit(line, 3, { type: 'pitch', semitones: 1 }).yaml)[0]).toBe(
+        'D2/4@A5[/] E2@A7[p] r A#2@D8[/]',
+      );
+    });
+
+    it('swaps hammered and slid notes in both directions, and nothing else', () => {
+      const line = song(['  - { notes: "D2/8@A5:1 E2@A7:3[h][.] D2@A5:1[p] r A2/2@D7[S]", review: [0.5] }']);
+      const swapped = swap(line, [0.5, 1]);
+      expect(notesOf(swapped.yaml)[0]).toBe('D2/8@A5:1 E2@A7:3[/][.] D2@A5:1[\\] r A2/2@D7[S]');
+      expect(swapped.starts).toEqual([24, 48]);
+      expect(notesOf(swap(swapped.yaml, [0.5, 1]).yaml)).toEqual(notesOf(line));
+      // Those that have neither are left as they are, unless there is nothing else
+      expect(notesOf(swap(line, [0, 0.5, 2]).yaml)[0]).toContain('E2@A7:3[/][.] D2@A5:1[p] r A2/2@D7[S]');
+      expect(() => swap(line, [0])).toThrow('não é ligada');
+      expect(() => swap(line, [0, 2])).toThrow('não é ligada');
+    });
+
+    it('keeps the doubt of a note until it is confirmed', () => {
+      for (const kind of ['legato', 'slap', null] as const) {
+        const { yaml } = technique(phrase, [0.5], kind);
+        expect(reviewMarks(read(yaml))).toEqual([24]);
+      }
+      const { yaml } = swap(technique(phrase, [0.5], 'legato').yaml, [0.5]);
+      expect(reviewMarks(read(yaml))).toEqual([24]);
+      expect(reviewMarks(read(edit(yaml, 0.5, { type: 'confirm' }).yaml))).toEqual([]);
+    });
+
+    it('has one way of striking a note at a time, and a staccato with any of them', () => {
+      const line = song(['  - { notes: "D2/4@A5 E2@A7[h][.] r/2" }']);
+      const slap = technique(line, [1], 'slap').yaml;
+      expect(notesOf(slap)[0]).toContain('E2@A7[S][.]');
+      expect(notesOf(technique(slap, [1], 'pop').yaml)[0]).toContain('E2@A7[P][.]');
+      expect(notesOf(technique(slap, [1], 'slide').yaml)[0]).toContain('E2@A7[/][.]');
+      expect(notesOf(technique(slap, [1], null).yaml)[0]).toContain('E2@A7[.]');
+    });
+
+    it('links the notes of a phrase that can be linked', () => {
+      const line = song(['  - { notes: "D2/8@A5 E2@A7 E2@A7 D2@A5 r/2" }']);
+      expect(notesOf(technique(line, [0, 0.5, 1, 1.5], 'legato').yaml)[0]).toBe(
+        'D2/8@A5 E2@A7[h] E2@A7 D2@A5[p] r/2',
+      );
+      expect(() => technique(line, [0, 1], 'legato')).toThrow('Compasso 1: ');
+    });
+
+    it('links across the barline, in both tunings', () => {
+      for (const id of ['bass_4_eadg', 'bass_5_beadg']) {
+        const line = song(['  - { notes: "r/2. E1/4@E0" }', '  - { notes: "G1/4@E3 r/2." }']).replace(
+          'bass_4_eadg',
+          id,
+        );
+        const linked = technique(line, [4], 'legato').yaml;
+        expect(notesOf(linked)).toEqual(['r/2. E1/4@E0', 'G1/4@E3[h] r/2.']);
+        expect(notesOf(edit(linked, 3, { type: 'remove' }).yaml)[1]).toBe('G1/4@E3 r/2.');
+      }
+      const low = song(['  - { notes: "B0/4@B0 E1@E0 r/2" }']).replace('bass_4_eadg', 'bass_5_beadg');
+      expect(notesOf(technique(low, [1], 'legato').yaml)[0]).toBe('B0/4@B0 E1@B5[h] r/2');
+    });
+
+    it('copies the techniques, as long as they make sense in the new place', () => {
+      const line = song([
+        '  - { notes: "D2/8@A5 E2@A7[h] D2@A5[p] A1@A0[S] r/2" }',
+        '  - { notes: "G2/8@A10 r r/4 r/2" }',
+      ]);
+      const doc = read(line);
+      const notes = readNoteLine(doc);
+      const paste = (beat: number, ...which: number[]) =>
+        notesOf(pasteNotes(line, doc, beat * 48, which.map((i) => notes[i])).yaml);
+      expect(paste(2, 0, 1, 2, 3)[0]).toBe('D2/8@A5 E2@A7[h] D2@A5[p] A1@A0[S] D2@A5 E2@A7[h] D2@A5[p] A1@A0[S]');
+      // After a higher note, what was hammered is pulled; after a rest it is only plucked
+      expect(paste(4.5, 1)[1]).toBe('G2/8@A10 E2@A7[p] r/2.');
+      expect(paste(5, 1)[1]).toBe('G2/8@A10 r E2@A7 r r/2');
+      expect(paste(5, 3)[1]).toBe('G2/8@A10 r A1@A0[S] r r/2');
+    });
+
+    it('drops the link of a note that is taken away from the one before', () => {
+      const line = song(['  - { notes: "D2/4@A5 E2@A7[h] r/2" }', '  - { notes: "D2/4@A5 E2@A7[h] r/2" }']);
+      const move = (beats: number[], by: number) =>
+        notesOf(moveNotes(line, read(line), beats.map((b) => b * 48), by * 48, 'quarter').yaml)[0];
+      expect(move([1], 1)).toBe('D2/4@A5 r E2@A7 r');
+      expect(move([0, 1], 1)).toBe('r/4 D2@A5 E2@A7[h] r');
+      const cut = song(['  - { notes: "r/1" }', '  - { notes: "r/2. D2/4@A5" }', '  - { notes: "E2/4@A7[h] r/2." }']);
+      expect(notesOf(removeMeasures(cut, read(cut), [1]).yaml)).toEqual(['r/1', 'E2/4@A7 r/2.']);
+      expect(notesOf(removeMeasures(cut, read(cut), [0]).yaml)[1]).toBe('E2/4@A7[h] r/2.');
+    });
+  });
+
   it('refuses what cannot be written, without changing anything', () => {
     const refused: Array<[number, NoteEdit]> = [
       [0, { type: 'join' }],

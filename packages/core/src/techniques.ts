@@ -1,0 +1,55 @@
+import type { StringName, Technique } from './types.js';
+
+/** How a note is reached from the one before it without being plucked. */
+export type Link = 'legato' | 'slide';
+
+/** Whether a line goes up, goes down or does not go from one note to the next on a string. */
+export type Direction = 1 | -1 | 0;
+
+const LINK_TECHNIQUES: Record<Link, Record<1 | -1, Technique>> = {
+  legato: { 1: 'h', [-1]: 'p' },
+  slide: { 1: '/', [-1]: '\\' },
+};
+
+/** How a link is written on the note it arrives at. */
+export const linkTechnique = (link: Link, direction: 1 | -1): Technique =>
+  LINK_TECHNIQUES[link][direction];
+
+/** The link written on a note, if there is any. */
+export function linkOf(techniques: readonly Technique[]): Link | null {
+  if (techniques.some((t) => t === 'h' || t === 'p')) return 'legato';
+  return techniques.some((t) => t === '/' || t === '\\') ? 'slide' : null;
+}
+
+/** What `linkMoves` and `linkDirection` need to know of a note. */
+export interface PlacedTone {
+  midi?: number;
+  position?: { string: StringName; fret: number };
+}
+
+/** The tones that change pitch along their own string, as only those can be linked. */
+export function linkMoves<T extends PlacedTone>(
+  from: readonly T[],
+  to: readonly T[],
+): Array<{ from: T; to: T }> {
+  return to.flatMap((tone) => {
+    const start = from.find((t) => t.position && t.position.string === tone.position?.string);
+    const moves = start?.midi !== undefined && tone.midi !== undefined && start.midi !== tone.midi;
+    return moves ? [{ from: start, to: tone }] : [];
+  });
+}
+
+/** Where the first tone that can be linked goes; zero when none can. */
+export function linkDirection(from: readonly PlacedTone[], to: readonly PlacedTone[]): Direction {
+  const [move] = linkMoves(from, to);
+  if (!move) return 0;
+  return move.to.midi! > move.from.midi! ? 1 : -1;
+}
+
+/**
+ * The techniques of a note with another way of being struck, or with none. A staccato is about
+ * its length, so it stays.
+ */
+export function withAttack(techniques: readonly Technique[], attack: Technique | null): Technique[] {
+  return [...(attack ? [attack] : []), ...techniques.filter((t) => t === '.')];
+}

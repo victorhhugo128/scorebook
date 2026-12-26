@@ -124,6 +124,8 @@ flowchart LR
   - **Avisos (`severity: 'warning'`):** `ERGONOMIC_STRETCH` (abertura > 4 casas em notas consecutivas rápidas), `ERGONOMIC_JUMP` (salto > 7 casas em semicolcheias sem técnica de slide), `ERGONOMIC_FINGERING` (inconsistência entre dedo e sentido das casas), `ERGONOMIC_CHORD` (acorde largo demais para uma mão).
 - **`measure-edit.ts`**
   `replaceMeasures` troca compassos direto no texto do YAML, sem alterar comentários nem formatação do resto do arquivo.
+- **`techniques.ts`**
+  O que liga uma nota à anterior: `linkOf` lê a ligação escrita, `linkMoves` diz que notas mudam de altura na mesma corda, e `linkDirection`, se sobem ou descem.
 - **`backing-patterns.ts`**
   Gera eventos determinísticos de bateria (`kick`, `snare`, `rimshot`, `hihat`, `ride`, `click`, `click_accent`) e *comping* harmônico para cada estilo (`metronome_only`, `pop_rock`, `bossa`, `funk`, `jazz_swing`, `ballad`), adaptados à fórmula de compasso (`4/4`, `3/4`, `6/8`, etc.).
 - **`ear/`** (treino de ouvido)
@@ -296,7 +298,7 @@ Antes do envio, `src/recording-tempo.ts` sugere o BPM no próprio navegador: ach
 
 1. `tools/transcribe/transcribe.py` ouve o WAV com dois métodos, pYIN (altura) e Basic Pitch (ataques), e devolve as notas em segundos, com o tipo de ataque de cada uma. Uma nota sobe uma oitava, e fica marcada, quando o Basic Pitch ouve mais forte a de cima e os harmônicos ímpares da de baixo quase não soam. Ele compila o pYIN antes de abrir processos paralelos: compilando ao mesmo tempo, eles corrompem o cache do numba e a transcrição trava.
 2. `packages/core/src/importers/recording.ts` põe as notas na grade de semicolcheias, junta ataques falsos de notas longas, mantém os duvidosos com marca, usa compassos repetidos para resolver dúvidas, escolhe as casas pela frase inteira, na região do braço pedida, e escreve o `.epart.yaml`. O que continua duvidoso vai para `review`.
-3. `packages/core/src/note-line.ts` lê e escreve a linha de notas em *ticks* (48 por semínima), e `note-edit.ts` altera uma nota regravando só os compassos tocados.
+3. `packages/core/src/note-line.ts` lê e escreve a linha de notas em *ticks* (48 por semínima), e `note-edit.ts` altera uma nota regravando só os compassos tocados. Depois de cada mudança, `settleLinks` acerta as ligadas e os slides que ela tocou: vira a direção junto com a melodia e tira a técnica quando a ligação perde o sentido (pausa no meio, mesma altura ou outra corda). As ligações que já não tinham sentido ficam como foram escritas.
 
 ### 5.6. Modo Avaliação (`src/assessment/`)
 

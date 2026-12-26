@@ -10,7 +10,15 @@ import {
   type LineNote,
 } from './note-line.js';
 import { recordedMeasure, setRecordingSkip } from './song-info.js';
-import type { EpartDocument, StringName } from './types.js';
+import {
+  linkDirection,
+  linkOf,
+  linkTechnique,
+  withAttack,
+  type Direction,
+  type Link,
+} from './techniques.js';
+import type { EpartDocument, StringName, Technique } from './types.js';
 
 /** Raised when a note cannot be changed as asked; the message is shown to the player. */
 export class NoteEditError extends Error {}
@@ -48,6 +56,10 @@ export type NoteEdit =
   | { type: 'place'; string: StringName; fret: number }
   /** The same pitch on the next string, up to the thinner ones or down to the thicker ones. */
   | { type: 'string'; steps: 1 | -1 }
+  /** How the note is struck, or linked to the one before it; null takes that away. */
+  | { type: 'technique'; technique: Link | 'slap' | 'pop' | null }
+  /** Makes a slide of a hammer-on or pull-off, or the other way around, and changes nothing else. */
+  | { type: 'swapLegato' }
   | { type: 'remove' }
   /** The note was checked and is right. */
   | { type: 'confirm' };
@@ -146,6 +158,110 @@ function fitBeforeTriplet(previous: LineNote, start: number, doc: EpartDocument)
   previous.length = stepFrom(end, -1, 'triplet', doc) - previous.start;
 }
 
+/** Where the link into a note goes; zero when nothing could link it to the one before. */
+function directionInto(line: readonly LineNote[], index: number): Direction {
+  const note = line[index];
+  const previous = line[index - 1] as LineNote | undefined;
+  if (previous?.kind !== 'note' || note.kind !== 'note') return 0;
+  if (previous.start + previous.length !== note.start) return 0;
+  return linkDirection(previous.tones, note.tones);
+}
+
+/** What a note was before a change. */
+interface Origin {
+  tones: LineNote['tones'];
+  direction: Direction;
+}
+type Origins = ReadonlyMap<LineNote, Origin>;
+
+/** Copies of the notes, to be changed, and what each one was. */
+function copyLine(line: readonly LineNote[]): { copies: LineNote[]; origins: Map<LineNote, Origin> } {
+  const copies = line.map((note) => ({ ...note }));
+  const origins = new Map(
+    copies.map((copy, i) => [copy, { tones: line[i].tones, direction: directionInto(line, i) }]),
+  );
+  return { copies, origins };
+}
+
+const soundsLike = (a: LineNote['tones'], b: LineNote['tones']) =>
+  a.length === b.length && a.every((tone, i) => tone.midi === b[i].midi);
+
+/**
+ * Puts the links right after a change: they turn when the line does, and are gone when a rest, a
+ * repeated pitch or another string gets in the way. A note goes along when the one it is linked to
+ * is taken to another string. Links that already meant nothing are left as they were written.
+ */
+function settleLinks(line: readonly LineNote[], origins: Origins, doc: EpartDocument): void {
+  line.forEach((note, i) => {
+    const link = linkOf(note.techniques);
+    const origin = origins.get(note);
+    if (!link || !origin || origin.direction === 0) return;
+    let direction = directionInto(line, i);
+    if (direction === 0 && i > 0 && note.tones === origin.tones) {
+      const previous = line[i - 1];
+      const before = origins.get(previous);
+      if (before && soundsLike(before.tones, previous.tones)) {
+        note.tones = placeAlong(previous, note, doc) ?? origin.tones;
+        direction = directionInto(line, i);
+        if (direction === 0) note.tones = origin.tones;
+      }
+    }
+    if (direction === origin.direction) return;
+    note.techniques = withAttack(note.techniques, direction ? linkTechnique(link, direction) : null);
+  });
+}
+
+/** The same note on the string of the one before it; null when it does not have this pitch. */
+function placeAlong(previous: LineNote, note: LineNote, doc: EpartDocument): LineNote['tones'] | null {
+  const [tone] = note.tones;
+  if (note.tones.length > 1 || tone.midi === undefined) return null;
+  const strings = previous.tones.flatMap((t) =>
+    t.midi !== tone.midi && t.position ? [t.position.string] : [],
+  );
+  const place = findPositionsForPitch(doc.instrument, tone.midi).find((p) =>
+    strings.includes(p.string),
+  );
+  if (!place) return null;
+  return [{ ...tone, position: { string: place.string, fret: place.fret }, finger: undefined }];
+}
+
+/** Links a note to the one before it, taking it to the same string if it must. */
+function linkNote(line: readonly LineNote[], index: number, link: Link, doc: EpartDocument): void {
+  const note = line[index];
+  const previous = line[index - 1] as LineNote | undefined;
+  if (note.kind !== 'note') throw new NoteEditError('Uma nota morta não tem altura para ligar.');
+  if (!previous || previous.start + previous.length !== note.start) {
+    throw new NoteEditError('Não há nota encostada antes desta. Ligada e slide saem da nota anterior.');
+  }
+  if (previous.kind !== 'note') {
+    throw new NoteEditError('A nota anterior é morta, e não soa até esta para ligar as duas.');
+  }
+  if (directionInto(line, index) === 0) {
+    const tones = placeAlong(previous, note, doc);
+    if (tones) note.tones = tones;
+    else if (note.tones.every(({ midi }) => previous.tones.some((t) => t.midi === midi))) {
+      throw new NoteEditError('A nota anterior tem a mesma altura. Ligada e slide mudam de altura.');
+    } else {
+      const strings = previous.tones.flatMap((t) => t.position?.string ?? []);
+      throw new NoteEditError(
+        note.tones.length > 1
+          ? 'Nenhuma destas notas está na corda da anterior. Ligada e slide ficam na mesma corda.'
+          : `Esta nota não existe na corda ${strings.join(' nem na ')}, onde está a anterior. Ligada e slide ficam na mesma corda.`,
+      );
+    }
+  }
+  const direction = directionInto(line, index);
+  if (direction !== 0) note.techniques = withAttack(note.techniques, linkTechnique(link, direction));
+}
+
+/** Where the link of a note goes by the way it is written. */
+function writtenDirection(techniques: readonly Technique[]): Direction {
+  if (!linkOf(techniques)) return 0;
+  return techniques.some((t) => t === 'h' || t === '/') ? 1 : -1;
+}
+
+const SWAPPED: Partial<Record<Technique, Technique>> = { h: '/', p: '\\', '/': 'h', '\\': 'p' };
+
 function halfOf(note: LineNote): number {
   const half = note.length / 2;
   // Whole sixteenths when there is room for them
@@ -185,13 +301,14 @@ function applyEdit(line: LineNote[], index: number, edit: NoteEdit, doc: EpartDo
         const step = NOTE_STEPS[edit.by];
         const count = splitCount(doc, note, edit.by);
         if (count === 1) throw new NoteEditError('Esta nota não dá para dividir nessa figura.');
-        const parts = Array.from({ length: count }, (_, i) => ({
+        const parts = Array.from({ length: count - 1 }, (_, i) => ({
           ...note,
-          start: note.start + i * step,
-          length: Math.min(step, note.length - i * step),
-          techniques: i === 0 ? note.techniques : [],
+          start: note.start + (i + 1) * step,
+          length: Math.min(step, note.length - (i + 1) * step),
+          techniques: [],
         }));
-        line.splice(index, 1, ...parts);
+        note.length = step;
+        line.splice(index + 1, 0, ...parts);
         return note.start;
       }
       const half = halfOf(note);
@@ -209,15 +326,16 @@ function applyEdit(line: LineNote[], index: number, edit: NoteEdit, doc: EpartDo
     }
 
     case 'untie': {
-      const starts = [note.start, ...tiedStarts(doc, note)];
-      if (starts.length === 1) throw new NoteEditError('Esta nota não tem ligadura para separar.');
+      const starts = tiedStarts(doc, note);
+      if (starts.length === 0) throw new NoteEditError('Esta nota não tem ligadura para separar.');
       const parts = starts.map((start, i) => ({
         ...note,
         start,
         length: (starts[i + 1] ?? end) - start,
-        techniques: i === 0 ? note.techniques : [],
+        techniques: [],
       }));
-      line.splice(index, 1, ...parts);
+      note.length = starts[0] - note.start;
+      line.splice(index + 1, 0, ...parts);
       return note.start;
     }
 
@@ -351,6 +469,21 @@ function applyEdit(line: LineNote[], index: number, edit: NoteEdit, doc: EpartDo
       return note.start;
     }
 
+    case 'technique': {
+      const { technique } = edit;
+      if (technique === 'legato' || technique === 'slide') linkNote(line, index, technique, doc);
+      else {
+        const attack = technique && (technique === 'slap' ? 'S' : 'P');
+        note.techniques = withAttack(note.techniques, attack);
+      }
+      return note.start;
+    }
+
+    case 'swapLegato':
+      if (!linkOf(note.techniques)) throw new NoteEditError('Esta nota não é ligada nem slide.');
+      note.techniques = note.techniques.map((t) => SWAPPED[t] ?? t);
+      return note.start;
+
     case 'remove':
       line.splice(index, 1);
       return (previous ?? next)?.start ?? 0;
@@ -390,12 +523,19 @@ function applyToAll(
   }
 
   const size = measureTicks(doc.time);
+  // In a phrase, the first note has nothing to be linked to, and not all of them are linked
+  const skipsUnfit =
+    edit.type === 'swapLegato' ||
+    (edit.type === 'technique' && (edit.technique === 'legato' || edit.technique === 'slide'));
+  let unfit = 0;
   const results = targets.map((note) => {
     const measure = Math.floor(note.start / size) + 1;
     try {
       return applyEdit(line, line.indexOf(note), edit, doc);
     } catch (e) {
       if (!(e instanceof NoteEditError)) throw e;
+      unfit += 1;
+      if (skipsUnfit && unfit < targets.length) return note.start;
       throw new NoteEditError(`Compasso ${measure}: ${e.message}`);
     }
   });
@@ -448,21 +588,24 @@ export function editNotes(
     throw new NoteEditError('A edição de notas só existe para instrumentos de corda.');
   }
   const before = readNoteLine(doc);
-  const line = before.map((note) => ({ ...note }));
+  const { copies: line, origins } = copyLine(before);
   const notes = line.filter((note) => starts.includes(note.start));
   if (notes.length === 0 || notes.length < new Set(starts).size) {
     throw new NoteEditError('A nota não existe mais.');
   }
   const spans = notes.map(({ start, length }) => ({ start, end: start + length }));
   let selected = applyToAll(line, notes, edit, doc);
+  settleLinks(line, origins, doc);
   if (edit.type === 'split' && edit.by) {
     // Every part, to be listened to and changed together
     selected = line
       .map((note) => note.start)
       .filter((start) => spans.some((span) => start >= span.start && start < span.end));
   }
+  // How a note is played says nothing about its pitch and place, which are still to be checked
+  const isTechnique = edit.type === 'technique' || edit.type === 'swapLegato';
   // The note selected after a removal was not checked
-  const settled = edit.type === 'remove' ? starts : [...starts, ...selected];
+  const settled = isTechnique ? [] : edit.type === 'remove' ? starts : [...starts, ...selected];
   return { yaml: writeLine(yamlText, doc, before, line, settled), starts: selected };
 }
 
@@ -524,18 +667,26 @@ export function pasteNotes(
   }
   if (copied.length === 0) throw new NoteEditError('Nenhuma nota foi copiada.');
   const from = Math.min(...copied.map((note) => note.start));
-  const pasted = copied
-    .map((note) => ({ ...note, start: note.start - from + tick }))
-    .sort((a, b) => a.start - b.start);
+  const copies = copyLine([...copied].sort((a, b) => a.start - b.start));
+  const pasted = copies.copies;
+  for (const note of pasted) {
+    note.start += tick - from;
+    // What it was linked to may not have been copied, so its link has to make sense in the new place
+    const origin = copies.origins.get(note)!;
+    origin.direction ||= writtenDirection(note.techniques);
+  }
   const end = Math.max(...pasted.map((note) => note.start + note.length));
   if (end > doc.measures.length * measureTicks(doc.time)) {
     throw new NoteEditError('As notas copiadas não cabem: a música acaba antes.');
   }
 
   const before = readNoteLine(doc);
-  const line = [...before.filter((note) => note.start < tick || note.start >= end), ...pasted].sort(
-    (a, b) => a.start - b.start,
-  );
+  const old = copyLine(before);
+  const line = [
+    ...old.copies.filter((note) => note.start < tick || note.start >= end),
+    ...pasted,
+  ].sort((a, b) => a.start - b.start);
+  settleLinks(line, new Map([...old.origins, ...copies.origins]), doc);
   const starts = pasted.map((note) => note.start);
   return { yaml: writeLine(yamlText, doc, before, line, starts), starts };
 }
@@ -556,7 +707,8 @@ export function moveNotes(
     throw new NoteEditError('A edição de notas só existe para instrumentos de corda.');
   }
   const before = readNoteLine(doc);
-  const chosen = before.filter((note) => starts.includes(note.start));
+  const { copies, origins } = copyLine(before);
+  const chosen = copies.filter((note) => starts.includes(note.start));
   if (chosen.length === 0 || chosen.length < new Set(starts).size) {
     throw new NoteEditError('A nota não existe mais.');
   }
@@ -565,20 +717,18 @@ export function moveNotes(
   const total = doc.measures.length * measureTicks(doc.time);
   // Whole beats away the rhythm is the same, so a triplet goes on being one
   const keepsLength = ticks % TICKS_PER_QUARTER === 0;
-  const moved = chosen.map((note) => ({
-    ...note,
-    start: note.start + ticks,
-    length: keepsLength ? note.length : lengthFor(note.length, by),
-  }));
+  const places = new Set(chosen.map((note) => note.start + ticks));
+  const others = copies.filter((note) => !chosen.includes(note) && !places.has(note.start));
+  const moved = chosen;
+  for (const note of moved) {
+    note.start += ticks;
+    if (!keepsLength) note.length = lengthFor(note.length, by);
+  }
   if (moved[0].start < 0) throw new NoteEditError('As notas não cabem: a música começa depois.');
   if (moved[moved.length - 1].start >= total) {
     throw new NoteEditError('As notas não cabem: a música acaba antes.');
   }
 
-  const places = new Set(moved.map((note) => note.start));
-  const others = before
-    .filter((note) => !chosen.includes(note) && !places.has(note.start))
-    .map((note) => ({ ...note }));
   const line = [...others, ...moved].sort((a, b) => a.start - b.start);
   line.forEach((note, i) => {
     const next = line[i + 1] as LineNote | undefined;
@@ -587,6 +737,7 @@ export function moveNotes(
       fitBeforeTriplet(note, next.start, doc);
     }
   });
+  settleLinks(line, origins, doc);
   const selected = moved.map((note) => note.start);
   return {
     yaml: writeLine(yamlText, doc, before, line, [...starts, ...selected]),
@@ -619,13 +770,15 @@ export function removeMeasures(
   const placeOf = (tick: number) =>
     removed.reduce((at, i) => at - Math.min(size, Math.max(0, tick - i * size)), tick);
   const before = readNoteLine(doc);
-  const line = before.flatMap((note) => {
+  const { copies, origins } = copyLine(before);
+  const line = copies.filter((note) => {
     const start = placeOf(note.start);
     const length = placeOf(note.start + note.length) - start;
-    if (length === 0) return [];
-    const lostAttack = removed.includes(Math.floor(note.start / size));
-    return [{ ...note, start, length, techniques: lostAttack ? [] : note.techniques }];
+    if (removed.includes(Math.floor(note.start / size))) note.techniques = [];
+    Object.assign(note, { start, length });
+    return length > 0;
   });
+  settleLinks(line, origins, doc);
 
   const updates = new Map<number, (measure: Record<string, unknown>) => Record<string, unknown>>();
   kept.forEach((index, i) => {
