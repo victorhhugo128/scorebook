@@ -267,6 +267,7 @@ e-partitura/
 ├── docs/
 │   ├── ARCHITECTURE.md           # Documentação descritiva da arquitetura do sistema
 │   ├── SPEC.md                   # Especificação de produto, DSL e visão de longo prazo
+│   ├── IDEIAS.md                 # Ideias para o futuro
 │   └── IMPLEMENTATION_PLAN.md    # Plano incremental de implementação (Fase 1)
 ├── knowledge/
 │   ├── dsl-spec.md               # Sintaxe comum a todos os instrumentos
@@ -289,6 +290,7 @@ e-partitura/
 
 - **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — Arquitetura técnica detalhada, diagramas de fluxo, responsabilidades de cada módulo, motor de áudio, temas e extensibilidade.
 - **[docs/SPEC.md](docs/SPEC.md)** — Visão de produto, especificação da DSL `.epart.yaml` e estratégia Fase 1 → Fase 2.
+- **[docs/IDEIAS.md](docs/IDEIAS.md)** — Ideias para o futuro, ainda não decididas.
 - **[docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md)** — Etapas executadas na Fase 1 e preparação para a Fase 2.
 
 ---
