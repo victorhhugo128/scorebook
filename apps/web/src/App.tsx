@@ -564,6 +564,11 @@ export function App() {
     scrollToMeasure(Math.floor(first / size));
   };
 
+  const selectPart = (part: Part) => {
+    openReviewOf(part);
+    review.selectMeasures(part.start, part.end);
+  };
+
   const pasteAt = (start: number) =>
     copiedPart && activeDocument
       ? pasteTarget(copiedPart, start, activeDocument.measures.length)
@@ -689,6 +694,7 @@ export function App() {
                     ? {
                         isReviewed: scope !== null && scope === target.part,
                         onReview: reviewPart,
+                        onSelect: selectPart,
                         onApply: (copies) =>
                           void review.change((yaml, current) => copyMeasures(yaml, current, copies)),
                         onCopy: setCopiedKey,

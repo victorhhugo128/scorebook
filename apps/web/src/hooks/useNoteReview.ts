@@ -47,6 +47,8 @@ export interface NoteReview {
   toggle: (tick: number) => void;
   /** Selects everything from the first note that was picked to this one. */
   selectTo: (tick: number) => void;
+  /** Selects every note that starts in these measures, the last one included. */
+  selectMeasures: (first: number, last: number) => void;
   /** Next note to be checked after the selected ones, going around at the end. */
   nextMark: number | null;
   apply: (edit: NoteEdit) => Promise<void>;
@@ -213,6 +215,15 @@ export function useNoteReview(
     setSelected([tick]);
   }, []);
 
+  const selectMeasures = useCallback(
+    (first: number, last: number) => {
+      const inside = line.filter(({ start }) => start >= first * size && start < (last + 1) * size);
+      setError(null);
+      setSelected(inside.map((note) => note.start));
+    },
+    [line, size],
+  );
+
   const toggle = useCallback(
     (tick: number) => {
       const note = noteAt(line, tick);
@@ -254,6 +265,7 @@ export function useNoteReview(
     select,
     toggle,
     selectTo,
+    selectMeasures,
     nextMark,
     apply,
     add,

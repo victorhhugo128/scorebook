@@ -158,6 +158,8 @@ describe('parts of a song', () => {
     await panel.getByText('Nenhuma dúvida na parte A').waitFor();
     // The next one is out of the part, so it stays here
     await panel.getByText('Sol · compasso 2').waitFor();
+    await button('Selecionar notas').click();
+    await panel.getByText('3 notas · compassos 1 a 2').waitFor();
 
     await button('Só a parte A').click();
     await panel.getByText('1 dúvida', { exact: true }).waitFor();

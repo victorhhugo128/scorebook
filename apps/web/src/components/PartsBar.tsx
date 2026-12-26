@@ -23,6 +23,7 @@ export interface PartNotes {
   /** The review stays in the part being shown. */
   isReviewed: boolean;
   onReview: (part: Part) => void;
+  onSelect: (part: Part) => void;
   /** Updates measures of the other parts with the same name. */
   onApply: (copies: readonly MeasureCopy[]) => void;
   /** Keeps the part to be pasted elsewhere. */
@@ -333,6 +334,15 @@ export const PartsBar: React.FC<PartsBarProps> = ({
                     onClick={() => notes.onReview(part)}
                   >
                     Revisar só esta parte
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={locked}
+                    title="Selecionar todas as notas da parte em Revisar notas"
+                    onClick={() => notes.onSelect(part)}
+                  >
+                    Selecionar notas
                   </button>
                   <button
                     type="button"
