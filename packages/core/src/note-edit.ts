@@ -27,7 +27,8 @@ export type NoteStep = keyof typeof NOTE_STEPS;
 export type NoteEdit =
   /** The previous note is held through this one. */
   | { type: 'join' }
-  | { type: 'split' }
+  /** In halves, or in notes as long as a step, the last one shorter when they do not fill it. */
+  | { type: 'split'; by?: NoteStep }
   /** Each figure of a tied note becomes a note of its own. */
   | { type: 'untie' }
   /**
@@ -152,6 +153,18 @@ function halfOf(note: LineNote): number {
     : half;
 }
 
+/** How many notes a note becomes when split by a step; one when it cannot be. */
+export function splitCount(doc: EpartDocument, note: LineNote, by: NoteStep): number {
+  const step = NOTE_STEPS[by];
+  const at = note.start % measureTicks(doc.time);
+  // Straight notes inside triplets, or the other way around, would leave slivers
+  const fits =
+    by === 'triplet'
+      ? at % step === 0 && note.length % step === 0
+      : isStraight(at) && isStraight(note.length);
+  return fits ? Math.ceil(note.length / step) : 1;
+}
+
 /** Changes the line in place and returns where the note to keep selected starts. */
 function applyEdit(line: LineNote[], index: number, edit: NoteEdit, doc: EpartDocument): NoteStart {
   const note = line[index];
@@ -167,6 +180,19 @@ function applyEdit(line: LineNote[], index: number, edit: NoteEdit, doc: EpartDo
       return previous.start;
 
     case 'split': {
+      if (edit.by) {
+        const step = NOTE_STEPS[edit.by];
+        const count = splitCount(doc, note, edit.by);
+        if (count === 1) throw new NoteEditError('Esta nota não dá para dividir nessa figura.');
+        const parts = Array.from({ length: count }, (_, i) => ({
+          ...note,
+          start: note.start + i * step,
+          length: Math.min(step, note.length - i * step),
+          techniques: i === 0 ? note.techniques : [],
+        }));
+        line.splice(index, 1, ...parts);
+        return note.start;
+      }
       const half = halfOf(note);
       if (half < SIXTEENTH / 2 || !Number.isInteger(half)) {
         throw new NoteEditError('Esta nota é curta demais para dividir.');
@@ -353,6 +379,10 @@ function applyToAll(
   } else if (edit.type === 'untie') {
     const tied = targets.filter((note) => tiedStarts(doc, note).length > 0);
     if (tied.length > 0) targets = tied;
+  } else if (edit.type === 'split' && edit.by) {
+    const { by } = edit;
+    const long = targets.filter((note) => splitCount(doc, note, by) > 1);
+    if (long.length > 0) targets = long;
   } else if (edit.type === 'length' || ('steps' in edit && edit.steps > 0)) {
     // The last one goes first, to make room for the others
     targets.reverse();
@@ -422,7 +452,14 @@ export function editNotes(
   if (notes.length === 0 || notes.length < new Set(starts).size) {
     throw new NoteEditError('A nota não existe mais.');
   }
-  const selected = applyToAll(line, notes, edit, doc);
+  const spans = notes.map(({ start, length }) => ({ start, end: start + length }));
+  let selected = applyToAll(line, notes, edit, doc);
+  if (edit.type === 'split' && edit.by) {
+    // Every part, to be listened to and changed together
+    selected = line
+      .map((note) => note.start)
+      .filter((start) => spans.some((span) => start >= span.start && start < span.end));
+  }
   // The note selected after a removal was not checked
   const settled = edit.type === 'remove' ? starts : [...starts, ...selected];
   return { yaml: writeLine(yamlText, doc, before, line, settled), starts: selected };

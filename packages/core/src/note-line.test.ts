@@ -7,6 +7,7 @@ import {
   NoteEditError,
   pasteNotes,
   reviewMarks,
+  splitCount,
   type NoteEdit,
   type NoteStep,
 } from './note-edit.js';
@@ -224,6 +225,43 @@ describe('note edits', () => {
     expect(notesOf(edit(base, 1, { type: 'remove' }).yaml)[0]).toBe('D2/8@A5 D2/16@A5 D2@A5 r/2.');
     expect(notesOf(edit(base, 1, { type: 'pitch', semitones: 1 }).yaml)[0]).toContain('F2/4@A8');
     expect(notesOf(edit(base, 1, { type: 'place', string: 'D', fret: 2 }).yaml)[0]).toContain('E2/4@D2');
+  });
+
+  it('splits a note in equal ones', () => {
+    const line = song([
+      '  - { notes: "D2/4.@A5:1[S] E2/16@A7 F2@A8 r/4 C#2/4@A4_", review: [0, 3] }',
+      '  - { notes: "C#2/8@A4 G2/4@D5_ G2/16@D5 r/16 r/2" }',
+    ]);
+    const split = (beats: number[], by: NoteStep) => editAll(line, beats, { type: 'split', by });
+
+    const eighths = split([0], 'eighth');
+    expect(notesOf(eighths.yaml)[0]).toBe('D2/8@A5:1[S] D2@A5:1 D2@A5:1 E2/16@A7 F2@A8 r/4 C#2@A4_');
+    expect(eighths.starts).toEqual([0, 24, 48]);
+    expect(reviewMarks(read(eighths.yaml))).toEqual([144]);
+
+    // Across the barline, and with what is left at the end
+    expect(notesOf(split([3], 'eighth').yaml)).toEqual([
+      'D2/4.@A5:1[S] E2/16@A7 F2@A8 r/4 C#2/8@A4 C#2@A4',
+      'C#2/8@A4 G2/4@D5_ G2/16@D5 r/16 r/2',
+    ]);
+    const uneven = split([4.5], 'eighth');
+    expect(readNoteLine(read(uneven.yaml)).slice(-3).map((n) => n.length)).toEqual([24, 24, 12]);
+    expect(notesOf(split([4.5], 'quarter').yaml)[1]).toBe('C#2/8@A4 G2/4@D5 G2/16@D5 r r/2');
+
+    // The short ones stay as they are, unless there is nothing else
+    expect(split([0, 1.5], 'eighth').starts).toEqual([0, 24, 48, 72]);
+    expect(() => split([1.5], 'eighth')).toThrow('não dá para dividir');
+  });
+
+  it('splits in triplets only what they fill', () => {
+    const line = song(['  - { notes: "D2/4@A5 E2/8@A7 F2/4@A8 r/8 G2/4t@D5 A2/8t@D7" }']);
+    const doc = read(line);
+    const counts = (by: NoteStep) => readNoteLine(doc).map((note) => splitCount(doc, note, by));
+    expect(counts('triplet')).toEqual([3, 1, 1, 2, 1]);
+    expect(counts('sixteenth')).toEqual([4, 2, 4, 1, 1]);
+    expect(notesOf(edit(line, 0, { type: 'split', by: 'triplet' }).yaml)[0]).toBe(
+      'D2/8t@A5 D2@A5 D2@A5 E2/8@A7 F2@A8_ F2@A8 r G2/4t@D5 A2/8t@D7',
+    );
   });
 
   it('sets how long notes are', () => {
