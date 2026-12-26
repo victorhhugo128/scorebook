@@ -3,11 +3,13 @@ import {
   eventTones,
   generateBackingEvents,
   generateGuideBassEvents,
+  linkInto,
   recordedMeasure,
   type BackingTrackEvents,
   type ChordSegment,
   type CompInstrument,
   type EpartDocument,
+  type EventLink,
   type GuideBassMode,
   type InstrumentId,
   type ResolvedNoteEvent,
@@ -121,6 +123,16 @@ function midiToFreq(midi: number): number {
   return 440 * Math.pow(2, (midi - 69) / 12);
 }
 
+/** How hard a note is struck. One that is only reached by the left hand has no attack of its own. */
+const STRUCK = 0.84;
+const SLAPPED = 0.95;
+const LINKED = 0.55;
+/** The note before a hammered one is let go just after it sounds, so that there is no gap. */
+const LEGATO_OVERLAP_SEC = 0.02;
+/** A slide passes over each fret this quickly, and never takes most of the note it leaves. */
+const SLIDE_FRET_SEC = 0.03;
+const SLIDE_SHARE = 0.4;
+
 const LOOKAHEAD_SEC = 0.14;
 const SCHEDULER_INTERVAL_MS = 25;
 /** Extra time listeners get, before the loop's first measure is scheduled, to swap the document. */
@@ -162,6 +174,8 @@ export class AudioEngine {
   private recordingRequest: string | null = null;
   /** Measure whose first note is already sounding, held from the one before. */
   private heldIntoMeasure: number | null = null;
+  /** The measure that leads into the next one, when the music went through its end. */
+  private lastPlayedMeasure: number | null = null;
 
   private bpm = 80;
   private timeScale: TimeScaleMultiplier = 1;
@@ -564,6 +578,7 @@ export class AudioEngine {
 
     this.spans = [];
     this.heldIntoMeasure = null;
+    this.lastPlayedMeasure = null;
     this.loopWrapPending = false;
     this.scheduledEndStopTime = null;
     this.nextMeasureIndex = startMeasure;
@@ -826,12 +841,17 @@ export class AudioEngine {
     // 1. Written notes (both hands on keyboards) OR Guide Bass events in Backing Mode
     const alreadyHeld = this.heldIntoMeasure === measureIndex;
     this.heldIntoMeasure = null;
+    const before =
+      this.lastPlayedMeasure === measureIndex - 1
+        ? this.getMeasureBassEvents(measureIndex - 1).at(-1)
+        : undefined;
+    this.lastPlayedMeasure = measureIndex;
     const fromThere = (events: ResolvedNoteEvent[]) => events.filter((ev) => !isBefore(ev.startBeat));
     this.scheduleVoice(
       fromThere(this.getMeasureBassEvents(measureIndex)),
       measureStartTime,
       secPerQuarter,
-      { measureIndex, alreadyHeld },
+      { measureIndex, alreadyHeld, before },
     );
     this.scheduleVoice(fromThere(measure.leftEvents ?? []), measureStartTime, secPerQuarter);
     this.scheduleRecording(measureIndex, measureStartTime, secPerQuarter, fromBeat);
@@ -924,30 +944,37 @@ export class AudioEngine {
     source.start(time);
   }
 
-  /** How long a note tied at the end of a measure goes on in the next ones, in quarter beats. */
-  private heldBeatsAfter(measureIndex: number, sound: string): number {
+  /**
+   * What the last note of a measure leads to: how long a tie holds it in the next measures, in
+   * quarter beats, and the event that comes after it.
+   */
+  private leadsTo(
+    measureIndex: number,
+    last: ResolvedNoteEvent,
+  ): { heldBeats: number; from: ResolvedNoteEvent; next?: ResolvedNoteEvent } {
     const lastIndex = this.loop.enabled
       ? this.loop.endMeasure
       : (this.doc?.measures.length ?? 1) - 1;
-    let beats = 0;
+    const sound = soundingMidis(last).join();
+    let heldBeats = 0;
+    let from = last;
     for (let index = measureIndex + 1; index <= lastIndex; index++) {
       const events = this.getMeasureBassEvents(index);
-      let cursor = 0;
-      while (cursor < events.length && soundingMidis(events[cursor]).join() === sound) {
-        beats += events[cursor].durationBeats;
-        if (!events[cursor].tie) return beats;
-        cursor += 1;
+      if (events.length === 0) break;
+      for (const event of events) {
+        if (!from.tie || soundingMidis(event).join() !== sound) return { heldBeats, from, next: event };
+        heldBeats += event.durationBeats;
+        from = event;
       }
-      if (cursor < events.length || events.length === 0) return beats;
     }
-    return beats;
+    return { heldBeats, from };
   }
 
   private scheduleVoice(
     events: ResolvedNoteEvent[],
     measureStartTime: number,
     secPerQuarter: number,
-    across?: { measureIndex: number; alreadyHeld: boolean },
+    across?: { measureIndex: number; alreadyHeld: boolean; before?: ResolvedNoteEvent },
   ): void {
     let skipUntilIdx = -1;
     for (let i = 0; i < events.length; i++) {
@@ -975,21 +1002,53 @@ export class AudioEngine {
       }
       skipUntilIdx = cursor;
 
-      if (across && events[cursor].tie && cursor === events.length - 1) {
-        const held = this.heldBeatsAfter(across.measureIndex, midis.join());
-        if (held > 0) this.heldIntoMeasure = across.measureIndex + 1;
-        totalBeats += held;
+      let last = events[cursor];
+      let next: ResolvedNoteEvent | undefined = events[cursor + 1];
+      if (across && !next) {
+        const after = this.leadsTo(across.measureIndex, last);
+        if (after.heldBeats > 0) this.heldIntoMeasure = across.measureIndex + 1;
+        totalBeats += after.heldBeats;
+        ({ from: last, next } = after);
       }
       // Still sounding since the measure before
       if (i === 0 && across?.alreadyHeld) continue;
 
       const isStaccato = ev.techniques.includes('.');
       const durFactor = isStaccato ? 0.45 : 0.92;
-      const durationSec = Math.max(0.06, totalBeats * secPerQuarter * durFactor);
-      const velocity = ev.techniques.includes('S') || ev.techniques.includes('P') ? 0.95 : 0.84;
+      const writtenSec = totalBeats * secPerQuarter;
+      let durationSec = Math.max(0.06, writtenSec * durFactor);
+      const isLinked = linkInto(i > 0 ? events[i - 1] : across?.before, ev) !== null;
+      const isSlapped = ev.techniques.includes('S') || ev.techniques.includes('P');
+      const velocity = isLinked ? LINKED : isSlapped ? SLAPPED : STRUCK;
 
+      // What comes next without being struck takes over from a note that is still sounding
+      const link = isStaccato ? null : linkInto(last, next);
+      if (link?.link === 'legato') durationSec = writtenSec + LEGATO_OVERLAP_SEC;
+      if (link?.link === 'slide') {
+        durationSec = writtenSec - this.slideOut(link, hitTime + writtenSec, writtenSec * SLIDE_SHARE);
+      }
       this.triggerLeadNotes(midis, hitTime, durationSec, velocity);
     }
+  }
+
+  /**
+   * Passes over the frets on the way to the next note, which begins at `arrival`. The samples
+   * cannot glide, but on a neck with frets the pitch does go up or down in half steps. Returns how
+   * long it takes.
+   */
+  private slideOut({ moves, direction }: EventLink, arrival: number, maxSec: number): number {
+    const frets = Math.max(...moves.map(({ from, to }) => Math.abs(to.midi! - from.midi!)));
+    const passed = frets - 1;
+    const fretSec = Math.min(SLIDE_FRET_SEC, maxSec / Math.max(1, passed));
+    for (let step = 1; step <= passed; step++) {
+      const midis = moves.flatMap(({ from, to }) => {
+        const midi = from.midi! + step * direction;
+        return (to.midi! - midi) * direction > 0 ? [midi] : [];
+      });
+      if (midis.length === 0) continue;
+      this.triggerLeadNotes(midis, arrival - (passed - step + 1) * fretSec, fretSec * 1.3, LINKED);
+    }
+    return passed * fretSec;
   }
 
   /** Plays a note or chord on the study's own instrument. */

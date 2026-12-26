@@ -242,6 +242,86 @@ describe('AudioEngine notes held across a barline', () => {
   });
 });
 
+describe('AudioEngine techniques', () => {
+  type Strike = { midis: number[]; at: number; sec: number; velocity: number };
+
+  /** What is struck in the first pass, at 120 BPM: half a second for each quarter note. */
+  function play(measures: string[], loop?: { from: number; to: number }, seconds = 2 * measures.length) {
+    clock = 0;
+    const engine = new AudioEngine();
+    const lines = measures.map((notes) => `  - { notes: "${notes}" }`).join('\n');
+    engine.setDocument(validateEpartYaml(`${SONG}measures:\n${lines}\n`).document!);
+    engine.setCountIn(false);
+    if (loop) engine.setLoop({ enabled: true, startMeasure: loop.from, endMeasure: loop.to });
+    const strikes: Strike[] = [];
+    vi.spyOn(
+      engine as unknown as {
+        triggerLeadNotes: (midis: number[], time: number, sec: number, velocity: number) => void;
+      },
+      'triggerLeadNotes',
+    ).mockImplementation((midis, time, sec, velocity) => {
+      strikes.push({ midis, at: time - 0.06, sec, velocity });
+    });
+    engine.play(loop?.from);
+    advanceTo(seconds - 0.3);
+    engine.stop();
+    return strikes.sort((a, b) => a.at - b.at);
+  }
+
+  it('brings a hammered note in softly, without a gap before it', () => {
+    const [struck, hammered, pulled, last] = play(['D2/4@A5 E2@A7[h] D2@A5[p] D2@A5']);
+    expect(struck.sec).toBeGreaterThan(0.5);
+    expect(hammered.at).toBeCloseTo(0.5);
+    expect(hammered.sec).toBeGreaterThan(0.5);
+    expect(hammered.velocity).toBeLessThan(struck.velocity);
+    expect(pulled.velocity).toBe(hammered.velocity);
+    // The next one is struck again, after the usual breath
+    expect(pulled.sec).toBeLessThan(0.5);
+    expect(last.velocity).toBe(struck.velocity);
+  });
+
+  it('slides over the frets on the way, and arrives in time', () => {
+    const strikes = play(['D2/4@A5 F2@A8[/] D2@A5[\\\\] r']);
+    expect(strikes.map((s) => s.midis[0])).toEqual([38, 39, 40, 41, 40, 39, 38]);
+    const [start, first, , top] = strikes;
+    expect(top.at).toBeCloseTo(0.5);
+    expect(first.at).toBeGreaterThan(0.4);
+    expect(start.sec).toBeCloseTo(first.at);
+    // A long slide out of a short note still leaves most of it to be heard
+    const [short] = play(['D2/16@A5 D3@A17[/] r/8 r/2.']);
+    expect(short.sec).toBeCloseTo(0.125 * 0.6);
+  });
+
+  it('slides each of the notes struck together on its own string', () => {
+    const strikes = play(['C2/4@A3+E3@G9 D2@A5+F#3@G11[/] r/2']);
+    expect(strikes.map((s) => s.midis)).toEqual([[36, 52], [37, 53], [38, 54]]);
+    // One of them may have a shorter way to go
+    const uneven = play(['C2/4@A3+E3@G9 C#2@A4+F#3@G11[/] r/2']);
+    expect(uneven.map((s) => s.midis)).toEqual([[36, 52], [53], [37, 54]]);
+  });
+
+  it('links across the barline, also a note that was held through it', () => {
+    const strikes = play(['r/2. D2/4@A5', 'E2/4@A7[h] r/2.']);
+    expect(strikes[0].sec).toBeGreaterThan(0.5);
+    expect(strikes[1].velocity).toBeLessThan(strikes[0].velocity);
+    const [held, hammered] = play(['r/2. D2/4@A5_', 'D2/4@A5 E2@A7[h] r/2']);
+    expect(held.sec).toBeGreaterThan(1);
+    expect(hammered.velocity).toBeLessThan(held.velocity);
+  });
+
+  it('strikes a linked note when nothing sounds before it', () => {
+    // The loop begins on it, and ends on the one it comes from
+    const alone = play(['r/2. D2/4@A5', 'E2/4@A7[h] r/2.'], { from: 1, to: 1 }, 2);
+    expect(alone[0].velocity).toBeCloseTo(0.84);
+    const left = play(['r/2. D2/4@A5', 'E2/4@A7[h] r/2.'], { from: 0, to: 0 }, 2);
+    expect(left[0].sec).toBeLessThan(0.5);
+    // Written, but on another string or after a rest
+    for (const notes of ['D2/4@A5 A2@D7[h] r/2', 'D2/4@A5 r E2@A7[h] r']) {
+      expect(play([notes])[1].velocity).toBeCloseTo(0.84);
+    }
+  });
+});
+
 describe('AudioEngine picked note', () => {
   const measures = 'measures:\n  - { notes: "C2/4 D2 E2 F2" }\n  - { notes: "G2/1" }\n';
 
