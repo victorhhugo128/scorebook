@@ -31,6 +31,11 @@ SILENCE_DB = -38
 LOWEST_MIDI = 23
 # How much louder the even harmonics are, in dB, when the note is the octave above
 OCTAVE_DB = 9
+# A slide is heard on the frets it passes over for at least this many instants of pYIN
+GLIDE_FRAMES = 2
+# Longest way from one pitch to the next, in seconds: a slide takes its time, a hammer-on does not
+JUMP_GAP = 0.2
+GLIDE_GAP = 0.45
 
 
 def track_pitch(samples):
@@ -110,6 +115,19 @@ def evenness(samples, rate, start, end, note):
     return float(10 * np.log10(even / odd))
 
 
+def glided(pitches, before, after):
+    """Whether the pitch passed over the half steps between two notes, instead of jumping."""
+    import numpy as np
+
+    low, high = sorted((before, after))
+    between = np.round(pitches[np.isfinite(pitches)])
+    between = between[(between > low) & (between < high)]
+    # Next to each other there is nothing in between to tell them apart
+    return bool(
+        len(between) >= GLIDE_FRAMES and len(np.unique(between)) >= (high - low - 1) / 2
+    )
+
+
 def listen(path):
     import librosa
     import numpy as np
@@ -171,6 +189,7 @@ def listen(path):
         return float(after.max() - before.mean())
 
     starts = [(float(t), "attack") for t in attacks]
+    slid = set()
 
     # Changes of pitch without an attack: hammer-ons, slides and soft notes
     rounded = np.round(midi)
@@ -184,10 +203,15 @@ def listen(path):
         i = max(j, i + 1)
     for (_, note, end), (start, next_note, _) in zip(runs, runs[1:]):
         changed = note != next_note and abs(note - next_note) != 12
-        if changed and start - end < 0.2 and (
+        if not changed or start - end >= GLIDE_GAP:
+            continue
+        slides = glided(midi[(times > end) & (times < start)], note, next_note)
+        if (slides or start - end < JUMP_GAP) and (
             len(attacks) == 0 or np.abs(attacks - start).min() > 0.07
         ):
             starts.append((float(start), "legato"))
+            if slides:
+                slid.add(float(start))
     for start, end, note, _ in events:
         heard = midi[(times >= start + 0.03) & (times < start + 0.12)]
         heard = heard[np.isfinite(heard)]
@@ -251,6 +275,7 @@ def listen(path):
                 "kind": kind,
                 "rise": round(around(level, start), 1),
                 "brightness": round(around(bright, start), 1),
+                **({"glided": start in slid} if kind == "legato" else {}),
             }
         )
     return {"duration": round(duration, 3), "notes": notes}
