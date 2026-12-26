@@ -30,6 +30,8 @@ export interface PracticeTake {
   late: number;
   wrong: number;
   missed: number;
+  /** Two notes to strike together of which one was missing; not in the older takes. */
+  partial?: number;
   /** Notes played that are not in the score. */
   extras: number;
   /** Usual delay of the notes, in milliseconds, negative when rushing. */
@@ -91,6 +93,7 @@ function isTake(value: unknown): value is PracticeTake {
   const { at, bpm, from, to, notes, right, early, late, wrong, missed, extras } = value;
   return (
     [at, bpm, from, to, notes, right, early, late, wrong, missed, extras].every(isAmount) &&
+    (value.partial === undefined || isAmount(value.partial)) &&
     (value.bias === undefined || Number.isFinite(value.bias)) &&
     (value.revision === undefined || isAmount(value.revision)) &&
     (value.discarded === undefined || typeof value.discarded === 'boolean')

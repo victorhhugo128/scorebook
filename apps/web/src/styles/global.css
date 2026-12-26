@@ -2805,6 +2805,7 @@ kbd {
 }
 
 [data-verdict='wrong'],
+[data-verdict='partial'],
 [data-verdict='missed'] {
   --verdict: var(--epart-verdict-bad);
 }

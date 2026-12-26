@@ -1,3 +1,4 @@
+import { PitchProfile } from './pitch-profile';
 import { Spectrum } from './spectrum';
 
 /** A note heard in what the player plays. */
@@ -14,6 +15,11 @@ export interface HeardNote {
   doubtful: boolean;
   /** How much louder it got when it began, in dB; only of an attack. */
   rise?: number;
+  /**
+   * What sounds after an attack, to look for a second note. It comes a little after the note, and
+   * not at all when the next one is too close.
+   */
+  profile?: PitchProfile;
   /**
    * It went to a harmonic of the note before: a string that rings on often seems to do that by
    * itself, so it only means something where the score asks for it.
@@ -72,12 +78,19 @@ const DEAD_FALL = 15;
 const CLEAR_DIP = 0.12;
 const FAINT_DIP = 0.2;
 const LEGATO_FRAMES = 6;
+/** How much of a note is needed to tell apart the pitches in it, and how much is better. */
+const PROFILE_MIN_SEC = 0.12;
+const PROFILE_SEC = 0.25;
+/** The next pluck is noticed a little after the finger has already silenced the string. */
+const PROFILE_END_SEC = 0.04;
 
 export const frequencyToMidi = (hz: number) => 69 + 12 * Math.log2(hz / 440);
 const midiToFrequency = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
 
 interface OpenNote {
   time: number;
+  /** Sample where it was noticed, already past the noise of the pluck. */
+  from: number;
   level: number;
   rise: number;
   /** Its attack is so weak that only another pitch tells it from the note before. */
@@ -130,6 +143,8 @@ export class NoteListener {
   /** Harmonic of the note sounding that it seems to have gone to, or the note itself, once back. */
   private leapt: number | null = null;
   private run: { midi: number; start: number; length: number } | null = null;
+  /** The last note plucked, while what sounds after it is still being gathered. */
+  private ringing: { note: HeardNote; from: number } | null = null;
 
   /** Loudness of the latest instant, in dB below full scale. */
   level = -Infinity;
@@ -181,6 +196,7 @@ export class NoteListener {
   /** Tells the last note, when nothing else will come. */
   flush(): void {
     this.closeNote();
+    this.describeRinging(this.origin + this.sound.length);
   }
 
   private timeOf(sample: number): number {
@@ -196,10 +212,30 @@ export class NoteListener {
       this.hearPitch(at);
       this.frame += 1;
     }
-    const keep = Math.max(0, this.frame * this.hop - this.origin);
+    const heardUntil = this.origin + this.sound.length;
+    if (this.ringing && heardUntil >= this.ringing.from + PROFILE_SEC * this.rate) {
+      this.describeRinging(heardUntil);
+    }
+    const oldest = Math.min(
+      this.frame * this.hop,
+      this.ringing?.from ?? Infinity,
+      this.open?.from ?? Infinity,
+    );
+    const keep = Math.max(0, oldest - this.origin);
     this.sound = this.sound.slice(keep);
     this.tone = this.tone.slice(keep);
     this.origin += keep;
+  }
+
+  /** Tells what pitches there are in the last note plucked, from what sounded until a sample. */
+  private describeRinging(until: number): void {
+    const ringing = this.ringing;
+    if (!ringing) return;
+    this.ringing = null;
+    const length = Math.min(until - ringing.from, Math.round(PROFILE_SEC * this.rate));
+    const first = ringing.from - this.origin;
+    if (first < 0 || length < PROFILE_MIN_SEC * this.rate) return;
+    ringing.note.profile = new PitchProfile(this.sound.slice(first, first + length), this.rate);
   }
 
   private hearAttack(at: number): void {
@@ -255,9 +291,11 @@ export class NoteListener {
     if (time - this.lastAttack < MIN_GAP_SEC) return;
     this.lastAttack = time;
     this.closeNote();
+    this.describeRinging(frame * this.hop - Math.round(PROFILE_END_SEC * this.rate));
     const quietest = Math.min(...this.loudness.slice(Math.max(0, index - 12), index + 1));
     this.open = {
       time,
+      from: this.frame * this.hop,
       level: loudest - this.peak,
       rise: loudest - quietest,
       weak: value < usual + 2 * threshold && loudest - quietest < 3,
@@ -355,7 +393,9 @@ export class NoteListener {
     this.sounding = midi;
     this.leapt = null;
     const { time, level, rise } = note;
-    this.options.onNote({ time, midi, kind: 'attack', level, doubtful, rise });
+    const heard: HeardNote = { time, midi, kind: 'attack', level, doubtful, rise };
+    this.ringing = { note: heard, from: note.from };
+    this.options.onNote(heard);
   }
 
   /** YIN: how unlike itself the sound is when delayed, relative to the shorter delays. */

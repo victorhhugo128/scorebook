@@ -1,12 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { midiToPitch, type EpartDocument } from '@epart/core';
 import type { Judgement } from '../assessment/align';
 import {
+  countVerdicts,
   errorsIn,
   likelyEquipmentDelay,
   weakMeasures,
   type TakeReport,
 } from '../assessment/report';
+import { hasFullChords } from '../assessment/score-notes';
 import type { TrainingStep } from '../assessment/training';
 import type { Assessment, Sensitivity, Tolerance, TrainingStatus } from '../hooks/useAssessment';
 import { noteName } from '../library';
@@ -71,13 +73,14 @@ function noteLabel({ note }: Judgement, doc: EpartDocument): string {
 }
 
 function mistakeLabel(mistake: Judgement, doc: EpartDocument): string {
-  const { note, heard, verdict, delay } = mistake;
+  const { note, heard, verdict, delay, missing = [] } = mistake;
   const midi = heard?.midi;
   const what = {
     right: 'certa',
     early: `adiantada ${-toMs(delay ?? 0)} ms`,
     late: `atrasada ${toMs(delay ?? 0)} ms`,
     missed: 'não foi ouvida',
+    partial: `faltou uma nota (${missing.map(pitchName).join(' + ')})`,
     wrong:
       midi !== null && midi !== undefined && note.midis.some((m) => (m - midi) % 12 === 0)
         ? 'soou em outra oitava'
@@ -207,6 +210,7 @@ const Counts: React.FC<{ counts: TakeReport['counts']; extras: number }> = ({ co
         ['early', counts.early, 'adiantada', 'adiantadas'],
         ['late', counts.late, 'atrasada', 'atrasadas'],
         ['wrong', counts.wrong, 'errada', 'erradas'],
+        ['partial', counts.partial, 'incompleta', 'incompletas'],
         ['missed', counts.missed, 'faltando', 'faltando'],
         ['extra', extras, 'a mais', 'a mais'],
       ] as const
@@ -356,16 +360,8 @@ export const AssessmentPanel: React.FC<AssessmentPanelProps> = ({
     (outputChanged || !report);
   const isOpen = phase !== 'off' && phase !== 'opening';
   const isTaking = phase === 'playing' || phase === 'judging';
-  const liveCounts = live && {
-    right: 0,
-    early: 0,
-    late: 0,
-    wrong: 0,
-    missed: 0,
-  };
-  if (live && liveCounts) {
-    for (const { verdict } of live.judgements) if (verdict) liveCounts[verdict] += 1;
-  }
+  const liveCounts = live && countVerdicts(live.judgements);
+  const hasUnchecked = useMemo(() => hasFullChords(doc), [doc]);
 
   const title = {
     off: 'Entrada de áudio desligada',
@@ -464,6 +460,11 @@ export const AssessmentPanel: React.FC<AssessmentPanelProps> = ({
         <p className="assessment-hint">
           O app não devolve o som do seu baixo: ouça pelo monitor direto da interface ou pelo
           amplificador. Use fones, para o microfone não captar o clique e a bateria.
+        </p>
+      )}
+      {phase === 'ready' && !training && hasUnchecked && (
+        <p className="assessment-hint">
+          Nos acordes de três notas ou mais, só a nota mais grave é conferida.
         </p>
       )}
       {asksToCalibrate && (

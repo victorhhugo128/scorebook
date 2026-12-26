@@ -38,7 +38,14 @@ const isLinked = (from: LineNote | undefined, to: LineNote) =>
   from.start + from.length === to.start &&
   linkMoves(from.tones, to.tones).length > 0;
 
-/** Only one note at a time can be recognized, so chords and keyboards are left out. */
+/** Notes struck together of which all are looked for; of more than these, only the lowest is. */
+export const MAX_TOGETHER = 2;
+
+/** Whether some of what is written will not be checked. */
+export const hasFullChords = (doc: EpartDocument) =>
+  doc.measures.some((m) => m.events.some((e) => eventTones(e).length > MAX_TOGETHER));
+
+/** The notes are recognized in the range and in the way of a bass, so the others are left out. */
 export function canAssess(doc: EpartDocument): boolean {
   return (
     doc.instrumentProfile.family === 'bass' &&

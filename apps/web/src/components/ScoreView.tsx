@@ -292,6 +292,7 @@ const VERDICT_SIGNS: Record<Verdict, { sign: string; title: string } | null> = {
   early: { sign: '←', title: 'Adiantada' },
   late: { sign: '→', title: 'Atrasada' },
   wrong: { sign: '×', title: 'Nota errada' },
+  partial: { sign: '−', title: 'Faltou uma nota' },
   missed: { sign: '○', title: 'Não foi ouvida' },
 };
 

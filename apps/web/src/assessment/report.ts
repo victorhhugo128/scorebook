@@ -41,12 +41,17 @@ export function typical(values: readonly number[]): { value: number; spread: num
   return { value, spread: median(values.map((v) => Math.abs(v - value))) };
 }
 
+export function countVerdicts(judgements: readonly Judgement[]): Record<Verdict, number> {
+  const counts = { right: 0, early: 0, late: 0, wrong: 0, partial: 0, missed: 0 };
+  for (const { verdict } of judgements) if (verdict) counts[verdict] += 1;
+  return counts;
+}
+
 export function buildReport({ judgements, extras }: Alignment): TakeReport {
   const judged = judgements.filter((j) => j.verdict !== null);
-  const counts: Record<Verdict, number> = { right: 0, early: 0, late: 0, wrong: 0, missed: 0 };
+  const counts = countVerdicts(judged);
   const measures = new Map<number, MeasureResult>();
   for (const { note, verdict } of judged) {
-    counts[verdict!] += 1;
     const result = measures.get(note.measureIndex) ?? {
       measureIndex: note.measureIndex,
       notes: 0,

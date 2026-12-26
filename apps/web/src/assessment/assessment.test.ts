@@ -234,6 +234,54 @@ describe('a whole take, from the sound to the report', () => {
     });
   });
 
+  describe('with notes struck together', () => {
+    const asked = play(
+      study('E1/4+B1 G1+D2 A1+G2 C2+E2', 'A1/8+E2 B1+F#2 C2+G2 D2+A2 E2/4 D2', 'E1/4+E2 A1+A2 E1+B2 G1+D3'),
+    );
+    const played = asked.map(({ time, midis }): SimulatedNote => ({ time, midi: midis[0], others: midis.slice(1) }));
+    const mistakes = (take: SimulatedNote[]) =>
+      buildReport(assess(take, asked)).mistakes.map((j) => [j.note.index, j.verdict, j.missing]);
+
+    it('approves both', () => {
+      expect(mistakes(played)).toEqual([]);
+    });
+
+    it('tells which one is missing, high or low', () => {
+      const take = played.map((n) => ({ ...n }));
+      take[0].others = [];
+      take[2] = { time: take[2].time, midi: 43 };
+      take[5].others = [];
+      take[7].others = [44];
+      expect(mistakes(take)).toEqual([
+        [0, 'partial', [35]],
+        [2, 'partial', [33]],
+        [5, 'partial', [42]],
+        [7, 'partial', [45]],
+      ]);
+    });
+
+    it('gives the benefit of the doubt when one hides inside the other', () => {
+      const take = played.map((n, i) => (i < 10 ? n : { ...n, others: [] }));
+      expect(mistakes(take)).toEqual([]);
+    });
+
+    it('tells another note, or none at all', () => {
+      const take = played.map((n) => ({ ...n }));
+      take[1] = { time: take[1].time, midi: 34 };
+      take.splice(3, 1);
+      expect(mistakes(take)).toEqual([[1, 'wrong', undefined], [3, 'missed', undefined]]);
+    });
+
+    it('only looks for the lowest of three or more', () => {
+      const chords = play(study('A1/2+E2+C#3 G1/2+D2+B2', 'A1/2+E2+C#3 G1/2+D2+B2'));
+      const take = chords.map(({ time, midis }): SimulatedNote => ({ time, midi: midis[0], others: midis.slice(1) }));
+      take[1].others = [];
+      take[2] = { time: take[2].time, midi: 40, others: [49] };
+      const report = buildReport(assess(take, chords));
+      expect(report.mistakes.map((j) => [j.note.index, j.verdict, j.missing])).toEqual([[2, 'partial', [33]]]);
+    });
+  });
+
   it('measures a tendency to rush', () => {
     const report = buildReport(assess(perfect.map((n) => ({ ...n, time: n.time - 0.04 }))));
     expect(report.precision).toBe(1);

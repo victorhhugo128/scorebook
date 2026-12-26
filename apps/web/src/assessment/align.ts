@@ -1,8 +1,9 @@
 import type { HeardNote } from './listener';
-import type { ExpectedNote } from './score-notes';
+import { isHarmonic } from './pitch-profile';
+import { MAX_TOGETHER, type ExpectedNote } from './score-notes';
 
-/** What became of a note of the score. */
-export type Verdict = 'right' | 'early' | 'late' | 'wrong' | 'missed';
+/** What became of a note of the score; of two struck together, `partial` when one is missing. */
+export type Verdict = 'right' | 'early' | 'late' | 'wrong' | 'partial' | 'missed';
 
 export interface Judgement {
   note: ExpectedNote;
@@ -12,6 +13,8 @@ export interface Judgement {
   verdict: Verdict | null;
   /** How late it was played, in seconds; negative when early. */
   delay: number | null;
+  /** The pitches that did not sound, of a `partial` one. */
+  missing?: number[];
   /** Plucked, though the score has it coming out of the note before. It is no mistake. */
   struck?: boolean;
 }
@@ -42,17 +45,45 @@ const EXTRA = 0.7;
 const DOUBTFUL_EXTRA = 0.05;
 const WRONG = 0.8;
 const UNCLEAR = 0.45;
+const PARTIAL = 0.25;
 const FULL_REACH = 0.6;
 
-const isRightPitch = (note: ExpectedNote, heard: HeardNote) =>
-  note.midis.length === 0 || (heard.midi !== null && note.midis.includes(heard.midi));
+interface PitchMatch {
+  isRight: boolean;
+  /** Written, but surely not in the sound. */
+  missing: number[];
+}
+
+/** Compares notes struck together, of which the listener names one, or none. */
+function matchTogether(midis: readonly number[], { midi, profile }: HeardNote): PitchMatch {
+  const isNamed = midi !== null && midis.includes(midi);
+  // Heard as one, they repeat at a pitch below them all, of which they are harmonics
+  const isBlend = midi !== null && midis.every((m) => isHarmonic(midi, m));
+  if (!profile) return { isRight: isNamed || isBlend, missing: [] };
+  // What sounds is really another note, whose harmonics may be the ones that were written
+  if (midi !== null && !isNamed && profile.hears(midi, midis)) return { isRight: false, missing: [] };
+
+  const found = midis.map(
+    (wanted) => wanted === midi || profile.hears(wanted, midis.filter((m) => m !== wanted)),
+  );
+  if (!found.includes(true) && !(isBlend && found.includes(null))) return { isRight: false, missing: [] };
+  // The notes of a full chord hide one another, and only the lowest is sure to be told apart
+  const checked = midis.length > MAX_TOGETHER ? [Math.min(...midis)] : midis;
+  return { isRight: true, missing: checked.filter((m) => found[midis.indexOf(m)] === false) };
+}
+
+function matchPitch({ midis }: ExpectedNote, heard: HeardNote): PitchMatch {
+  if (midis.length > 1) return matchTogether(midis, heard);
+  return { isRight: midis.length === 0 || midis[0] === heard.midi, missing: [] };
+}
 
 function matchCost(note: ExpectedNote, heard: HeardNote): number {
   const distance = Math.abs(heard.time - note.time) / REACH_SEC;
   if (distance > 1) return Infinity;
-  if (heard.harmonic && !(note.linked && isRightPitch(note, heard))) return Infinity;
+  const { isRight, missing } = matchPitch(note, heard);
+  if (heard.harmonic && !(note.linked && isRight)) return Infinity;
   const away = distance * FULL_REACH;
-  if (isRightPitch(note, heard)) return away;
+  if (isRight) return away + (missing.length > 0 ? PARTIAL : 0);
   return away + (heard.midi === null ? UNCLEAR : WRONG);
 }
 
@@ -148,10 +179,10 @@ export function align(
 
 function judge(note: ExpectedNote, heard: HeardNote, tolerance: number): Judgement {
   const delay = heard.time - note.time;
+  const { isRight, missing } = matchPitch(note, heard);
   // An unclear pitch is given the benefit of the doubt
-  if (!isRightPitch(note, heard) && heard.midi !== null) {
-    return { note, heard, verdict: 'wrong', delay };
-  }
+  if (!isRight && heard.midi !== null) return { note, heard, verdict: 'wrong', delay };
+  if (missing.length > 0) return { note, heard, verdict: 'partial', delay, missing };
   const slack = note.legato || heard.kind === 'legato' ? tolerance * LEGATO_TOLERANCE : tolerance;
   const verdict = delay < -slack ? 'early' : delay > slack ? 'late' : 'right';
   const struck = note.linked && heard.kind === 'attack' && (heard.rise ?? 0) >= STRUCK_RISE;

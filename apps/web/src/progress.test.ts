@@ -182,4 +182,11 @@ describe('assessments', () => {
     const stored = { ...EMPTY_PRACTICE, takes: { x: take('a', at(0), 9), y: { studyId: 'a' } } };
     expect(Object.keys(parsePractice(JSON.parse(JSON.stringify(stored)))?.takes ?? {})).toEqual(['x']);
   });
+
+  it('keeps the takes from before notes were struck together, and the ones after', () => {
+    const takes = { old: take('a', at(0), 9), new: { ...take('a', at(1), 8), partial: 2 } };
+    expect(parsePractice(JSON.parse(JSON.stringify({ ...EMPTY_PRACTICE, takes })))?.takes).toEqual(takes);
+    const broken = { x: { ...takes.new, partial: 'dois' } };
+    expect(parsePractice({ ...EMPTY_PRACTICE, takes: broken })?.takes).toEqual({});
+  });
 });
