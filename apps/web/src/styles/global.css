@@ -2706,7 +2706,7 @@ kbd {
 }
 
 .review-tools {
-  column-gap: 16px;
+  column-gap: 24px;
 }
 
 .review-title {
@@ -2750,7 +2750,8 @@ kbd {
 .review-group {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  flex-wrap: wrap;
+  gap: 8px;
   color: var(--epart-ui-text-secondary);
 }
 
@@ -2760,10 +2761,48 @@ kbd {
   padding: 0 7px;
 }
 
+/* The list of places and the buttons that replace it take the same room */
+.review-place {
+  min-width: 166px;
+}
+
+.review-joined {
+  display: inline-flex;
+}
+
+.review-joined .btn {
+  border-radius: 0;
+}
+
+.review-joined .btn + .btn {
+  margin-left: -1px;
+}
+
+.review-joined .btn:first-child {
+  border-top-left-radius: var(--radius-s);
+  border-bottom-left-radius: var(--radius-s);
+}
+
+.review-joined .btn:last-child {
+  border-top-right-radius: var(--radius-s);
+  border-bottom-right-radius: var(--radius-s);
+}
+
+/* Its border goes over the ones beside it */
+.review-joined .btn.is-on,
+.review-joined .btn:focus-visible {
+  position: relative;
+  z-index: 1;
+}
+
 /* Names in one column and controls in the other */
 .review-timing {
   display: grid;
   gap: 8px;
+}
+
+.review-timing .review-group {
+  flex-wrap: nowrap;
 }
 
 .review-timing .review-group > span {

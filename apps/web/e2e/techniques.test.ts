@@ -68,15 +68,15 @@ describe('note review', () => {
     await selectNote(0, 1);
     await button('Ligada').click();
     await expectSaved(0, 'D2/4@A5 E2@A7[h] D2@A5 A1@E5');
-    await button('Trocar para slide').click();
+    await button('Slide').click();
     await expectSaved(0, 'D2/4@A5 E2@A7[/] D2@A5 A1@E5');
-    await pressWhenFree('t', 'Trocar para ligada');
+    await pressWhenFree('t', 'Ligada');
     await expectSaved(0, 'D2/4@A5 E2@A7[h] D2@A5 A1@E5');
-    await pressWhenFree('Control+z', 'Trocar para slide');
+    await pressWhenFree('Control+z', 'Slide');
     await expectSaved(0, 'D2/4@A5 E2@A7[/] D2@A5 A1@E5');
 
     // Going down, the same button writes the other direction
-    await button('Trocar para ligada').click({ trial: true });
+    await button('Ligada').click({ trial: true });
     await selectNote(0, 2);
     await button('Ligada').click();
     await expectSaved(0, 'D2/4@A5 E2@A7[/] D2@A5[p] A1@E5');
@@ -84,12 +84,25 @@ describe('note review', () => {
 
   it('adds a note struck together with another, and takes it out', async () => {
     await selectNote(1, 0);
-    await button('Adicionar nota junto').click();
+    await button('+ Nota').click();
     await button('Oitava acima da mais grave').click();
     await expectSaved(1, 'A1/2@E5+A2@D7 D2@A5');
     await page.keyboard.press('Escape');
     await button(/^Tirar /).last().click();
     await expectSaved(1, 'A1/2@E5 D2@A5');
+  });
+
+  it('swaps linked notes and slides together when several are selected', async () => {
+    await selectNote(0, 1);
+    await expect.poll(() => button('Trocar para slide').count()).toBe(0);
+    await button('Ligada').click();
+    await expectSaved(0, 'D2/4@A5 E2@A7[h] D2@A5 A1@E5');
+    await button('Ligada').click({ trial: true });
+    await page.keyboard.down('Shift');
+    await selectNote(0, 2);
+    await page.keyboard.up('Shift');
+    await button('Trocar para slide').click();
+    await expectSaved(0, 'D2/4@A5 E2@A7[/] D2@A5 A1@E5');
   });
 
   it('deletes a note or its whole measure from the same menu', async () => {
