@@ -279,6 +279,7 @@ Componentes em `src/components/`:
 | `RepertoirePage.tsx` / `RecordingForm.tsx` | Página Repertório: cards com situação e busca; formulário que envia a gravação, com BPM detectado e o `RecordingPlayer.tsx`, player próprio para conferir e corrigir o BPM e o início enquanto a música toca. Fica montada ao trocar de página, como a Biblioteca. |
 | `SongInfo.tsx` | Artista, situação e data da música aberta, gravados no arquivo com `setSongField`. |
 | `NoteReviewPanel.tsx` | Revisão nota a nota; seleção, gravação e desfazer ficam em `src/hooks/useNoteReview.ts`, e as mudanças, em `note-edit.ts` do core. Arrastar uma nota começa em `ScoreView.tsx`. |
+| `ContextMenu.tsx` / `ScoreMenu.tsx` | Menu do botão direito: o primeiro cuida do lugar, do foco e do teclado; o segundo, das opções da nota, da pausa ou do compasso. O `ScoreView` só diz onde foi o clique (`ScorePlace`). |
 | `PartsBar.tsx` | Mapa das partes, com loop por clique, e as ferramentas para marcar, renomear e aplicar uma parte às repetições. A lógica fica em `src/parts.ts`; a gravação e o desfazer, em `useNoteReview` (`change`). |
 | `AssessmentPanel.tsx` | Modo Avaliação: entrada, calibração, contagem ao vivo, resultado e treino. A lógica fica em `src/hooks/useAssessment.ts` (seção 5.6). |
 | `StudyHeader.tsx` / `StudyDrawer.tsx` | Título e ações do estudo na página Praticar; lista rápida para trocar de estudo sem sair dela. |

@@ -59,6 +59,8 @@ export interface NoteReview {
   measures: readonly number[];
   /** Takes these measures out of the music. Undefined when there would be none left. */
   dropMeasures?: () => Promise<void>;
+  /** Takes one measure out of the music, whatever is selected. Undefined when it is the only one. */
+  dropMeasure?: (index: number) => Promise<void>;
   /** The notes that were copied, ready to be pasted. */
   copied: readonly LineNote[];
   copy: () => void;
@@ -165,6 +167,9 @@ export function useNoteReview(
   const dropMeasures = () =>
     commit((yaml, current) => removeMeasures(yaml, current, measures));
 
+  const dropMeasure = (index: number) =>
+    commit((yaml, current) => removeMeasures(yaml, current, [index]));
+
   const copy = () => {
     if (notes.length > 0) setCopied(notes);
   };
@@ -238,6 +243,7 @@ export function useNoteReview(
     move,
     measures,
     dropMeasures: canDrop ? dropMeasures : undefined,
+    dropMeasure: doc !== null && doc.measures.length > 1 ? dropMeasure : undefined,
     copied,
     copy,
     paste,

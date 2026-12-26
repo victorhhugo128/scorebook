@@ -24,7 +24,8 @@ import { PrintSheet, type PrintJob } from './components/PrintSheet';
 import { ProgressPage } from './components/ProgressPage';
 import { RecordingForm } from './components/RecordingForm';
 import { RepertoirePage } from './components/RepertoirePage';
-import { ScoreView, type NotePick } from './components/ScoreView';
+import { ScoreMenu } from './components/ScoreMenu';
+import { ScoreView, type NotePick, type ScorePlace } from './components/ScoreView';
 import { SongInfo } from './components/SongInfo';
 import { StudyChat } from './components/StudyChat';
 import { StudyDrawer } from './components/StudyDrawer';
@@ -52,7 +53,7 @@ import {
 import { favoriteIds, toggleFavorite } from './practice-data';
 import { practiceStore } from './practice-store';
 import { loopAfterClick } from './loop-selection';
-import { partTarget } from './parts';
+import { partTarget, type MeasureRange } from './parts';
 import { isSong } from './repertoire';
 import { REVIEW_SHORTCUTS } from './review-shortcuts';
 import type { ScaffoldingSettings, StudyEntry } from './types/studies';
@@ -520,6 +521,61 @@ export function App() {
     if (!isReviewing) scrollToMeasure(start);
   };
 
+  const [menu, setMenu] = useState<(ScorePlace & { byKeyboard?: boolean }) | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  // What it is about is gone
+  useEffect(closeMenu, [closeMenu, route.page, selectedId, isReviewing]);
+
+  const openMenu = (place: ScorePlace) => {
+    const { tick } = place;
+    // On one of the selected notes, the menu is about all of them
+    const isSelected = review.spans.some(
+      ({ start, length }) => tick !== null && tick >= start && tick < start + length,
+    );
+    if (tick !== null && !isSelected) review.select(tick);
+    setMenu(place);
+  };
+
+  useEffect(() => {
+    if (!isReviewing || reviewedStart === undefined || !activeDocument) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey)) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('input, textarea, select, [role="dialog"], [role="menu"]')) return;
+      const mark = window.document.querySelector('.score-card .note-mark.is-selected');
+      if (!mark) return;
+      e.preventDefault();
+      const { left, top, height } = mark.getBoundingClientRect();
+      setMenu({
+        measure: Math.floor(reviewedStart / measureTicks(activeDocument.time)),
+        tick: reviewedStart,
+        x: left,
+        y: top + height / 2,
+        byKeyboard: true,
+      });
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isReviewing, reviewedStart, activeDocument]);
+
+  const playFrom = (index: number) => {
+    const { enabled, startMeasure, endMeasure } = playback.loop;
+    if (enabled && (index < startMeasure || index > endMeasure)) handleResetLoop();
+    playback.stop();
+    playback.play(index, { skipCountIn: true });
+  };
+
+  const toggleMeasureLoop = (index: number) => {
+    if (selectedMeasures?.start === index && selectedMeasures.end === index) handleResetLoop();
+    else {
+      playback.setLoop({ enabled: true, startMeasure: index, endMeasure: index });
+      playback.seekMeasure(index);
+    }
+  };
+
+  const markPart = (range: MeasureRange, name: string | null) =>
+    void review.change((yaml, current) => setPart(yaml, current, range, name));
+
   const practiceViews = activeDocument && (
     <>
       {scaffolding.showFretboard && activeDocument.instrumentProfile.family === 'piano' && (
@@ -563,8 +619,7 @@ export function App() {
                   // The panel of the review shows these two when it is open
                   error: isReviewing ? null : review.error,
                   onUndo: isReviewing || !review.undo ? undefined : () => void review.undo?.(),
-                  onMark: (range, name) =>
-                    void review.change((yaml, current) => setPart(yaml, current, range, name)),
+                  onMark: markPart,
                   onCopy: canReview
                     ? (copies) =>
                         void review.change((yaml, current) => copyMeasures(yaml, current, copies))
@@ -588,6 +643,7 @@ export function App() {
         loopStart={playback.loop.startMeasure}
         loopEnd={playback.loop.endMeasure}
         onMeasureClick={handleMeasureClick}
+        onMenu={openMenu}
         onResetLoop={handleResetLoop}
         review={
           isReviewing
@@ -835,6 +891,25 @@ export function App() {
                   ? ASSESSMENT_SHORTCUTS
                   : undefined
           }
+        />
+      )}
+
+      {menu && activeDocument && activeDocument.measures[menu.measure] && (
+        <ScoreMenu
+          key={`${menu.x},${menu.y}`}
+          document={activeDocument}
+          place={menu}
+          byKeyboard={menu.byKeyboard}
+          review={isReviewing ? review : null}
+          loop={selectedMeasures}
+          locked={assessment.locksTempo || assessment.isBusy}
+          parts={parts}
+          markable={canMarkParts ? target.range : null}
+          onPlayFrom={playFrom}
+          onToggleLoop={toggleMeasureLoop}
+          onListen={listenToNote}
+          onMark={markPart}
+          onClose={closeMenu}
         />
       )}
 

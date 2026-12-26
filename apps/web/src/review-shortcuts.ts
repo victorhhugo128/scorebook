@@ -14,6 +14,7 @@ export const REVIEW_SHORTCUTS: ReadonlyArray<readonly [keys: string, action: str
   ['Ctrl + Z', 'Desfazer'],
   ['Ctrl + clique', 'Selecionar mais uma nota'],
   ['Shift + clique', 'Selecionar até a nota'],
+  ['Botão direito ou Shift + F10', 'Menu da nota'],
 ];
 
 /** What a key does to the notes under review; `by` is how far the arrows take them in time. */
