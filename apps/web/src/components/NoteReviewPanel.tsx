@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   findPositionsForPitch,
   linkOf,
@@ -110,6 +110,152 @@ function swapLabel(notes: readonly LineNote[]): string | null {
   if (links.size > 1) return 'Trocar ligada e slide';
   return links.has('legato') ? 'Trocar para slide' : 'Trocar para ligada';
 }
+
+const placeLabel = (string: StringName, fret: number) => `Corda ${string}, casa ${fret}`;
+
+/** Adds a note to be struck together with the ones selected. */
+const AddTone: React.FC<{
+  document: EpartDocument;
+  notes: readonly LineNote[];
+  disabled: boolean;
+  onEdit: (edit: NoteEdit) => void;
+}> = ({ document: doc, notes, disabled, onEdit }) => {
+  const { strings, frets } = doc.instrumentProfile;
+  const free = strings.filter(({ name }) =>
+    notes.every((note) => note.tones.every((tone) => tone.position?.string !== name)),
+  );
+  const [picked, setPicked] = useState<StringName | null>(null);
+  // The next string up is the usual choice
+  const highest = Math.max(
+    ...notes.flatMap((n) => n.tones.map((t) => strings.findIndex((s) => s.name === t.position?.string))),
+  );
+  const string =
+    free.find(({ name }) => name === picked) ??
+    free.find(({ name }) => strings.findIndex((s) => s.name === name) > highest) ??
+    free[0];
+  const [fret, setFret] = useState(String(notes[0].tones[0].position?.fret ?? 0));
+  const isFret = /^\d+$/.test(fret) && Number(fret) <= frets;
+  return (
+    <div className="review-timing">
+      <EditGroup
+        label="Acima"
+        disabled={disabled}
+        buttons={[
+          ['Oitava', 'Oitava acima da mais grave', { type: 'addTone', at: 'octave' }],
+          ['5ª', 'Quinta acima da mais grave', { type: 'addTone', at: 'fifth' }],
+          ['10ª', 'Décima acima da mais grave, maior ou menor conforme o acorde ou o tom', { type: 'addTone', at: 'tenth' }],
+        ]}
+        onEdit={onEdit}
+      />
+      {string && (
+        <form
+          className="review-group"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (isFret) onEdit({ type: 'addTone', at: { string: string.name, fret: Number(fret) } });
+          }}
+        >
+          <span>Lugar</span>
+          <select
+            className="field"
+            aria-label="Corda da nota nova"
+            value={string.name}
+            disabled={disabled}
+            onChange={(e) => setPicked(e.target.value as StringName)}
+          >
+            {free.map(({ name }) => (
+              <option key={name} value={name}>
+                Corda {name}
+              </option>
+            ))}
+          </select>
+          <input
+            type="number"
+            className="field number-field"
+            aria-label="Casa da nota nova"
+            min={0}
+            max={frets}
+            value={fret}
+            disabled={disabled}
+            onChange={(e) => setFret(e.target.value)}
+          />
+          <button type="submit" className="btn" disabled={disabled || !isFret}>
+            Adicionar
+          </button>
+        </form>
+      )}
+    </div>
+  );
+};
+
+/** Pitch and place of each of the notes struck together. */
+const Tones: React.FC<{
+  document: EpartDocument;
+  note: LineNote;
+  disabled: boolean;
+  onEdit: (edit: NoteEdit) => void;
+  /** Called with a list after something is picked in it. */
+  onPicked: (select: HTMLSelectElement) => void;
+}> = ({ document: doc, note, disabled, onEdit, onPicked }) => (
+  <>
+    {note.tones.map(({ pitch, midi, position }) => {
+      if (!pitch || midi === undefined || !position) return null;
+      const name = noteName(pitch);
+      const on = position.string;
+      const isFree = (string: StringName) =>
+        string === on || !note.tones.some((t) => t.position?.string === string);
+      return (
+        <div key={on} className="review-group" role="group" aria-label={`Nota ${name}`}>
+          <strong>{name}</strong>
+          {([[-1, '−½', 'Meio tom abaixo'], [1, '+½', 'Meio tom acima']] as const).map(
+            ([semitones, text, title]) => (
+              <button
+                key={text}
+                type="button"
+                className="btn btn-icon"
+                disabled={disabled}
+                title={title}
+                aria-label={`${name}: ${title.toLowerCase()}`}
+                onClick={() => onEdit({ type: 'pitch', semitones, on })}
+              >
+                {text}
+              </button>
+            ),
+          )}
+          <select
+            className="field"
+            aria-label={`Lugar de ${name}`}
+            value={`${on}${position.fret}`}
+            disabled={disabled}
+            onChange={(e) => {
+              const string = e.target.value[0] as StringName;
+              onEdit({ type: 'place', string, fret: Number(e.target.value.slice(1)), on });
+              onPicked(e.currentTarget);
+            }}
+          >
+            {findPositionsForPitch(doc.instrument, midi)
+              .filter((p) => isFree(p.string))
+              .map((p) => (
+                <option key={p.string} value={`${p.string}${p.fret}`}>
+                  {placeLabel(p.string, p.fret)}
+                </option>
+              ))}
+          </select>
+          <button
+            type="button"
+            className="btn btn-quiet btn-icon"
+            disabled={disabled}
+            title="Tirar só esta nota"
+            aria-label={`Tirar ${name}`}
+            onClick={() => onEdit({ type: 'removeTone', string: on })}
+          >
+            <Icon name="close" size={14} />
+          </button>
+        </div>
+      );
+    })}
+  </>
+);
 
 type EditButton = [text: string, title: string, edit: NoteEdit, isOn?: boolean];
 
@@ -412,7 +558,7 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
               >
                 {places.map((p) => (
                   <option key={p.string} value={`${p.string}${p.fret}`}>
-                    Corda {p.string}, casa {p.fret}
+                    {placeLabel(p.string, p.fret)}
                   </option>
                 ))}
               </select>
@@ -577,6 +723,24 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
               <Icon name="swap" />
               {swap}
             </button>
+          )}
+          {notes.every((note) => note.kind === 'note') && (
+            <Popover
+              label="Adicionar nota junto"
+              title="Tocar outra nota ao mesmo tempo, em outra corda"
+              align="start"
+              trigger={
+                <>
+                  Adicionar nota junto
+                  <Icon name="down" size={14} />
+                </>
+              }
+            >
+              <AddTone document={doc} notes={notes} disabled={busy} onEdit={edit} />
+            </Popover>
+          )}
+          {!several && notes[0].tones.length > 1 && (
+            <Tones document={doc} note={notes[0]} disabled={busy} onEdit={edit} onPicked={letGo} />
           )}
         </div>
       )}
