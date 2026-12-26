@@ -1,8 +1,11 @@
+import { resolveScale } from './harmony.js';
 import {
   findPositionsForPitch,
   fretToMidi,
   getInstrument,
   midiToPitch,
+  pitchToMidi,
+  suggestChordPositions,
   suggestPosition,
 } from './instruments.js';
 import { deleteMeasures, updateMeasures } from './measure-edit.js';
@@ -40,6 +43,9 @@ export const NOTE_STEPS = {
 
 export type NoteStep = keyof typeof NOTE_STEPS;
 
+/** How far above the lowest note another one is added. The tenth is the major or minor of the key. */
+export type ToneInterval = 'fifth' | 'octave' | 'tenth';
+
 export type NoteEdit =
   /** The previous note is held through this one. */
   | { type: 'join' }
@@ -58,9 +64,10 @@ export type NoteEdit =
   | { type: 'end'; steps: 1 | -1; by?: NoteStep }
   /** Sets how long the note is, giving to or taking from what comes after. */
   | { type: 'length'; ticks: number }
-  /** By a half step, or by an octave. */
-  | { type: 'pitch'; semitones: 1 | -1 | 12 | -12 }
-  | { type: 'place'; string: StringName; fret: number }
+  /** By a half step, or by an octave. Of notes struck together, only the one on a string. */
+  | { type: 'pitch'; semitones: 1 | -1 | 12 | -12; on?: StringName }
+  /** The same pitch elsewhere; `on` is the string of the one to take, of notes struck together. */
+  | { type: 'place'; string: StringName; fret: number; on?: StringName }
   /** The same pitch on the next string, up to the thinner ones or down to the thicker ones. */
   | { type: 'string'; steps: 1 | -1 }
   /** How the note is struck, or linked to the one before it; null takes that away. */
@@ -69,6 +76,10 @@ export type NoteEdit =
   | { type: 'swapLegato' }
   /** Makes it a dead note, or gives it back the pitch of its fret. */
   | { type: 'ghost'; dead: boolean }
+  /** Another note struck together with this one, on a string that is free. */
+  | { type: 'addTone'; at: ToneInterval | { string: StringName; fret: number } }
+  /** Takes out the note on a string, of the ones struck together. */
+  | { type: 'removeTone'; string: StringName }
   | { type: 'remove' }
   /** The note was checked and is right. */
   | { type: 'confirm' };
@@ -289,6 +300,63 @@ function lowestPlace(doc: EpartDocument): { string: StringName; fret: number } {
   return { string: lowest.name, fret: 0 };
 }
 
+/** Which of the notes struck together an edit is about; undefined when it does not say. */
+function toneOn(note: LineNote, string: StringName | undefined): LineNote['tones'][number] | undefined {
+  if (string === undefined) return note.tones.length === 1 ? note.tones[0] : undefined;
+  return note.tones.find((tone) => tone.position?.string === string);
+}
+
+/** Frets one hand can hold at once. */
+const HAND_FRETS = 4;
+/** Beyond this many frets, an open string is not worth a jump of the hand. */
+const JUMP_FRETS = 7;
+
+/** Whether the scale of the moment, or else the key, has the minor third above a pitch. */
+function hasMinorThird(doc: EpartDocument, tick: number, midi: number): boolean {
+  const size = measureTicks(doc.time);
+  const beat = (tick % size) / TICKS_PER_QUARTER;
+  const chord = doc.measures[Math.floor(tick / size)]?.chords.find(
+    (c) => beat >= c.startBeat && beat < c.startBeat + c.durationBeats,
+  );
+  const [, tonic, minor] = /^([A-G][#b]?)\s*(m(?!aj)\w*)?/.exec(doc.key ?? '') ?? [];
+  const scale =
+    chord?.scaleNotes ?? (tonic ? resolveScale(`${tonic} ${minor ? 'minor' : 'major'}`).notes : []);
+  const has = (pitch: number) => scale.some((name) => (pitchToMidi(`${name}4`)! - pitch) % 12 === 0);
+  return has(midi + 3) && !has(midi + 4);
+}
+
+/** The notes with another one, on a free string within reach of the hand. */
+function withTone(note: LineNote, midi: number, doc: EpartDocument): LineNote['tones'] {
+  if (note.tones.some((tone) => tone.midi === midi)) {
+    throw new NoteEditError('Esta altura já está tocando.');
+  }
+  const added = { midi, pitch: midiToPitch(midi, prefersFlats(doc)), position: undefined };
+  const tones: LineNote['tones'] = [...note.tones, added];
+  const anchor = note.tones[0].position?.fret ?? 0;
+  const isWithinReach = (places: Array<{ fret: number }>) => {
+    const frets = places.flatMap(({ fret }) => (fret > 0 ? [fret] : []));
+    return Math.max(0, ...frets) - Math.min(Infinity, ...frets) <= HAND_FRETS;
+  };
+  const place = (keeps: boolean) =>
+    suggestChordPositions(
+      doc.instrument,
+      tones.map((t) => ({ midi: t.midi!, position: keeps ? t.position : undefined })),
+      anchor,
+    );
+  // The hand only leaves where it is when the other note is out of reach from there
+  const here = place(true);
+  const isNear = here && Math.abs(here[here.length - 1].fret - anchor) <= JUMP_FRETS;
+  const places = (isNear ? [here, place(false)] : [place(false), here]).find(
+    (option) => option !== null && isWithinReach(option),
+  );
+  if (!places) throw new NoteEditError('A mão não alcança esta nota junto com a outra.');
+  return tones.map((tone, i) => {
+    const { string, fret } = places[i];
+    const stays = tone.position?.string === string && tone.position.fret === fret;
+    return stays ? tone : { ...tone, position: { string, fret }, finger: undefined };
+  });
+}
+
 function halfOf(note: LineNote): number {
   const half = note.length / 2;
   // Whole sixteenths when there is room for them
@@ -440,39 +508,52 @@ function applyEdit(line: LineNote[], index: number, edit: NoteEdit, doc: EpartDo
     }
 
     case 'pitch': {
-      const [tone] = note.tones;
-      if (note.kind !== 'note' || note.tones.length > 1 || tone.midi === undefined) {
+      const tone = toneOn(note, edit.on);
+      if (note.kind !== 'note' || tone?.midi === undefined) {
         throw new NoteEditError('Só dá para mudar a altura de uma nota sozinha.');
       }
       const midi = tone.midi + edit.semitones;
       const instrument = getInstrument(doc.instrument);
-      const options = findPositionsForPitch(instrument, midi);
+      const others = note.tones.filter((t) => t !== tone);
+      const isFree = ({ string }: { string: StringName }) =>
+        !others.some((t) => t.position?.string === string);
+      const options = findPositionsForPitch(instrument, midi).filter(isFree);
+      const from = tone.position?.fret ?? 0;
+      const nearest = [...options].sort((a, b) => Math.abs(a.fret - from) - Math.abs(b.fret - from));
       const isOctave = Math.abs(edit.semitones) === 12;
       const place =
         // An octave on the same string is twelve frets away; another string keeps the hand in place
         (!isOctave && options.find((p) => p.string === tone.position?.string)) ||
-        suggestPosition(instrument, midi, tone.position?.fret);
-      if (!place) throw new NoteEditError('Esta altura não existe no instrumento.');
-      note.tones = [
-        {
-          midi,
-          pitch: midiToPitch(midi, prefersFlats(doc)),
-          position: { string: place.string, fret: place.fret },
-        },
-      ];
+        (others.length > 0 ? nearest[0] : suggestPosition(instrument, midi, tone.position?.fret));
+      if (!place) {
+        throw new NoteEditError(
+          others.length > 0
+            ? 'Não há corda livre para esta altura.'
+            : 'Esta altura não existe no instrumento.',
+        );
+      }
+      const changed = {
+        midi,
+        pitch: midiToPitch(midi, prefersFlats(doc)),
+        position: { string: place.string, fret: place.fret },
+      };
+      note.tones = note.tones.map((t) => (t === tone ? changed : t));
       return note.start;
     }
 
     case 'place': {
-      const [tone] = note.tones;
+      const tone = toneOn(note, edit.on);
       const fits =
-        note.tones.length === 1 &&
-        tone.midi !== undefined &&
+        tone?.midi !== undefined &&
         findPositionsForPitch(doc.instrument, tone.midi).some(
           (p) => p.string === edit.string && p.fret === edit.fret,
         );
       if (!fits) throw new NoteEditError('Esta nota não existe nessa casa.');
-      note.tones = [{ ...tone, position: { string: edit.string, fret: edit.fret }, finger: undefined }];
+      if (note.tones.some((t) => t !== tone && t.position?.string === edit.string)) {
+        throw new NoteEditError(`A corda ${edit.string} já está em uso por outra nota.`);
+      }
+      const taken = { ...tone, position: { string: edit.string, fret: edit.fret }, finger: undefined };
+      note.tones = note.tones.map((t) => (t === tone ? taken : t));
       return note.start;
     }
 
@@ -530,6 +611,42 @@ function applyEdit(line: LineNote[], index: number, edit: NoteEdit, doc: EpartDo
         note.kind = 'note';
         note.tones = [{ midi, pitch: midiToPitch(midi, prefersFlats(doc)), position: place, finger }];
       }
+      return note.start;
+    }
+
+    case 'addTone': {
+      const lowest = Math.min(...note.tones.map((tone) => tone.midi ?? Infinity));
+      if (note.kind !== 'note' || !Number.isFinite(lowest)) {
+        throw new NoteEditError('Uma nota morta não toca junto com outra.');
+      }
+      if (typeof edit.at === 'string') {
+        const third = hasMinorThird(doc, note.start, lowest) ? 3 : 4;
+        const semitones = { fifth: 7, octave: 12, tenth: 12 + third }[edit.at];
+        note.tones = withTone(note, lowest + semitones, doc);
+      } else {
+        const { string, fret } = edit.at;
+        const { strings, frets } = doc.instrumentProfile;
+        if (!strings.some((s) => s.name === string) || !(fret >= 0 && fret <= frets)) {
+          throw new NoteEditError(`Escolha uma casa de 0 a ${frets}.`);
+        }
+        if (note.tones.some((tone) => tone.position?.string === string)) {
+          throw new NoteEditError(`A corda ${string} já está em uso por outra nota.`);
+        }
+        const midi = fretToMidi(doc.instrument, string, fret);
+        const pitch = midiToPitch(midi, prefersFlats(doc));
+        note.tones = [...note.tones, { midi, pitch, position: { string, fret } }];
+      }
+      note.tones.sort((a, b) => (a.midi ?? 0) - (b.midi ?? 0));
+      return note.start;
+    }
+
+    case 'removeTone': {
+      const tone = toneOn(note, edit.string);
+      if (!tone) throw new NoteEditError(`Não há nota na corda ${edit.string}.`);
+      if (note.tones.length === 1) {
+        throw new NoteEditError('Esta é a única nota. Para tirá-la, use Apagar.');
+      }
+      note.tones = note.tones.filter((t) => t !== tone);
       return note.start;
     }
 

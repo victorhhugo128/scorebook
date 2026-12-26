@@ -676,6 +676,98 @@ describe('note edits', () => {
     expect(() => ghost(chord, [0], true)).toThrow('sozinha');
   });
 
+  describe('notes struck together', () => {
+    const line = song([
+      '  - { notes: "D2/4@A5:1[S] A1/4.@A0 F#2/8@D4 r/4", review: [0] }',
+      '  - { notes: "G2/4@G0 r/2." }',
+    ]);
+    const add = (yaml: string, beat: number, at: Extract<NoteEdit, { type: 'addTone' }>['at']) =>
+      edit(yaml, beat, { type: 'addTone', at }).yaml;
+
+    it('adds one at an interval, within reach of the hand', () => {
+      const octave = add(line, 0, 'octave');
+      expect(notesOf(octave)[0]).toContain('D2/4@A5:1+D3@G7[S] A1/4.@A0 F#2');
+      expect(reviewMarks(read(octave))).toEqual([]);
+      expect(notesOf(add(line, 0, 'fifth'))[0]).toContain('D2/4@A5:1+A2@D7[S]');
+      expect(notesOf(add(octave, 0, 'fifth'))[0]).toContain('D2/4@A5:1+A2@D7+D3@G7[S]');
+      // A held note goes on being held whole
+      const held = song(['  - { notes: "r/2. A1/4@A0_" }', '  - { notes: "A1/4@A0 r/2." }']);
+      expect(notesOf(add(held, 3, 'octave'))).toEqual(['r/2. A1/4@A0+A2@G2_', 'A1/4@A0+A2@G2 r/2.']);
+      // On the thinnest string, the hand has to go elsewhere
+      expect(notesOf(add(line, 4, 'octave'))[1]).toBe('G2/4@A10+G3@G12 r/2.');
+      expect(() => add(octave, 0, 'octave')).toThrow('já está tocando');
+      const high = song(['  - { notes: "G4/4@G24 r/2." }']);
+      expect(() => add(high, 0, 'octave')).toThrow('não alcança');
+    });
+
+    it('takes the tenth from the chord, or else from the key', () => {
+      const tenth = (yaml: string, beat = 0) => notesOf(add(yaml, beat, 'tenth'))[0];
+      // Six frets away on the next strings but one, so the low note goes to the open string
+      expect(tenth(line)).toContain('D2/4@D0+F#3@G11[S]');
+      expect(tenth(song(['  - { notes: "G1/4@E3 r/2." }']))).toBe('G1/4@E3+B2@G4 r/2.');
+      const inKey = (key: string) => line.replace('time:', `key: ${key}\ntime:`);
+      expect(tenth(inKey('C'))).toContain('+F3@G10');
+      expect(tenth(inKey('Dm'))).toContain('+F3@G10');
+      expect(tenth(inKey('D'))).toContain('+F#3@G11');
+      const chords = song(['  - { chord: "Dm7(2) D7(2)", notes: "D2/2@A5 D2@A5" }']);
+      expect([tenth(chords), tenth(chords, 2)]).toEqual(['D2/2@E10+F3@G10 D2@A5', 'D2/2@A5 D2@D0+F#3@G11']);
+    });
+
+    it('adds one at a place, a string for each', () => {
+      expect(notesOf(add(line, 0, { string: 'E', fret: 5 }))[0]).toContain('A1/4@E5+D2@A5:1[S]');
+      expect(() => add(line, 0, { string: 'A', fret: 7 })).toThrow('corda A já está em uso');
+      expect(() => add(line, 0, { string: 'D', fret: 25 })).toThrow('0 a 24');
+      expect(() => add(line, 0, { string: 'B', fret: 5 })).toThrow(NoteEditError);
+      const five = line.replace('bass_4_eadg', 'bass_5_beadg');
+      expect(notesOf(add(five, 0, { string: 'B', fret: 3 }))[0]).toContain('D1/4@B3+D2@A5:1[S]');
+      expect(() => add(song(['  - { notes: "x/4@A5 r/2." }']), 0, 'octave')).toThrow('morta');
+    });
+
+    it('changes the pitch and the place of only one of them', () => {
+      const octave = add(line, 0, 'octave');
+      const change = (what: NoteEdit) => notesOf(edit(octave, 0, what).yaml)[0]!.split(' ')[0];
+      expect(change({ type: 'pitch', semitones: -1, on: 'G' })).toBe('D2/4@A5:1+C#3@G6[S]');
+      expect(change({ type: 'pitch', semitones: 1, on: 'A' })).toBe('D#2/4@A6+D3@G7[S]');
+      expect(change({ type: 'pitch', semitones: 12, on: 'A' })).toBe('D3/4@D12+D3@G7[S]');
+      expect(change({ type: 'place', string: 'D', fret: 12, on: 'G' })).toBe('D2/4@A5:1+D3@D12[S]');
+      expect(change({ type: 'place', string: 'E', fret: 10, on: 'A' })).toBe('D2/4@E10+D3@G7[S]');
+      const taken = add(line, 0, { string: 'D', fret: 0 });
+      expect(() => edit(taken, 0, { type: 'place', string: 'D', fret: 0, on: 'A' })).toThrow('já está em uso');
+      // Without saying which, it is not clear what should change
+      expect(() => edit(octave, 0, { type: 'pitch', semitones: 1 })).toThrow('sozinha');
+    });
+
+    it('takes one out, but not the last', () => {
+      const octave = add(line, 0, 'octave');
+      const without = (yaml: string, string: 'A' | 'G' | 'D') =>
+        edit(yaml, 0, { type: 'removeTone', string }).yaml;
+      expect(notesOf(without(octave, 'G'))).toEqual(notesOf(line));
+      expect(notesOf(without(octave, 'A'))[0]).toMatch(/^D3\/4@G7\[S\] A1\/4\./);
+      expect(() => without(octave, 'D')).toThrow('Não há nota na corda D');
+      expect(() => without(line, 'A')).toThrow('Apagar');
+    });
+
+    it('are linked by the ones that move on the same string', () => {
+      const tenths = song(['  - { notes: "C2/4@A3+E3@G9 D2@A5+F#3@G11 D2@A5+F#3@G11 r" }']);
+      const slide = (beat: number) => edit(tenths, beat, { type: 'technique', technique: 'slide' });
+      const slid = slide(1).yaml;
+      expect(notesOf(slid)[0]).toContain('D2@A5+F#3@G11[/] D2@A5');
+      expect(() => slide(2)).toThrow('mesma altura');
+      // One of them is enough
+      expect(notesOf(edit(slid, 1, { type: 'removeTone', string: 'A' }).yaml)[0]).toContain('F#3@G11[/]');
+    });
+
+    it('are copied, moved and held together', () => {
+      const octave = add(line, 0, 'octave');
+      const doc = read(octave);
+      const copied = readNoteLine(doc).slice(0, 1);
+      expect(notesOf(pasteNotes(octave, doc, 5 * 48, copied).yaml)[1]).toBe('G2/4@G0 D2@A5:1+D3@G7[S] r/2');
+      expect(notesOf(moveNotes(octave, doc, [0], 5 * 48, 'quarter').yaml)[1]).toBe(
+        'G2/4@G0 D2@A5:1+D3@G7[S] r/2',
+      );
+    });
+  });
+
   it('refuses what cannot be written, without changing anything', () => {
     const refused: Array<[number, NoteEdit]> = [
       [0, { type: 'join' }],
