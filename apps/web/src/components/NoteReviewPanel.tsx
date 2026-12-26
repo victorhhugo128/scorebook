@@ -4,6 +4,7 @@ import {
   measureTicks,
   NOTE_STEPS,
   SIXTEENTH,
+  splitCount,
   TICKS_PER_QUARTER,
   tiedStarts,
   toTicks,
@@ -34,6 +35,13 @@ const STEP_LABELS: Record<NoteStep, string> = {
   quarter: 'Semínima',
   triplet: 'Tercina de colcheia',
 };
+
+const SPLITS: ReadonlyArray<readonly [by: NoteStep, text: string]> = [
+  ['sixteenth', 'Dividir em semicolcheias'],
+  ['eighth', 'Dividir em colcheias'],
+  ['quarter', 'Dividir em semínimas'],
+  ['triplet', 'Dividir em tercinas'],
+];
 
 const LENGTHS: ReadonlyArray<readonly [quarters: number, name: string]> = [
   [1 / 4, 'Semicolcheia'],
@@ -429,8 +437,8 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
                 {(
                   [
                     [several ? 'Juntar em uma só' : 'Juntar à anterior', 'join', true],
-                    ['Dividir', 'split', true],
                     ['Separar ligadura', 'untie', isTied],
+                    ['Dividir ao meio', 'split', true],
                   ] as const
                 ).map(([text, type, enabled]) => (
                   <button
@@ -453,6 +461,30 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
                     {text}
                   </button>
                 ))}
+                {SPLITS.map(([by, text]) => {
+                  const count = notes.reduce((sum, note) => sum + splitCount(doc, note, by), 0);
+                  const splits = count > notes.length;
+                  return (
+                    <button
+                      key={by}
+                      type="button"
+                      className="menu-item"
+                      disabled={busy || !splits}
+                      title={
+                        splits
+                          ? 'Trocar por notas iguais a partir do início; se sobrar, a última fica mais curta'
+                          : 'Não cabe mais de uma nota desta figura'
+                      }
+                      onClick={() => {
+                        close();
+                        edit({ type: 'split', by });
+                      }}
+                    >
+                      {text}
+                      {splits && <span className="menu-count">{count} notas</span>}
+                    </button>
+                  );
+                })}
               </div>
             )}
           </Popover>

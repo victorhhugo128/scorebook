@@ -354,6 +354,11 @@ textarea.field {
   background: var(--epart-ui-surface-active);
 }
 
+.menu-count {
+  margin-left: auto;
+  color: var(--epart-ui-text-secondary);
+}
+
 .menu-item.is-danger {
   color: var(--epart-ui-danger);
 }
