@@ -2697,6 +2697,117 @@ kbd {
   display: block;
 }
 
+/* Parts of the piece */
+.parts-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 16px;
+}
+
+.parts-map {
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+  /* Room for the outlines, which the scroll would cut */
+  margin: -4px;
+  padding: 4px;
+}
+
+.parts-segment,
+.parts-gap {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 40px;
+  border-radius: var(--radius-s);
+}
+
+.parts-segment {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 64px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-top: 3px solid var(--part-color);
+  background: color-mix(in srgb, var(--part-color) 14%, var(--epart-ui-surface));
+  line-height: 1.25;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--ease), border-color var(--ease);
+}
+
+.parts-segment > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.parts-segment:hover:not(:disabled),
+.parts-segment.is-current {
+  background: color-mix(in srgb, var(--part-color) 30%, var(--epart-ui-surface));
+}
+
+.parts-segment.is-loop {
+  border-color: var(--part-color);
+}
+
+.parts-segment:disabled {
+  cursor: not-allowed;
+}
+
+.parts-gap {
+  background: var(--epart-ui-surface-hover);
+  opacity: 0.5;
+}
+
+.parts-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: var(--control-height);
+}
+
+.parts-tools > strong {
+  margin-right: 8px;
+}
+
+.parts-hint {
+  color: var(--epart-ui-text-secondary);
+}
+
+.parts-undo {
+  margin-left: auto;
+}
+
+.part-name-form {
+  display: grid;
+  /* Not right at the edge of the page when brought into view */
+  scroll-margin: 24px;
+  gap: 8px;
+}
+
+.part-name-form {
+  width: 300px;
+}
+
+.part-options {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.part-options .field {
+  flex: 1;
+}
+
+.part-options > span {
+  margin-right: 4px;
+  color: var(--epart-ui-text-secondary);
+}
+
 /* Note review */
 .review-panel {
   position: sticky;

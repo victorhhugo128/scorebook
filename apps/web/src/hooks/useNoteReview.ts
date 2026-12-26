@@ -64,6 +64,8 @@ export interface NoteReview {
   copy: () => void;
   /** Puts the copied notes from the first selected note, or from the selected rest, onwards. */
   paste: () => Promise<void>;
+  /** Saves another change of the file, to be undone like the others, and keeps the selection. */
+  change: (edit: (yaml: string, doc: EpartDocument) => string) => Promise<void>;
   /** Undefined when there is nothing to undo. */
   undo?: () => Promise<void>;
 }
@@ -171,6 +173,9 @@ export function useNoteReview(
     await commit((yaml, current) => pasteNotes(yaml, current, Math.min(...starts), copied));
   };
 
+  const change = (edit: (yaml: string, doc: EpartDocument) => string) =>
+    commit((yaml, current) => ({ yaml: edit(yaml, current), starts: selected }));
+
   const last = history[history.length - 1];
   const canUndo = last && entry && sameText(last.after, entry.rawYaml);
   const undo = async () => {
@@ -235,6 +240,7 @@ export function useNoteReview(
     copied,
     copy,
     paste,
+    change,
     undo: canUndo ? undo : undefined,
   };
 }

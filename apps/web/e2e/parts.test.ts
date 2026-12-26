@@ -1,0 +1,107 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import type { Page } from 'playwright-core';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { openPage, startApp, type TestApp } from './app';
+
+const HEAD = `title: "Teste"
+mode: study
+instrument: bass_4_eadg
+time: 4/4
+tempo: { default: 100, min: 60, max: 180 }
+measures:
+`;
+const NOTES = ['D2/1@A5', 'E2/1@A7', 'G2/1@D5', 'G2/1@D5', 'D2/1@A5', 'F2/1@A8', 'A1/1@E5', 'A1/1@E5'];
+const STUDY = HEAD + NOTES.map((notes) => `  - notes: "${notes}"\n`).join('');
+
+let app: TestApp;
+let page: Page;
+let crashes: string[];
+
+beforeAll(async () => {
+  app = await startApp({ baixo: STUDY });
+});
+
+afterAll(() => app?.stop());
+
+const file = () => path.join(app.dataDir, 'studies', 'baixo.epart.yaml');
+const button = (name: string | RegExp) => page.getByRole('button', { name, exact: true });
+const measure = (number: number) => page.locator(`.score-card [data-measure="${number - 1}"]`);
+
+/** The measures as saved: the mark of the part, if any, and the notes. */
+const saved = () =>
+  fs
+    .readFileSync(file(), 'utf-8')
+    .split('measures:')[1]
+    .split(/^ {2}- /m)
+    .slice(1)
+    .map((text) => {
+      const section = /section: "(.*?)"/.exec(text)?.[1];
+      const notes = /notes: "(.*?)"/.exec(text)?.[1];
+      return section === undefined ? notes : `${section}| ${notes}`;
+    });
+const expectSaved = (measures: string[]) =>
+  expect.poll(saved, { timeout: 10_000 }).toEqual(measures);
+
+async function markPart(from: number, to: number, name: string): Promise<void> {
+  await measure(from).click();
+  await measure(to).click();
+  await button(`Marcar ${from} a ${to} como parte`).click();
+  await button(name).click();
+  await button(`Parte ${name}, compassos ${from} a ${to}`).waitFor();
+}
+
+beforeEach(async () => {
+  fs.writeFileSync(file(), STUDY);
+  crashes = [];
+  page = await openPage(app, crashes);
+  await page.goto(`${app.url}#/praticar/baixo`);
+  await page.locator('.score-measure-wrapper').first().waitFor();
+});
+
+afterEach(async () => {
+  await page.context().close();
+  expect(crashes).toEqual([]);
+});
+
+describe('parts of a song', () => {
+  it('are marked from the score, repeated from the map, renamed and taken out', async () => {
+    await markPart(1, 2, 'A');
+    const [first, second, third, ...rest] = NOTES;
+    await expectSaved([`A| ${first}`, second, `| ${third}`, ...rest]);
+
+    // It is the loop already, and another click goes back to the whole piece
+    const part = button('Parte A, compassos 1 a 2');
+    expect(await part.getAttribute('aria-pressed')).toBe('true');
+    await part.click();
+    await expect.poll(() => part.getAttribute('aria-pressed')).toBe('false');
+    await part.click();
+    await button('Repetindo 1 a 2').waitFor();
+
+    await button('Renomear').click();
+    await page.getByLabel('Outro nome').fill('Riff');
+    await page.keyboard.press('Enter');
+    await expectSaved([`Riff| ${first}`, second, `| ${third}`, ...rest]);
+    await button('Desmarcar').click();
+    await expectSaved(NOTES);
+    await button('Desfazer').click();
+    await expectSaved([`Riff| ${first}`, second, `| ${third}`, ...rest]);
+  });
+
+  it('can be marked with the review open', async () => {
+    await markPart(1, 2, 'A');
+    await button('Revisar notas').click();
+    const click = async (number: number, shift = false) => {
+      const head = await measure(number).locator('.vf-notehead').first().boundingBox();
+      if (shift) await page.keyboard.down('Shift');
+      await page.mouse.click(head!.x + head!.width / 2, head!.y + head!.height / 2);
+      if (shift) await page.keyboard.up('Shift');
+    };
+    await measure(7).scrollIntoViewIfNeeded();
+    await click(7);
+    await click(8, true);
+    await button('Marcar 7 a 8 como parte').click();
+    await button('B').click();
+    await button('Parte B, compassos 7 a 8').waitFor();
+  });
+});

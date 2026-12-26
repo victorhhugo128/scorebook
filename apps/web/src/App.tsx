@@ -3,8 +3,11 @@ import {
   measureTicks,
   noteAt,
   readNoteLine,
+  readParts,
+  setPart,
   TICKS_PER_QUARTER,
   type EpartDocument,
+  type Part,
 } from '@epart/core';
 import { canAssess } from './assessment/score-notes';
 import { AssessmentPanel } from './components/AssessmentPanel';
@@ -15,6 +18,7 @@ import { KeyboardView } from './components/KeyboardView';
 import { LibraryPage } from './components/LibraryPage';
 import { LiveLab } from './components/LiveLab';
 import { NoteReviewPanel } from './components/NoteReviewPanel';
+import { PartsBar } from './components/PartsBar';
 import { PrintSheet, type PrintJob } from './components/PrintSheet';
 import { ProgressPage } from './components/ProgressPage';
 import { RecordingForm } from './components/RecordingForm';
@@ -47,6 +51,7 @@ import {
 import { favoriteIds, toggleFavorite } from './practice-data';
 import { practiceStore } from './practice-store';
 import { loopAfterClick } from './loop-selection';
+import { partTarget } from './parts';
 import { isSong } from './repertoire';
 import { REVIEW_SHORTCUTS } from './review-shortcuts';
 import type { ScaffoldingSettings, StudyEntry } from './types/studies';
@@ -485,6 +490,35 @@ export function App() {
       ? { start: loop.startMeasure, end: loop.endMeasure }
       : null;
 
+  const parts = useMemo(() => (activeDocument ? readParts(activeDocument) : []), [activeDocument]);
+  const { measures: reviewed } = review;
+  const target = partTarget(
+    parts,
+    selectedMeasures,
+    isReviewing && reviewed.length > 0
+      ? { start: reviewed[0], end: reviewed[reviewed.length - 1] }
+      : null,
+  );
+  const canMarkParts = hasLocalServer && !isLabMode;
+  // In a short study there is no use for parts until a stretch is chosen
+  const showsParts =
+    !isLabMode &&
+    activeDocument !== null &&
+    (parts.length > 0 ||
+      (canMarkParts && (target.range !== null || activeDocument.measures.length >= 8)));
+
+  const pickPart = ({ start, end }: Part) => {
+    if (assessment.locksTempo) return;
+    if (selectedMeasures?.start === start && selectedMeasures.end === end) {
+      handleResetLoop();
+      return;
+    }
+    playback.setLoop({ enabled: true, startMeasure: start, endMeasure: end });
+    playback.seekMeasure(start);
+    // Under review, the tools for the part are used next
+    if (!isReviewing) scrollToMeasure(start);
+  };
+
   const practiceViews = activeDocument && (
     <>
       {scaffolding.showFretboard && activeDocument.instrumentProfile.family === 'piano' && (
@@ -508,6 +542,31 @@ export function App() {
           nextEvent={playback.snapshot.nextEvent}
           activeMeasure={activeMeasure}
           scaffolding={scaffolding}
+        />
+      )}
+
+      {showsParts && (
+        <PartsBar
+          key={selectedId}
+          document={activeDocument}
+          parts={parts}
+          activeMeasureIndex={playback.snapshot.currentMeasureIndex}
+          loop={selectedMeasures}
+          locked={assessment.locksTempo}
+          onPick={pickPart}
+          editing={
+            canMarkParts
+              ? {
+                  ...target,
+                  busy: review.busy || assessment.isBusy,
+                  // The panel of the review shows these two when it is open
+                  error: isReviewing ? null : review.error,
+                  onUndo: isReviewing || !review.undo ? undefined : () => void review.undo?.(),
+                  onMark: (range, name) =>
+                    void review.change((yaml, current) => setPart(yaml, current, range, name)),
+                }
+              : undefined
+          }
         />
       )}
 
