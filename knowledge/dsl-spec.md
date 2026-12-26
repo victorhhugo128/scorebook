@@ -67,6 +67,7 @@ measures:
   - **Posição-first:** `@B5/16:1` (motor deriva automaticamente `E1`).
 - **Dedo (`:FINGER`):** `:0` (corda solta), `:1`, `:2`, `:3`, `:4`. No piano, `:1` (polegar) a `:5` (mínimo).
 - **Técnicas (`[TECH]`):** `[h]` hammer-on, `[p]` pull-off, `[/]` slide up, `[\]` slide down, `[S]` slap, `[P]` pop, `[.]` staccato.
+  - Ligados e slides ficam na nota **de chegada**, na mesma corda da anterior e sem pausa entre as duas: `D2/8@A5 E2@A7[h] D2@A5[p]`. Subindo é `[h]` ou `[/]`; descendo, `[p]` ou `[\]`.
 - **Ligadura (*tie*):** `_` no final do token (ex.: `C2/4@E8:4_`). Vale também através da barra de compasso: ligue a última nota à primeira do compasso seguinte.
 - **Acorde (notas simultâneas):** junte as notas com `+`, sem espaços: `C3/4@A3:3+E3@D2:2+G3@G0`.
   - A duração vai **só na primeira nota**; técnicas e ligadura vão **só no fim** e valem para o acorde todo (`...+G3@G0[.]_`).
