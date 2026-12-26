@@ -26,7 +26,7 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
   - **Acordes:** `C3/4@A3:3+E3@D2:2+G3@G0` (notas simultâneas unidas por `+`).
   - **Pitch-first:** `D2/8@A5:1` (valida coerência física entre nota e casa; sugere posição caso `@corda+casa` seja omitido).
   - **Posição-first (drills técnicos):** `@B5/16:1 @B7:3 @B6:2 @B8:4` (deriva o pitch real automaticamente para áudio e partitura).
-  - Suporte a pausas (`r`), *ghost notes* (`x`), herança de duração (*carry-over*), pontuações (`.`), tercinas (`t`), ligaduras (`_`) e técnicas (`[h]`, `[p]`, `[/]`, `[\]`, `[S]`, `[P]`, `[.]`).
+  - Suporte a pausas (`r`), *ghost notes* (`x`), herança de duração (*carry-over*), pontuações (`.`), tercinas (`t`), ligaduras (`_`) e técnicas (`[h]`, `[p]`, `[/]`, `[\]`, `[S]`, `[P]`, `[.]`). Na partitura e na tablatura, a nota ligada ganha um arco com **H** ou **P** desde a anterior, e o *slide*, uma linha inclinada, também de um compasso para o outro e no PDF.
   - Múltiplos acordes por compasso (ex.: `"Dm7(2) G7(2)"`).
 - **Teoria musical automática (via `tonal`):**
   - Resolução de cifras e escalas/modos (com inferência de escala padrão por acorde/tom).

@@ -6,6 +6,7 @@ import {
   Barline,
   Beam,
   Dot,
+  Flow,
   Formatter,
   type Note,
   Renderer,
@@ -23,6 +24,7 @@ import {
 import {
   analyzeChordFunction,
   eventTones,
+  linkInto,
   measureTicks,
   nearestPlace,
   noteAt,
@@ -35,6 +37,7 @@ import {
   type NoteStep,
   type ResolvedMeasure,
   type ResolvedNoteEvent,
+  type ResolvedTone,
 } from '@epart/core';
 import { useFollowPlayhead } from '../hooks/useFollowPlayhead';
 import { getHarmonicFunctionColor, getIntervalColor, useTheme, type ThemeTokens } from '../theme';
@@ -47,6 +50,7 @@ import {
   xAtTick,
   type PlacedTick,
 } from '../score-layout';
+import { arcOver, drawLink, linkLetter, type LinkEnds } from '../score-links';
 import type { Span } from '../hooks/useNoteReview';
 import type { ScaffoldingSettings } from '../types/studies';
 import type { Verdict } from '../assessment/align';
@@ -189,9 +193,11 @@ function toVexKey(displayPitch: string): string {
   return `${parts.letter.toLowerCase()}${parts.accidental}/${parts.octave}`;
 }
 
-function formatTechniqueLabel(techniques: ResolvedNoteEvent['techniques']): string {
+/** What is written over a note; `isLinked` when an arc or a line already tells where it comes from. */
+function formatTechniqueLabel(techniques: ResolvedNoteEvent['techniques'], isLinked: boolean): string {
   const labels: string[] = [];
   for (const t of techniques) {
+    if (isLinked && t !== 'S' && t !== 'P') continue;
     if (t === 'h') labels.push('H');
     else if (t === 'p') labels.push('P');
     else if (t === '/') labels.push('/');
@@ -358,6 +364,11 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
     const vexKeySig = normalizeKeyForVexFlow(document.key);
     const heldFromBefore = isHeldInto(document, measure.index);
     const heldIntoNext = isHeldInto(document, measure.index + 1);
+    // Notes of the neighbors, only when linked to the ones here: they are part of the drawing
+    const lastBefore = document.measures[measure.index - 1]?.events.at(-1);
+    const firstAfter = document.measures[measure.index + 1]?.events[0];
+    const linkedBefore = linkInto(lastBefore, measure.events[0]) ? lastBefore : undefined;
+    const linkedAfter = linkInto(measure.events.at(-1), firstAfter) ? firstAfter : undefined;
 
     const svgHeight = useMemo(() => {
       const topPadding = 6;
@@ -550,7 +561,11 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
         }
       };
 
-      const createStaveNote = (ev: ResolvedNoteEvent, staveClef: 'bass' | 'treble'): StaveNote => {
+      const createStaveNote = (
+        ev: ResolvedNoteEvent,
+        staveClef: 'bass' | 'treble',
+        isLinked = false,
+      ): StaveNote => {
         const isRest = ev.kind === 'rest';
         const tones = tonesLowToHigh(ev).filter((t) => t.displayPitch);
         let keys = tones.map((t) => toVexKey(t.displayPitch!));
@@ -595,7 +610,7 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
           sn.addModifier(art, 0);
         }
 
-        const techLabel = formatTechniqueLabel(ev.techniques);
+        const techLabel = formatTechniqueLabel(ev.techniques, isLinked);
         if (techLabel) {
           attachAnnotation(sn, techLabel, theme.score.chordText, Annotation.VerticalJustify.TOP, 9, '700');
         }
@@ -606,12 +621,15 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
       const leftEvents = leftStave ? (measure.leftEvents ?? []) : [];
       const leftNotes = leftEvents.map((ev) => createStaveNote(ev, 'bass'));
 
+      const links = events.map((ev, idx) => linkInto(idx > 0 ? events[idx - 1] : linkedBefore, ev));
+      const linkAfter = linkInto(events.at(-1), linkedAfter);
+
       events.forEach((ev, idx) => {
         const isRest = ev.kind === 'rest';
         const isGhost = ev.kind === 'ghost';
 
         if (showScore) {
-          const sn = createStaveNote(ev, mainClef);
+          const sn = createStaveNote(ev, mainClef, links[idx] !== null);
           staveNotes.push(sn);
           eventIndexToStaveNote.set(idx, sn);
         }
@@ -793,8 +811,48 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
         if (heldIntoNext) draw(events[events.length - 1], { first_note: notes[notes.length - 1] });
       };
 
+      /** Arcs and lines from note to note, with the letters in a row above the staff. */
+      const drawLinks = (
+        target: Stave,
+        notes: Array<StaveNote | TabNote>,
+        heightOf: (tone: ResolvedTone) => number,
+        color: string,
+      ) => {
+        const startOf = (note: StaveNote | TabNote) => note.getTieRightX() + 1;
+        // Before the accidental, which comes between the two notes
+        const endOf = (note: StaveNote | TabNote) => note.getTieLeftX() - note.getMetrics().modLeftPx - 1;
+        const letterY = target.getYForLine(0) - 6;
+        [...links, linkAfter].forEach((link, idx) => {
+          if (!link) return;
+          const cut = idx === 0 ? 'from' : idx === notes.length ? 'to' : undefined;
+          const from = cut === 'from' ? target.getTieStartX() : startOf(notes[idx - 1]);
+          const to = cut === 'to' ? measureWidth : endOf(notes[idx]);
+          const tones = link.moves.map(
+            (move): LinkEnds => ({
+              from: { x: from, y: heightOf(move.from) },
+              to: { x: Math.max(to, from + 6), y: heightOf(move.to) },
+              cut,
+            }),
+          );
+          drawLink(context, link, tones, color);
+          const letter = linkLetter(link);
+          // Written once, by the note it belongs to
+          if (!letter || cut === 'to') return;
+          const top = Math.min(...tones.map((ends) => arcOver(ends).bend.y));
+          context.save();
+          context.setFont('JetBrains Mono', 9, '700');
+          context.setFillStyle(theme.score.chordText);
+          const { width } = context.measureText(letter);
+          context.fillText(letter, (from + to - width) / 2, Math.min(letterY, top));
+          context.restore();
+        });
+      };
+
       if (stave && scoreVoice) {
         drawStaveVoice(scoreVoice, stave, staveNotes, events, scoreTuplets);
+        const lineOf = (tone: ResolvedTone) =>
+          tone.displayPitch ? Flow.keyProperties(toVexKey(tone.displayPitch), mainClef).line : 3;
+        drawLinks(stave, staveNotes, (tone) => stave.getYForNote(lineOf(tone)), theme.score.noteStroke);
       }
       if (leftStave && leftVoice) {
         drawStaveVoice(leftVoice, leftStave, leftNotes, leftEvents, leftTuplets);
@@ -822,6 +880,9 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
           }
         }
         drawBarlineTies(tabNotes, TabTie, theme.score.tabText);
+        const heightOf = ({ position }: ResolvedTone) =>
+          tabStave.getYForLine((stringIndexMap.get(position?.string ?? '') ?? 1) - 1);
+        drawLinks(tabStave, tabNotes, heightOf, theme.score.tabText);
       }
 
       // Draw SVG overlays inside the VexFlow SVG (measure number, 8vb label, chord symbols)
@@ -928,6 +989,8 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
       vexKeySig,
       heldFromBefore,
       heldIntoNext,
+      linkedBefore,
+      linkedAfter,
       scaffolding.showNoteNames,
       scaffolding.showDegrees,
       scaffolding.showFingering,
