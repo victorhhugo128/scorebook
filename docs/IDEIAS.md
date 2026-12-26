@@ -2,6 +2,10 @@
 
 Nada daqui está decidido nem em andamento. Ao implementar uma ideia, tire-a desta lista.
 
+## Transcrição
+
+- **Reconhecer *slap* e *pop*** (médio): hoje entram como notas comuns, e a técnica é marcada à mão. Falta uma gravação de 1 a 2 minutos com ligadas, slides, *slap*, *pop* e duas notas juntas, cada técnica separada, para calibrar. Ela também serve para conferir os limites das ligadas, dos slides e das notas juntas, ajustados com um baixo simulado e uma música só.
+
 ## Treino de ouvido
 
 O maior buraco é o **ritmo**: nenhum exercício o treina, e as frases do **Tirar de ouvido** têm todas as notas com a mesma duração.

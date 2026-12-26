@@ -124,6 +124,8 @@ flowchart LR
   - **Avisos (`severity: 'warning'`):** `ERGONOMIC_STRETCH` (abertura > 4 casas em notas consecutivas rápidas), `ERGONOMIC_JUMP` (salto > 7 casas em semicolcheias sem técnica de slide), `ERGONOMIC_FINGERING` (inconsistência entre dedo e sentido das casas), `ERGONOMIC_CHORD` (acorde largo demais para uma mão).
 - **`measure-edit.ts`**
   `replaceMeasures` troca compassos direto no texto do YAML, sem alterar comentários nem formatação do resto do arquivo.
+- **`techniques.ts`**
+  O que liga uma nota à anterior: `linkOf` lê a ligação escrita, `linkMoves` diz que notas mudam de altura na mesma corda, e `linkDirection`, se sobem ou descem.
 - **`backing-patterns.ts`**
   Gera eventos determinísticos de bateria (`kick`, `snare`, `rimshot`, `hihat`, `ride`, `click`, `click_accent`) e *comping* harmônico para cada estilo (`metronome_only`, `pop_rock`, `bossa`, `funk`, `jazz_swing`, `ballad`), adaptados à fórmula de compasso (`4/4`, `3/4`, `6/8`, etc.).
 - **`ear/`** (treino de ouvido)
@@ -244,6 +246,7 @@ Detalhes-chave do `AudioEngine.ts`:
   - Loop preciso de compassos (`startMeasure..endMeasure`) sem lacunas temporais.
   - **Rampa de BPM:** ao completar o último compasso do loop, incrementa `this.bpm` em `stepBpm` até `targetBpm` e notifica a UI via `onBpmChange`.
   - Ligaduras (*ties*) fundidas em uma única nota contínua de áudio, também através da barra de compasso (menos onde o loop começa ou termina); *staccato* (`[.]`) encurta a duração sonora para `45%`.
+- **Técnicas:** `linkInto` (core) diz se uma nota sai da anterior. Se sai, ela entra mais suave, e a anterior soa até ela chegar. No *slide*, as casas do caminho soam por até 30 ms cada, antes da chegada, porque o `smplr` não desliza a afinação. Onde o loop começa, a nota ligada é tocada normalmente. *Slap* e *pop* usam o timbre `slap_bass_1`, carregado só pelas músicas que têm um dos dois; sem internet, o sintetizador faz um ataque mais brilhante, com o estalo da corda.
 - **Gravação:** cada compasso agenda o seu pedaço do WAV, localizado por `recording.offset` e `recording.bpm`. O WAV é carregado ao abrir a música; se o play vier antes, ele entra no meio do compasso, já alinhado. Em outro andamento, `time-stretch.ts` (WSOLA) muda a duração sem mudar a afinação. O volume é ajustado pelo pico do WAV (`boostFor`), para uma gravação baixa não sumir atrás dos outros canais.
 - **Sincronização visual:** `getSnapshot()` consulta `ctx.currentTime` contra o array `spans[]`, determinando em tempo real `currentMeasureIndex`, `currentBeat`, `activeEventId`, `activeEvent` e `activeChord` sem sofrer com *jitter* de timers JS.
 
@@ -283,7 +286,7 @@ Componentes em `src/components/`:
 | `Neck.tsx` | Desenho do braço vazio (madeira, trastes, cordas) e a posição de cada casa; usado pelo `FretboardView` e pelas respostas do treino de ouvido. |
 | `ear/` | Página Ouvido: `EarHome` (exercícios e níveis), `EarQuestionView` (uma pergunta), `EarSummary` (resultado), `EarProgress` (evolução) e `AnswerInstrument` (braço ou teclado que recebe notas, com mouse ou setas). |
 | `FretboardView.tsx` | SVG responsivo de 4 a 6 cordas (`0–20` casas) com camada de fundo (mapa harmônico colorido por grau + filtro de região) e camada de frente (nota ativa + dedilhado). |
-| `ScoreView.tsx` | Renderização VexFlow SVG da pauta (clave de fá, de sol ou sistema duplo do piano) + tablatura alinhada, armadura de clave, acidentes por compasso, quiálteras, ligaduras, overlays didáticos. A divisão em linhas fica em `src/score-layout.ts`. |
+| `ScoreView.tsx` | Renderização VexFlow SVG da pauta (clave de fá, de sol ou sistema duplo do piano) + tablatura alinhada, armadura de clave, acidentes por compasso, quiálteras, ligaduras, overlays didáticos. A divisão em linhas fica em `src/score-layout.ts`, e a forma dos arcos e das linhas das técnicas, em `src/score-links.ts`: entre dois compassos, cada um desenha a sua metade, e as duas se encontram na barra. Só quando está ligado ao vizinho um compasso é redesenhado junto com ele; uma técnica que a mão não consegue fazer aparece como letra sobre a nota. |
 | `ChordChart.tsx` | Grade de acordes (*chord chart*) interativa, usada no modo `backing` ou com partitura e tablatura desligadas. |
 | `ProgressPage.tsx` | Página Progresso: resumo da semana, gráfico de tempo, estudos parados, precisão e BPM por estudo. Os gráficos são HTML e SVG com as cores do tema, têm leitura por mouse e setas do teclado e uma tabela com os mesmos valores. |
 | `PrintSheet.tsx` | Folha A4 do **Exportar PDF**: monta o estudo inteiro fora da tela, com `PRINT_THEME`, e chama `window.print()`. Reusa os compassos do `ScoreView` e o `ChordChart`; margens e numeração ficam em `@page`, no `global.css`. |
@@ -294,9 +297,9 @@ Componentes em `src/components/`:
 
 Antes do envio, `src/recording-tempo.ts` sugere o BPM no próprio navegador: acha os ataques pelo brilho repentino da corda e procura o andamento cujas semínimas, colcheias e semicolcheias caem sobre eles. Metade e dobro contam como a mesma batida; se outro andamento encaixa quase tão bem, não sugere nenhum. Só arredonda para um número inteiro se ele encaixar quase tão bem quanto o valor exato. Em *swing* costuma ficar em dúvida ou errar. `src/audio/RecordingTransport.ts` toca a gravação com o clique, separado do `AudioEngine`, que segue estudos: os dois sons usam o relógio do mesmo `AudioContext`, e pular ou mudar o BPM refaz só os cliques que ainda não soaram.
 
-1. `tools/transcribe/transcribe.py` ouve o WAV com dois métodos, pYIN (altura) e Basic Pitch (ataques), e devolve as notas em segundos, com o tipo de ataque de cada uma. Uma nota sobe uma oitava, e fica marcada, quando o Basic Pitch ouve mais forte a de cima e os harmônicos ímpares da de baixo quase não soam. Ele compila o pYIN antes de abrir processos paralelos: compilando ao mesmo tempo, eles corrompem o cache do numba e a transcrição trava.
-2. `packages/core/src/importers/recording.ts` põe as notas na grade de semicolcheias, junta ataques falsos de notas longas, mantém os duvidosos com marca, usa compassos repetidos para resolver dúvidas, escolhe as casas pela frase inteira, na região do braço pedida, e escreve o `.epart.yaml`. O que continua duvidoso vai para `review`.
-3. `packages/core/src/note-line.ts` lê e escreve a linha de notas em *ticks* (48 por semínima), e `note-edit.ts` altera uma nota regravando só os compassos tocados.
+1. `tools/transcribe/transcribe.py` ouve o WAV com dois métodos, pYIN (altura) e Basic Pitch (ataques), e devolve as notas em segundos, com o tipo de ataque de cada uma. Uma nota sobe uma oitava, e fica marcada, quando o Basic Pitch ouve mais forte a de cima e os harmônicos ímpares da de baixo quase não soam. Nas mudanças de altura sem ataque (`legato`), `glided` diz se o som passou pelos semitons do meio (slide) ou saltou (ligada). `second` é outra altura que o Basic Pitch ouviu começar ao mesmo tempo, quase tão forte e quase tão longa; harmônicos da mais grave e cordas soltas que vibram junto não contam. Ele compila o pYIN antes de abrir processos paralelos: compilando ao mesmo tempo, eles corrompem o cache do numba e a transcrição trava.
+2. `packages/core/src/importers/recording.ts` põe as notas na grade de semicolcheias, junta ataques falsos de notas longas, mantém os duvidosos com marca, usa compassos repetidos para resolver dúvidas, escolhe as casas pela frase inteira, na região do braço pedida, e escreve o `.epart.yaml`. Uma nota sem ataque próprio fica na corda da anterior, como ligada ou slide, sempre com marca; na dúvida, ligada. Duas notas juntas vão para cordas ao alcance da mão, também com marca. O que continua duvidoso vai para `review`.
+3. `packages/core/src/note-line.ts` lê e escreve a linha de notas em *ticks* (48 por semínima), e `note-edit.ts` altera uma nota regravando só os compassos tocados. Depois de cada mudança, `settleLinks` acerta as ligadas e os slides que ela tocou: vira a direção junto com a melodia e tira a técnica quando a ligação perde o sentido (pausa no meio, mesma altura ou outra corda). As ligações que já não tinham sentido ficam como foram escritas.
 
 ### 5.6. Modo Avaliação (`src/assessment/`)
 
@@ -314,6 +317,8 @@ flowchart LR
 - **Um relógio só:** o som captado e os compassos agendados usam o `currentTime` do mesmo `AudioContext`. Do que foi ouvido desconta-se o atraso do aparelho, medido por `calibration.ts` e guardado no navegador para cada par de entrada e saída, porque fone, caixa e Bluetooth demoram tempos diferentes.
 - **`listener.ts`:** acha os ataques no crescimento repentino do espectro e a altura com YIN, somando a curva do começo da nota, porque as cordas graves demoram a mostrar a sua. Se o navegador perde um pedaço do som, o buraco vira silêncio; sem isso, tudo o que vem depois pareceria adiantado.
 - **`align.ts`:** casa as notas ouvidas com as da partitura, na ordem e com o menor custo total. Uma nota pulada ou repetida não desloca as seguintes. O mesmo cálculo roda a cada 100 ms para as cores e no fim para o resultado.
+- **Notas juntas** (`pitch-profile.ts`): cada ataque guarda até 0,25 s do som que vem depois. `align.ts` procura nele os harmônicos que só uma das notas escritas tem; se eles não estão lá, o resultado é `partial`. Uma nota cujos harmônicos são todos da outra, como a oitava, nunca é dada como faltando.
+- **Ligadas e slides** têm mais folga no tempo. Se a corda ficou bem mais forte no começo da nota (`rise`), ela foi tocada de novo: `align.ts` marca `struck`, que só vira aviso. Isso vale para notas que saem da anterior na mesma corda (`linked`, de `linkMoves`).
 - **Durante a avaliação**, `silenceLead` cala o instrumento do estudo e a gravação, e `play` recebe `forceCountIn` e `once`. O BPM e o loop do treino passam por `tryOut`, que não os grava nos ajustes do estudo. As voltas do treino não entram em `takes`. Enquanto o andamento é da avaliação (`locksTempo`), os controles de BPM, subdivisão e loop ficam travados.
 - **Descartar** marca o `take` com `discarded` em vez de apagá-lo: apagado, ele voltaria na junção com outra cópia dos dados.
 - **`bass-simulator.ts`:** corda simulada, usada só nos testes.
@@ -337,7 +342,7 @@ Configuração central em `vitest.config.ts`, apontando o alias `@epart/core` di
 - **`packages/core/src/recording.test.ts`**, **`note-line.test.ts`** e **`song-info.test.ts`:** testam a escrita da tab a partir das notas ouvidas, a edição de notas e os dados da música.
 - **`apps/web/src/audio/`:** testa o transporte, notas seguradas através da barra, a gravação alinhada, a volta única da avaliação e o esticamento sem mudança de afinação.
 - **`apps/web/src/assessment/`:** toca linhas simuladas com erros plantados e confere se cada um é encontrado, e só eles; testa também calibração, resultado e treino.
-- **`apps/web/e2e/`** (`npm run test:e2e`, também no CI): abre o app no Chrome, em um servidor e uma pasta de dados próprios (`EPART_DATA_DIR`), com um baixo simulado no lugar do microfone. Cobre calibração, avaliação, treino, descarte, troca de saída e microfone bloqueado.
+- **`apps/web/e2e/`** (`npm run test:e2e`, também no CI): abre o app no Chrome, em um servidor e uma pasta de dados próprios (`EPART_DATA_DIR`), com um baixo simulado no lugar do microfone. Cobre calibração, avaliação, treino, descarte, troca de saída e microfone bloqueado, e, na revisão de notas, marcar uma ligada, trocar por slide, desfazer e juntar notas, conferindo o arquivo salvo.
 - **`apps/web/src/repertoire.test.ts`:** testa o repertório, os dados da transcrição, a prévia da gravação e a detecção do BPM.
 - **`apps/web/src/pages.test.ts`:** testa rotas, busca e filtros da biblioteca e nomes dos tons.
 - **`apps/web/src/practice.test.ts`:** testa ajustes por estudo, progresso, recarga da lista e rolagem automática.
@@ -345,6 +350,7 @@ Configuração central em `vitest.config.ts`, apontando o alias `@epart/core` di
 - **`apps/web/src/ear/ear.test.ts`** e **`apps/web/src/audio/ear-player.test.ts`:** testam datas de revisão, níveis, rodadas completas, junção dos dados e o tocador com os timbres lentos ou fora do ar.
 - **`apps/web/src/progress.test.ts`:** testa os cálculos da página Progresso e a junção das avaliações.
 - **`apps/web/src/score-layout.test.ts`:** testa a divisão da partitura em linhas e a escolha entre pauta e grade de acordes.
+- **`apps/web/src/score-links.test.ts`:** testa a forma dos arcos e das linhas das técnicas, e o encontro das metades na barra de compasso.
 - **`apps/web/src/web.test.ts`:** testa integridade da paleta de temas e tokens de intervalo, carregamento/validação do módulo virtual em `vite-plugin-studies.ts`, sanitização de nomes de arquivo (`sanitizeStudyFilename`) e geração em memória do `LiveLab`.
 
 ---

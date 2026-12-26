@@ -67,6 +67,13 @@ describe('expectedNotes', () => {
     expect(play(doc).map((n) => [n.midis, n.legato])).toEqual([[[], false], [[31], false], [[33], true]]);
   });
 
+  it('knows which notes come out of the one before, on the same string', () => {
+    const doc = study('E1/4 G1[h] r G1[h]', 'A1/2@E5[/] C2@A3[h]', 'D2/2[h] D2[p]');
+    expect(play(doc).map((n) => n.linked)).toEqual([false, true, false, true, false, true, false]);
+    // Nothing comes before where the music begins
+    expect(play(doc, [1]).map((n) => [n.legato, n.linked])).toEqual([[false, false], [true, false]]);
+  });
+
   it('is only offered for a bass with written notes', () => {
     expect(canAssess(SCALE)).toBe(true);
     expect(canAssess(study('r/1'))).toBe(false);
@@ -153,7 +160,7 @@ describe('a whole take, from the sound to the report', () => {
   const RATE = 48000;
   const notes = play(SCALE);
 
-  function assess(take: SimulatedNote[]) {
+  function assess(take: SimulatedNote[], asked = notes) {
     const heard: HeardNote[] = [];
     const listener = new NoteListener(RATE, {
       range: { low: 28, high: 67 },
@@ -163,7 +170,7 @@ describe('a whole take, from the sound to the report', () => {
     for (let i = 0; i < sound.length; i += 1024) listener.push(sound.subarray(i, i + 1024), i / RATE);
     listener.flush();
     heard.sort((a, b) => a.time - b.time);
-    return align(notes, heard, TOLERANCE);
+    return align(asked, heard, TOLERANCE);
   }
   const perfect = notes.map((n): SimulatedNote => ({ time: n.time, midi: n.midis[0] }));
 
@@ -187,6 +194,92 @@ describe('a whole take, from the sound to the report', () => {
       [12, 'missed'],
     ]);
     expect(report.extras).toBe(0);
+  });
+
+  describe('with notes that come out of the one before', () => {
+    const asked = play(study('A1/4 B1[h] A1[p] C2@E8[/]', 'D2/4 E2[h] G1 C2@E8[/]', 'C2/4@E8 A1[\\\\] A1/2'));
+    const played = (link: 'legato' | 'slide' | undefined) =>
+      asked.map(({ time, midis, linked }): SimulatedNote => ({
+        time,
+        midi: midis[0],
+        ...(linked && link ? { link } : {}),
+      }));
+
+    it.each(['legato', 'slide'] as const)('approves a %s, whichever is written', (link) => {
+      expect(buildReport(assess(played(link), asked))).toMatchObject({ precision: 1, extras: 0, struck: [] });
+    });
+
+    it('tells the ones that were plucked, without lowering the precision', () => {
+      const report = buildReport(assess(played(undefined), asked));
+      expect(report).toMatchObject({ precision: 1, extras: 0 });
+      expect(report.struck.map((j) => j.note.index)).toEqual([1, 2, 3, 5, 7, 9]);
+    });
+
+    it('hears a slide of an octave, there and back', () => {
+      const octaves = play(study('A1/4@E5 A2@E17[/] A1@E5[\\\\] r'));
+      const take = octaves.map(({ time, midis }, i): SimulatedNote => ({
+        time,
+        midi: midis[0],
+        ...(i > 0 ? { link: 'slide' } : {}),
+      }));
+      expect(buildReport(assess(take, octaves))).toMatchObject({ precision: 1, extras: 0, struck: [] });
+      // A string that only rings on says nothing about them
+      const { mistakes } = buildReport(assess([{ ...take[0], end: 3 }], octaves));
+      expect(mistakes.map((j) => j.verdict)).toEqual(['missed', 'missed']);
+    });
+
+    it('misses the ones that were not played', () => {
+      const report = buildReport(assess(played('legato').filter((_, i) => i !== 1 && i !== 2), asked));
+      expect(report.mistakes.map((j) => [j.note.index, j.verdict])).toEqual([[1, 'missed'], [2, 'missed']]);
+    });
+  });
+
+  describe('with notes struck together', () => {
+    const asked = play(
+      study('E1/4+B1 G1+D2 A1+G2 C2+E2', 'A1/8+E2 B1+F#2 C2+G2 D2+A2 E2/4 D2', 'E1/4+E2 A1+A2 E1+B2 G1+D3'),
+    );
+    const played = asked.map(({ time, midis }): SimulatedNote => ({ time, midi: midis[0], others: midis.slice(1) }));
+    const mistakes = (take: SimulatedNote[]) =>
+      buildReport(assess(take, asked)).mistakes.map((j) => [j.note.index, j.verdict, j.missing]);
+
+    it('approves both', () => {
+      expect(mistakes(played)).toEqual([]);
+    });
+
+    it('tells which one is missing, high or low', () => {
+      const take = played.map((n) => ({ ...n }));
+      take[0].others = [];
+      take[2] = { time: take[2].time, midi: 43 };
+      take[5].others = [];
+      take[7].others = [44];
+      expect(mistakes(take)).toEqual([
+        [0, 'partial', [35]],
+        [2, 'partial', [33]],
+        [5, 'partial', [42]],
+        [7, 'partial', [45]],
+      ]);
+    });
+
+    it('gives the benefit of the doubt when one hides inside the other', () => {
+      const take = played.map((n, i) => (i < 10 ? n : { ...n, others: [] }));
+      expect(mistakes(take)).toEqual([]);
+    });
+
+    it('tells another note, or none at all', () => {
+      const take = played.map((n) => ({ ...n }));
+      take[1] = { time: take[1].time, midi: 34 };
+      take.splice(3, 1);
+      expect(mistakes(take)).toEqual([[1, 'wrong', undefined], [3, 'missed', undefined]]);
+    });
+
+    it('only looks for the lowest of three or more', () => {
+      const chords = play(study('A1/2+E2+C#3 G1/2+D2+B2', 'A1/2+E2+C#3 G1/2+D2+B2'));
+      const take = chords.map(({ time, midis }): SimulatedNote => ({ time, midi: midis[0], others: midis.slice(1) }));
+      take[1].others = [];
+      take[2] = { time: take[2].time, midi: 40, others: [49] };
+      const report = buildReport(assess(take, chords));
+      expect(report.mistakes.map((j) => [j.note.index, j.verdict, j.missing])).toEqual([[2, 'partial', [33]]]);
+    });
   });
 
   it('measures a tendency to rush', () => {

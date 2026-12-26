@@ -7,7 +7,15 @@ import {
   type LineNote,
 } from '../note-line.js';
 import { parseTimeSignature } from '../parser.js';
-import type { InstrumentId, InstrumentProfile, RecordingInfo, StringName, TimeSignature } from '../types.js';
+import { linkTechnique } from '../techniques.js';
+import type {
+  InstrumentId,
+  InstrumentProfile,
+  RecordingInfo,
+  StringName,
+  Technique,
+  TimeSignature,
+} from '../types.js';
 
 /** A note as tools/transcribe/transcribe.py heard it. */
 export interface HeardNote {
@@ -23,6 +31,10 @@ export interface HeardNote {
   rise: number;
   /** The same for the high frequencies, which only a new pluck brings back. */
   brightness: number;
+  /** Of a `legato` one, whether the pitch passed over the frets on the way, instead of jumping. */
+  glided?: boolean;
+  /** Another pitch, higher than this one, that seems to have been struck together with it. */
+  second?: number;
 }
 
 export interface RecordingSongOptions {
@@ -242,6 +254,28 @@ function closeGaps(notes: Draft[]): Draft[] {
 
 /** For each fret a note is away from where the player wants to play. */
 const OUTSIDE_COST = 0.5;
+/** A note that was not plucked comes out of the string of the one before, unless it has no such fret. */
+const LEFT_STRING_COST = 20;
+
+/** Frets one hand can hold at once. */
+const HAND_FRETS = 4;
+
+/** Where to play a note together with another one, on a string of its own and within reach. */
+function placeBeside(
+  instrument: InstrumentProfile,
+  { string, fret }: { string: StringName; fret: number },
+  midi: number,
+): { string: StringName; fret: number } | undefined {
+  const away = (other: number) => (fret === 0 || other === 0 ? 0 : Math.abs(other - fret));
+  const [nearest] = findPositionsForPitch(instrument, midi)
+    .filter((p) => p.string !== string && away(p.fret) <= HAND_FRETS)
+    .sort((a, b) => away(a.fret) - away(b.fret) || a.fret - b.fret);
+  return nearest && { string: nearest.string, fret: nearest.fret };
+}
+
+/** Whether a note came out of the one before it without being plucked. */
+const isLinked = (note: Draft, before: Draft | undefined) =>
+  note.kind === 'legato' && before?.endSlot === note.slot && before.midi !== note.midi;
 
 interface HandPlace {
   string: StringName;
@@ -268,12 +302,23 @@ function placesFor(instrument: InstrumentProfile, midi: number): HandPlace[] {
  * frets, it only leaves them for what they do not have, or when going there is not worth it.
  */
 export function placeOnNeck(
-  notes: ReadonlyArray<{ midi: number; slot: number; endSlot: number }>,
+  notes: ReadonlyArray<{
+    midi: number;
+    slot: number;
+    endSlot: number;
+    linked?: boolean;
+    second?: number;
+  }>,
   instrument: InstrumentProfile,
   frets?: FretRange,
 ): Array<{ string: StringName; fret: number } | undefined> {
   const [lowest, highest] = frets ?? [0, Infinity];
-  const places = notes.map((n) => placesFor(instrument, n.midi));
+  const places = notes.map(({ midi, second }) => {
+    const all = placesFor(instrument, midi);
+    if (second === undefined) return all;
+    const withBoth = all.filter((place) => placeBeside(instrument, place, second));
+    return withBoth.length > 0 ? withBoth : all;
+  });
   const playable = notes.map((_, i) => i).filter((i) => places[i].length > 0);
   let costs: number[] = [];
   const cameFrom: number[][] = [];
@@ -305,7 +350,8 @@ export function placeOnNeck(
         const cost =
           costs[j] +
           ease * ((shift > 0 ? 1.2 : 0) + 0.5 * shift) +
-          0.25 * Math.abs(to.stringIndex - prev.stringIndex);
+          0.25 * Math.abs(to.stringIndex - prev.stringIndex) +
+          (notes[noteIndex].linked && to.stringIndex !== prev.stringIndex ? LEFT_STRING_COST : 0);
         if (cost < best) {
           best = cost;
           from[i] = j;
@@ -347,14 +393,35 @@ export function songFromRecording(
   const drafts = closeGaps(settleByRepetition(placed.drafts, perMeasure));
   if (drafts.length === 0) throw new Error('No notes were heard.');
 
-  const places = placeOnNeck(drafts, instrument, options.frets);
+  const linked = drafts.map((note, i) => isLinked(note, drafts[i - 1]));
+  const places = placeOnNeck(
+    drafts.map((note, i) => ({ ...note, linked: linked[i] })),
+    instrument,
+    options.frets,
+  );
+  /** Hammered and slid notes sound alike, so it takes a clear slide to write one. */
+  const techniqueOf = (index: number): Technique[] => {
+    const [from, to] = [places[index - 1], places[index]];
+    if (!linked[index] || !from || from.string !== to?.string) return [];
+    // A finger does not slide out of an open string, nor into one
+    const slides = drafts[index].glided && from.fret > 0 && to.fret > 0;
+    return [linkTechnique(slides ? 'slide' : 'legato', to.fret > from.fret ? 1 : -1)];
+  };
+  const tonesOf = ({ midi, second }: Draft, index: number): LineNote['tones'] => {
+    const position = places[index];
+    const beside = second !== undefined && position && placeBeside(instrument, position, second);
+    return [
+      { midi, pitch: midiToPitch(midi), position },
+      ...(beside ? [{ midi: second, pitch: midiToPitch(second), position: beside }] : []),
+    ];
+  };
   const line = drafts.map(
     (note, index): LineNote => ({
       start: note.slot * SIXTEENTH,
       length: (note.endSlot - note.slot) * SIXTEENTH,
       kind: 'note',
-      tones: [{ midi: note.midi, pitch: midiToPitch(note.midi), position: places[index] }],
-      techniques: [],
+      tones: tonesOf(note, index),
+      techniques: techniqueOf(index),
     }),
   );
   const touches = (a?: Draft, b?: Draft) => a && b && a.midi === b.midi && a.endSlot === b.slot;
@@ -362,6 +429,8 @@ export function songFromRecording(
     (n, i) =>
       n.unsure ||
       !n.agreed ||
+      linked[i] ||
+      n.second !== undefined ||
       Math.abs(n.at - n.slot) > UNSURE_STEPS ||
       // Often the finger landing on the string, or a long note cut short
       (n.endSlot - n.slot === 1 && (touches(drafts[i - 1], n) || touches(n, drafts[i + 1]))),

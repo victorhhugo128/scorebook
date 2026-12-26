@@ -1,10 +1,8 @@
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { chromium, type Browser, type Page } from 'playwright-core';
+import type { Page } from 'playwright-core';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { createServer, type ViteDevServer } from 'vite';
+import { openPage, startApp, type TestApp } from './app';
 import { fakeAudio } from './fake-audio';
 
 const STUDY = `title: "Teste"
@@ -19,45 +17,15 @@ measures:
 `;
 const GUITAR = STUDY.replace('bass_4_eadg', 'electric_guitar_6').replace(/([A-G])[12]/g, '$13');
 
-const web = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-let dataDir: string;
-let server: ViteDevServer;
-let browser: Browser;
+let app: TestApp;
 let page: Page;
 let crashes: string[];
 
 beforeAll(async () => {
-  dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'epart-e2e-'));
-  fs.mkdirSync(path.join(dataDir, 'studies'));
-  fs.mkdirSync(path.join(dataDir, 'repertoire'));
-  fs.writeFileSync(path.join(dataDir, 'studies', 'baixo.epart.yaml'), STUDY);
-  fs.writeFileSync(path.join(dataDir, 'studies', 'guitarra.epart.yaml'), GUITAR);
-  // The player's own studies and progress stay out of this
-  process.env.EPART_DATA_DIR = dataDir;
-  server = await createServer({
-    root: web,
-    configFile: path.join(web, 'vite.config.ts'),
-    // Apart from the one of `npm run dev`, which may be running
-    cacheDir: path.join(web, 'node_modules/.vite-e2e'),
-    server: { port: 5190, host: '127.0.0.1' },
-    logLevel: 'error',
-  });
-  await server.listen();
-  browser = await chromium.launch({
-    channel: 'chrome',
-    args: [
-      '--autoplay-policy=no-user-gesture-required',
-      '--mute-audio',
-      ...(process.env.EPART_E2E_ARGS?.split(' ') ?? []),
-    ],
-  });
+  app = await startApp({ baixo: STUDY, guitarra: GUITAR });
 });
 
-afterAll(async () => {
-  await browser?.close();
-  await server?.close();
-  if (dataDir) fs.rmSync(dataDir, { recursive: true, force: true });
-});
+afterAll(() => app?.stop());
 
 afterEach(async () => {
   await page.context().close();
@@ -68,17 +36,13 @@ const button = (name: string) => page.getByRole('button', { name, exact: true })
 const field = (label: string) => page.getByLabel(label, { exact: true });
 const loopEnd = () => field('Compasso final do loop');
 const score = () => page.locator('.assessment-score');
-const progressFile = () => JSON.parse(fs.readFileSync(path.join(dataDir, 'progress.json'), 'utf-8'));
+const progressFile = () => JSON.parse(fs.readFileSync(path.join(app.dataDir, 'progress.json'), 'utf-8'));
 
 async function openStudy(id: string, { latency = 0.06 } = {}): Promise<void> {
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-  page = await context.newPage();
   crashes = [];
-  page.on('pageerror', (error) => crashes.push(String(error)));
-  // The timbres come from the internet; without them the app uses its own
-  await page.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort());
+  page = await openPage(app, crashes);
   await fakeAudio(page, id, latency);
-  await page.goto(`${server.resolvedUrls!.local[0]}#/praticar/${id}`);
+  await page.goto(`${app.url}#/praticar/${id}`);
   await page.locator('.score-measure-wrapper').first().waitFor();
 }
 
@@ -127,7 +91,7 @@ describe('assessment', () => {
     await expect.poll(() => Object.values(progressFile().takes), { timeout: 15_000 }).toMatchObject([
       { right: 6, wrong: 2, discarded: true },
     ]);
-    await page.goto(`${server.resolvedUrls!.local[0]}#/progresso`);
+    await page.goto(`${app.url}#/progresso`);
     await page.getByText('Ver avaliações').click();
     await button('Voltar a contar').click();
     await page.locator('.tempo-card-best', { hasText: '75%' }).waitFor();

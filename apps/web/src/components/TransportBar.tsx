@@ -413,7 +413,7 @@ export const TransportBar: React.FC<TransportBarProps> = ({
             <>
               <Icon name="mixer" />
               Mixer
-              {mutedSummary && <span className="btn-summary">Mudo: {mutedSummary}</span>}
+              {mutedSummary && <span className="btn-summary is-muted">Mudo: {mutedSummary}</span>}
             </>
           }
         >

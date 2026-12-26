@@ -1,12 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { midiToPitch, type EpartDocument } from '@epart/core';
 import type { Judgement } from '../assessment/align';
 import {
+  countVerdicts,
   errorsIn,
   likelyEquipmentDelay,
   weakMeasures,
   type TakeReport,
 } from '../assessment/report';
+import { hasFullChords } from '../assessment/score-notes';
 import type { TrainingStep } from '../assessment/training';
 import type { Assessment, Sensitivity, Tolerance, TrainingStatus } from '../hooks/useAssessment';
 import { noteName } from '../library';
@@ -62,22 +64,29 @@ function tendency(bias: number): string {
   return ms < 0 ? `Tende a adiantar ${-ms} ms` : `Tende a atrasar ${ms} ms`;
 }
 
-function mistakeLabel({ note, heard, verdict, delay }: Judgement, doc: EpartDocument): string {
+/** Where a note is in the score, and what it is. */
+function noteLabel({ note }: Judgement, doc: EpartDocument): string {
   const beat = note.beat / doc.time.beatUnitQuarter;
   const part = { 0.25: '¼', 0.5: '½', 0.75: '¾' }[beat % 1] ?? '';
   const asked = note.midis.length === 0 ? 'nota morta' : note.midis.map(pitchName).join(' + ');
+  return `Compasso ${note.measureIndex + 1}, tempo ${Math.floor(beat) + 1}${part}: ${asked}`;
+}
+
+function mistakeLabel(mistake: Judgement, doc: EpartDocument): string {
+  const { note, heard, verdict, delay, missing = [] } = mistake;
   const midi = heard?.midi;
   const what = {
     right: 'certa',
     early: `adiantada ${-toMs(delay ?? 0)} ms`,
     late: `atrasada ${toMs(delay ?? 0)} ms`,
     missed: 'não foi ouvida',
+    partial: `faltou uma nota (${missing.map(pitchName).join(' + ')})`,
     wrong:
       midi !== null && midi !== undefined && note.midis.some((m) => (m - midi) % 12 === 0)
         ? 'soou em outra oitava'
         : `soou ${midi === null || midi === undefined ? 'outra nota' : pitchName(midi)}`,
   }[verdict ?? 'missed'];
-  return `Compasso ${note.measureIndex + 1}, tempo ${Math.floor(beat) + 1}${part}: ${asked}, ${what}`;
+  return `${noteLabel(mistake, doc)}, ${what}`;
 }
 
 /** Loudness and pitch of what is coming in, on a clock of its own so the page is not redrawn. */
@@ -201,6 +210,7 @@ const Counts: React.FC<{ counts: TakeReport['counts']; extras: number }> = ({ co
         ['early', counts.early, 'adiantada', 'adiantadas'],
         ['late', counts.late, 'atrasada', 'atrasadas'],
         ['wrong', counts.wrong, 'errada', 'erradas'],
+        ['partial', counts.partial, 'incompleta', 'incompletas'],
         ['missed', counts.missed, 'faltando', 'faltando'],
         ['extra', extras, 'a mais', 'a mais'],
       ] as const
@@ -222,7 +232,7 @@ const Report: React.FC<{
 }> = ({ document: doc, report, assessment, onGoToMeasure }) => {
   const weak = weakMeasures(report);
   const equipment = likelyEquipmentDelay(report);
-  const { mistakes, bias } = report;
+  const { mistakes, struck, bias } = report;
   const { isDiscarded, toggleDiscarded } = assessment;
   return (
     <>
@@ -287,6 +297,20 @@ const Report: React.FC<{
           </ul>
         </details>
       )}
+      {struck.length > 0 && (
+        <details className="chart-table">
+          <summary>
+            {plural(struck.length, 'nota tocada', 'notas tocadas')} em vez de{' '}
+            {struck.length === 1 ? 'ligada' : 'ligadas'} (não muda a precisão)
+          </summary>
+          <ul className="mistake-list">
+            {struck.slice(0, MAX_MISTAKES).map((judgement) => (
+              <li key={judgement.note.index}>{noteLabel(judgement, doc)}</li>
+            ))}
+            {struck.length > MAX_MISTAKES && <li>E mais {struck.length - MAX_MISTAKES}.</li>}
+          </ul>
+        </details>
+      )}
     </>
   );
 };
@@ -336,16 +360,8 @@ export const AssessmentPanel: React.FC<AssessmentPanelProps> = ({
     (outputChanged || !report);
   const isOpen = phase !== 'off' && phase !== 'opening';
   const isTaking = phase === 'playing' || phase === 'judging';
-  const liveCounts = live && {
-    right: 0,
-    early: 0,
-    late: 0,
-    wrong: 0,
-    missed: 0,
-  };
-  if (live && liveCounts) {
-    for (const { verdict } of live.judgements) if (verdict) liveCounts[verdict] += 1;
-  }
+  const liveCounts = live && countVerdicts(live.judgements);
+  const hasUnchecked = useMemo(() => hasFullChords(doc), [doc]);
 
   const title = {
     off: 'Entrada de áudio desligada',
@@ -444,6 +460,11 @@ export const AssessmentPanel: React.FC<AssessmentPanelProps> = ({
         <p className="assessment-hint">
           O app não devolve o som do seu baixo: ouça pelo monitor direto da interface ou pelo
           amplificador. Use fones, para o microfone não captar o clique e a bateria.
+        </p>
+      )}
+      {phase === 'ready' && !training && hasUnchecked && (
+        <p className="assessment-hint">
+          Nos acordes de três notas ou mais, só a nota mais grave é conferida.
         </p>
       )}
       {asksToCalibrate && (

@@ -111,4 +111,19 @@ describe('NoteListener', () => {
     expect(heard.map((n) => [n.midi, n.kind])).toEqual([[38, 'attack'], [40, 'legato']]);
     expect(Math.abs(heard[1].time - 1)).toBeLessThan(0.06);
   });
+
+  it.each(['legato', 'slide'] as const)('tells a %s from the same note struck again', (link) => {
+    const kinds = (played: SimulatedNote[]) => {
+      const heard: HeardNote[] = [];
+      const listener = new NoteListener(48000, { range: RANGE, onNote: (n) => heard.push(n) });
+      listener.push(simulateBass(played, 48000, 3), 0);
+      listener.flush();
+      return heard.map((n) => [n.midi, n.kind]);
+    };
+    const notes = line([33, 35, 33, 38, 43], 0.4);
+    expect(kinds(notes)).toEqual(notes.map((n) => [n.midi, 'attack']));
+    expect(kinds(notes.map((n, i) => (i % 2 ? { ...n, link } : n)))).toEqual(
+      notes.map((n, i) => [n.midi, i % 2 ? 'legato' : 'attack']),
+    );
+  });
 });

@@ -31,6 +31,22 @@ SILENCE_DB = -38
 LOWEST_MIDI = 23
 # How much louder the even harmonics are, in dB, when the note is the octave above
 OCTAVE_DB = 9
+# A slide is heard on the frets it passes over for at least this many instants of pYIN
+GLIDE_FRAMES = 2
+# Longest way from one pitch to the next, in seconds: a slide takes its time, a hammer-on does not
+JUMP_GAP = 0.2
+GLIDE_GAP = 0.45
+# Two notes struck together, to Basic Pitch: how strong the weaker one is, by itself and next to
+# the other, how much of the note it lasts and how far apart they begin, in seconds. Other strings
+# ring along with the one that is played, and that must not count
+PAIR_STRENGTH = 0.6
+PAIR_BALANCE = 0.85
+PAIR_SHARE = 0.7
+PAIR_GAP = 0.06
+# Closer than this, in half steps, it is the same note heard twice; farther, no hand gets there
+PAIR_REACH = range(3, 22)
+# The harmonics of the lower note sound like notes above it
+HARMONICS = (12, 19)
 
 
 def track_pitch(samples):
@@ -110,6 +126,35 @@ def evenness(samples, rate, start, end, note):
     return float(10 * np.log10(even / odd))
 
 
+def glided(pitches, before, after):
+    """Whether the pitch passed over the half steps between two notes, instead of jumping."""
+    import numpy as np
+
+    low, high = sorted((before, after))
+    between = np.round(pitches[np.isfinite(pitches)])
+    between = between[(between > low) & (between < high)]
+    # Next to each other there is nothing in between to tell them apart
+    return bool(
+        len(between) >= GLIDE_FRAMES and len(np.unique(between)) >= (high - low - 1) / 2
+    )
+
+
+def struck_together(events, start, end):
+    """The lower and the higher of two notes played at once, or None."""
+    strong = {}
+    for a, b, note, strength in events:
+        share = (min(b, end) - max(a, start)) / (end - start)
+        if abs(a - start) < PAIR_GAP and share >= PAIR_SHARE and strength >= PAIR_STRENGTH:
+            strong[note] = max(strength, strong.get(note, 0))
+    if len(strong) < 2:
+        return None
+    low, high = sorted(sorted(strong, key=strong.get)[-2:])
+    balanced = min(strong[low], strong[high]) >= PAIR_BALANCE * max(strong[low], strong[high])
+    if not balanced or high - low not in PAIR_REACH or high - low in HARMONICS:
+        return None
+    return low, high
+
+
 def listen(path):
     import librosa
     import numpy as np
@@ -171,6 +216,7 @@ def listen(path):
         return float(after.max() - before.mean())
 
     starts = [(float(t), "attack") for t in attacks]
+    slid = set()
 
     # Changes of pitch without an attack: hammer-ons, slides and soft notes
     rounded = np.round(midi)
@@ -184,10 +230,15 @@ def listen(path):
         i = max(j, i + 1)
     for (_, note, end), (start, next_note, _) in zip(runs, runs[1:]):
         changed = note != next_note and abs(note - next_note) != 12
-        if changed and start - end < 0.2 and (
+        if not changed or start - end >= GLIDE_GAP:
+            continue
+        slides = glided(midi[(times > end) & (times < start)], note, next_note)
+        if (slides or start - end < JUMP_GAP) and (
             len(attacks) == 0 or np.abs(attacks - start).min() > 0.07
         ):
             starts.append((float(start), "legato"))
+            if slides:
+                slid.add(float(start))
     for start, end, note, _ in events:
         heard = midi[(times >= start + 0.03) & (times < start + 0.12)]
         heard = heard[np.isfinite(heard)]
@@ -215,6 +266,13 @@ def listen(path):
         heard = midi[(times >= start + 0.025) & (times < min(end, start + 0.4))]
         voiced = heard[np.isfinite(heard)]
         single = most_common(voiced) if len(voiced) > max(2, 0.4 * len(heard)) else None
+        pair = struck_together(events, start, end)
+        if pair and single == pair[1]:
+            # The lower one is then an open string, ringing along with what is played
+            pair = None
+        if pair:
+            # Together they repeat at a pitch below both, which is what pYIN may follow
+            single = pair[0]
         weights = {}
         for a, b, note, strength in events:
             overlap = min(b, end) - max(a, start)
@@ -228,14 +286,15 @@ def listen(path):
         )
         if single is None or single < LOWEST_MIDI:
             continue
-        agreed = single == several
+        agreed = single == several and not pair
         # What only one of them hears down there, or for an instant, is a string being damped
-        if not agreed and (single < 33 or end - start < 0.09):
+        if not agreed and not pair and (single < 33 or end - start < 0.09):
             continue
         # While the low octave still rings, pYIN goes on following it under the new note
         above = weights.get(single + 12, 0)
         if (
-            above > 0
+            not pair
+            and above > 0
             and above >= 0.9 * max(weights.values())
             and evenness(samples, rate, start, end, single) > OCTAVE_DB
         ):
@@ -251,6 +310,8 @@ def listen(path):
                 "kind": kind,
                 "rise": round(around(level, start), 1),
                 "brightness": round(around(bright, start), 1),
+                **({"glided": start in slid} if kind == "legato" else {}),
+                **({"second": pair[1]} if pair else {}),
             }
         )
     return {"duration": round(duration, 3), "notes": notes}

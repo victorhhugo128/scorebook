@@ -128,6 +128,12 @@ input[type='checkbox'] {
   background: var(--epart-ui-surface-active);
 }
 
+/* Beside others that are off, it has to stand out */
+.review-group .btn.is-on {
+  border-color: var(--epart-ui-accent);
+  box-shadow: inset 0 0 0 1px var(--epart-ui-accent);
+}
+
 .btn-primary {
   background: var(--epart-ui-accent);
   border-color: var(--epart-ui-accent);
@@ -2220,6 +2226,11 @@ kbd {
 
 @media (max-width: 1280px) {
   .transport-bar .btn-summary {
+    max-width: 120px;
+  }
+
+  /* What is muted always shows, or the silence would look like a fault */
+  .transport-bar .btn-summary:not(.is-muted) {
     display: none;
   }
 }
@@ -2700,11 +2711,40 @@ kbd {
 }
 
 .review-tools {
-  column-gap: 16px;
+  column-gap: 24px;
 }
 
 .review-title {
+  display: flex;
+  align-items: center;
   flex: 1 1 200px;
+  gap: 8px;
+}
+
+.review-doubt {
+  padding: 1px 8px;
+  border-radius: var(--radius-full);
+  background: var(--epart-ui-warning-bg);
+  color: var(--epart-ui-warning);
+  font-size: var(--text-s);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* As wide with one text as with the other */
+.review-skip {
+  min-width: 146px;
+}
+
+.review-divider {
+  width: 1px;
+  height: 20px;
+  background: var(--epart-ui-border-strong);
+}
+
+/* Far from the tools in constant use */
+.review-remove {
+  margin-left: auto;
 }
 
 .review-count {
@@ -2715,7 +2755,8 @@ kbd {
 .review-group {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  flex-wrap: wrap;
+  gap: 8px;
   color: var(--epart-ui-text-secondary);
 }
 
@@ -2725,10 +2766,48 @@ kbd {
   padding: 0 7px;
 }
 
+/* The list of places and the buttons that replace it take the same room */
+.review-place {
+  min-width: 166px;
+}
+
+.review-joined {
+  display: inline-flex;
+}
+
+.review-joined .btn {
+  border-radius: 0;
+}
+
+.review-joined .btn + .btn {
+  margin-left: -1px;
+}
+
+.review-joined .btn:first-child {
+  border-top-left-radius: var(--radius-s);
+  border-bottom-left-radius: var(--radius-s);
+}
+
+.review-joined .btn:last-child {
+  border-top-right-radius: var(--radius-s);
+  border-bottom-right-radius: var(--radius-s);
+}
+
+/* Its border goes over the ones beside it */
+.review-joined .btn.is-on,
+.review-joined .btn:focus-visible {
+  position: relative;
+  z-index: 1;
+}
+
 /* Names in one column and controls in the other */
 .review-timing {
   display: grid;
   gap: 8px;
+}
+
+.review-timing .review-group {
+  flex-wrap: nowrap;
 }
 
 .review-timing .review-group > span {
@@ -2799,6 +2878,7 @@ kbd {
 }
 
 [data-verdict='wrong'],
+[data-verdict='partial'],
 [data-verdict='missed'] {
   --verdict: var(--epart-verdict-bad);
 }
