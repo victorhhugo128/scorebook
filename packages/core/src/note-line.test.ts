@@ -15,6 +15,7 @@ import {
 import { readNoteLine, SIXTEENTH, splitInFigures, writeMeasureNotes } from './note-line.js';
 import { parseTimeSignature } from './parser.js';
 import type { EpartDocument } from './types.js';
+import { linkInto } from './techniques.js';
 import { validateEpartYaml } from './validator.js';
 
 const FOUR = parseTimeSignature('4/4')!;
@@ -674,6 +675,25 @@ describe('note edits', () => {
     expect(notesOf(ghost(dead, [0, 0.5], true).yaml)[0]).toMatch(/^x\/8@A5:1\[S\] x@A7\[\.\]/);
     const chord = song(['  - { notes: "D2/4@A5+D3@G7 r/2." }']);
     expect(() => ghost(chord, [0], true)).toThrow('sozinha');
+  });
+
+  it('tells which events are linked, and by which tones', () => {
+    const doc = read(
+      song([
+        '  - { notes: "D2/8@A5 E2@A7[h] D2@A5[p][.] r A1@E5[h] C2@A3+E3@G9 D2@A5+F#3@G11[/] E2@D2[h]" }',
+        '  - { notes: "D2/4@D0[\\\\] D2[h] x@D4 E2@D2[h]" }',
+      ]),
+    );
+    const events = doc.measures.flatMap((m) => m.events);
+    const links = events.map((event, i) => {
+      const found = linkInto(events[i - 1], event);
+      return found && [found.link, found.direction, found.moves.length];
+    });
+    expect(links).toEqual([
+      null, ['legato', 1, 1], ['legato', -1, 1], null, null, null, ['slide', 1, 2], null,
+      // Also across the barline, but not from the same pitch nor from a dead note
+      ['slide', -1, 1], null, null, null,
+    ]);
   });
 
   describe('notes struck together', () => {

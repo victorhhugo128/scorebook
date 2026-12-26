@@ -1,4 +1,5 @@
-import type { StringName, Technique } from './types.js';
+import { eventTones } from './instruments.js';
+import type { ResolvedNoteEvent, ResolvedTone, StringName, Technique } from './types.js';
 
 /** How a note is reached from the one before it without being plucked. */
 export type Link = 'legato' | 'slide';
@@ -44,6 +45,26 @@ export function linkDirection(from: readonly PlacedTone[], to: readonly PlacedTo
   const [move] = linkMoves(from, to);
   if (!move) return 0;
   return move.to.midi! > move.from.midi! ? 1 : -1;
+}
+
+/** How an event is reached from the one right before it. */
+export interface EventLink {
+  link: Link;
+  direction: 1 | -1;
+  /** The tones that go from one pitch to the other, each on its string. */
+  moves: Array<{ from: ResolvedTone; to: ResolvedTone }>;
+}
+
+/**
+ * The link written on an event, as long as the hand can make it: null when the note is struck, or
+ * when what comes before is a rest, the same pitch or on another string.
+ */
+export function linkInto(from: ResolvedNoteEvent | undefined, to: ResolvedNoteEvent | undefined): EventLink | null {
+  const link = to && linkOf(to.techniques);
+  if (!from || !link) return null;
+  const moves = linkMoves(eventTones(from), eventTones(to));
+  if (moves.length === 0) return null;
+  return { link, direction: moves[0].to.midi! > moves[0].from.midi! ? 1 : -1, moves };
 }
 
 /**
