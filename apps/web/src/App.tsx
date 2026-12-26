@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  copyMeasures,
   measureTicks,
   noteAt,
   readNoteLine,
@@ -564,6 +565,10 @@ export function App() {
                   onUndo: isReviewing || !review.undo ? undefined : () => void review.undo?.(),
                   onMark: (range, name) =>
                     void review.change((yaml, current) => setPart(yaml, current, range, name)),
+                  onCopy: canReview
+                    ? (copies) =>
+                        void review.change((yaml, current) => copyMeasures(yaml, current, copies))
+                    : undefined,
                 }
               : undefined
           }

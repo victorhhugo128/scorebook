@@ -1,7 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import type { EpartDocument, Part } from '@epart/core';
+import {
+  previewCopy,
+  type EpartDocument,
+  type MeasureChange,
+  type MeasureCopy,
+  type Part,
+} from '@epart/core';
 import {
   mapSegments,
+  matchMeasures,
+  otherParts,
   partColors,
   rangeLabel,
   suggestedNames,
@@ -18,6 +26,8 @@ export interface PartsEditing {
   error: string | null;
   /** Names a stretch, or takes its name away when it is null. */
   onMark: (range: MeasureRange, name: string | null) => void;
+  /** Undefined when the notes of this piece cannot be edited. */
+  onCopy?: (copies: readonly MeasureCopy[]) => void;
   /** Undefined when there is nothing to undo, or another panel already offers it. */
   onUndo?: () => void;
 }
@@ -96,7 +106,116 @@ const NameForm: React.FC<{
   );
 };
 
-/** Map of the parts of the piece: a click repeats one, and the tools below name them. */
+/** What changes in each of the other parts with the same name, to choose from. */
+const CopyForm: React.FC<{
+  document: EpartDocument;
+  part: Part;
+  others: readonly Part[];
+  disabled: boolean;
+  onCopy: (copies: readonly MeasureCopy[]) => void;
+}> = ({ document: doc, part, others, disabled, onCopy }) => {
+  const ref = useInView<HTMLDivElement>();
+  const [skipped, setSkipped] = useState<ReadonlySet<number>>(new Set());
+  const changes = useMemo(
+    () => previewCopy(doc, others.flatMap((other) => matchMeasures(part, other))),
+    [doc, others, part],
+  );
+  const chosen = changes.filter(({ to }) => !skipped.has(to));
+  const doubts = doc.measures
+    .slice(part.start, part.end + 1)
+    .reduce((sum, { review }) => sum + (review?.length ?? 0), 0);
+
+  const toggle = (measures: readonly number[], on: boolean) =>
+    setSkipped((prev) => {
+      const next = new Set(prev);
+      for (const measure of measures) {
+        if (on) next.delete(measure);
+        else next.add(measure);
+      }
+      return next;
+    });
+
+  const measureButtons = (label: string, list: readonly MeasureChange[]) =>
+    list.length > 0 && (
+      <div className="part-options" role="group" aria-label={label}>
+        <span>{label}</span>
+        {list.map(({ to, from, kind, before, after }) => (
+          <button
+            key={to}
+            type="button"
+            className={`btn btn-icon${skipped.has(to) ? '' : ' is-on'}`}
+            aria-pressed={!skipped.has(to)}
+            aria-label={`Compasso ${to + 1}`}
+            disabled={disabled}
+            title={
+              kind === 'notes'
+                ? `Agora: ${before}\nComo no ${from + 1}: ${after}`
+                : `As mesmas notas do compasso ${from + 1}`
+            }
+            onClick={() => toggle([to], skipped.has(to))}
+          >
+            {to + 1}
+          </button>
+        ))}
+      </div>
+    );
+
+  return (
+    <div className="part-copy" ref={ref}>
+      <p>
+        Copiar as notas dos compassos {rangeLabel(part)}. Desligue os que devem ficar como estão.
+      </p>
+      {doubts > 0 && (
+        <p className="part-copy-warning">
+          {doubts === 1
+            ? 'Esta parte ainda tem 1 dúvida, que vai junto com as notas.'
+            : `Esta parte ainda tem ${doubts} dúvidas, que vão junto com as notas.`}
+        </p>
+      )}
+      {others.map((other) => {
+        const own = changes.filter(({ to }) => to >= other.start && to <= other.end);
+        const measures = own.map(({ to }) => to);
+        const matched = matchMeasures(part, other).length;
+        const length = other.end - other.start + 1;
+        return (
+          <div key={other.start} className="part-copy-target">
+            <label className="part-copy-title">
+              <input
+                type="checkbox"
+                checked={measures.some((to) => !skipped.has(to))}
+                disabled={disabled || own.length === 0}
+                onChange={(e) => toggle(measures, e.target.checked)}
+              />
+              <strong>Compassos {rangeLabel(other)}</strong>
+              {own.length === 0 && <span>Já está igual</span>}
+            </label>
+            {matched < length && (
+              <small>
+                É mais longa: {matched === 1 ? 'só o primeiro compasso tem' : `só os ${matched} primeiros têm`}{' '}
+                correspondente.
+              </small>
+            )}
+            {matched < part.end - part.start + 1 && (
+              <small>É mais curta: o fim da parte de origem fica de fora.</small>
+            )}
+            {measureButtons('Mudam', own.filter(({ kind }) => kind === 'notes'))}
+            {measureButtons('Só saem dúvidas', own.filter(({ kind }) => kind === 'marks'))}
+          </div>
+        );
+      })}
+      <button
+        type="button"
+        className="btn btn-primary"
+        disabled={disabled || chosen.length === 0}
+        onClick={() => onCopy(chosen.map(({ from, to }) => ({ from, to })))}
+      >
+        {chosen.length === 1 ? 'Atualizar 1 compasso' : `Atualizar ${chosen.length} compassos`}
+      </button>
+    </div>
+  );
+};
+
+/** Map of the parts of the piece: a click repeats one, and the tools below name and update them. */
 export const PartsBar: React.FC<PartsBarProps> = ({
   document: doc,
   parts,
@@ -109,6 +228,8 @@ export const PartsBar: React.FC<PartsBarProps> = ({
   const colors = useMemo(() => partColors(parts), [parts]);
   const segments = useMemo(() => mapSegments(parts, doc.measures.length), [parts, doc]);
   const { range = null, part = null, busy = false } = editing ?? {};
+  // The same list until something changes, or the preview would be done again on every frame
+  const others = useMemo(() => (part ? otherParts(parts, part) : []), [parts, part]);
 
   return (
     <section className="panel-card parts-bar" aria-label="Partes da música">
@@ -182,6 +303,35 @@ export const PartsBar: React.FC<PartsBarProps> = ({
                   />
                 )}
               </Popover>
+              {editing.onCopy && others.length > 0 && (
+                <Popover
+                  key={`copy-${part.start}`}
+                  label="Aplicar às outras partes de mesmo nome"
+                  title="Copiar as notas desta parte para as repetições dela"
+                  align="start"
+                  trigger={
+                    <>
+                      {others.length === 1
+                        ? `Aplicar à outra parte ${part.name}`
+                        : `Aplicar às outras ${others.length} partes ${part.name}`}
+                      <Icon name="down" size={14} />
+                    </>
+                  }
+                >
+                  {(close) => (
+                    <CopyForm
+                      document={doc}
+                      part={part}
+                      others={others}
+                      disabled={busy}
+                      onCopy={(copies) => {
+                        close();
+                        editing.onCopy?.(copies);
+                      }}
+                    />
+                  )}
+                </Popover>
+              )}
               <button
                 type="button"
                 className="btn btn-quiet"

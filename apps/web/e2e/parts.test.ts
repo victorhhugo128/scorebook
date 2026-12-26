@@ -88,8 +88,26 @@ describe('parts of a song', () => {
     await expectSaved([`Riff| ${first}`, second, `| ${third}`, ...rest]);
   });
 
-  it('can be marked with the review open', async () => {
+  it('are copied to their repetitions, but for the measures left out', async () => {
+    await markPart(1, 3, 'A');
+    await markPart(5, 7, 'A');
+    const before = saved();
+    await button('Parte A, compassos 1 a 3').click();
+
+    await button('Aplicar à outra parte A').click();
+    // The first measure is the same in both
+    expect(await button('Compasso 5').count()).toBe(0);
+    await button('Compasso 7').click();
+    await button('Atualizar 1 compasso').click();
+    await expectSaved(before.map((notes, i) => (i === 5 ? 'E2/1@A7' : notes!)));
+
+    await button('Desfazer').click();
+    await expectSaved(before as string[]);
+  });
+
+  it('can be marked and updated with the review open', async () => {
     await markPart(1, 2, 'A');
+    await markPart(5, 6, 'A');
     await button('Revisar notas').click();
     const click = async (number: number, shift = false) => {
       const head = await measure(number).locator('.vf-notehead').first().boundingBox();
@@ -103,5 +121,12 @@ describe('parts of a song', () => {
     await button('Marcar 7 a 8 como parte').click();
     await button('B').click();
     await button('Parte B, compassos 7 a 8').waitFor();
+
+    // A single note is enough to say which part
+    await measure(2).scrollIntoViewIfNeeded();
+    await click(2);
+    await button('Aplicar à outra parte A').click();
+    await button('Atualizar 1 compasso').click();
+    await expect.poll(() => saved()[5], { timeout: 10_000 }).toBe('E2/1@A7');
   });
 });

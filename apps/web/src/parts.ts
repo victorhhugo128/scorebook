@@ -1,4 +1,4 @@
-import type { Part } from '@epart/core';
+import type { MeasureCopy, Part } from '@epart/core';
 
 /** First and last measures of a stretch, 0-based. */
 export type MeasureRange = Pick<Part, 'start' | 'end'>;
@@ -64,4 +64,13 @@ export function partTarget(
   const around =
     picked && parts.find((part) => part.start <= picked.start && part.end >= picked.end);
   return { range, part: around ?? null };
+}
+
+export const otherParts = (parts: readonly Part[], part: Part) =>
+  parts.filter((other) => other.name === part.name && other.start !== part.start);
+
+/** Measure by measure from the beginning, as far as the shorter of the two goes. */
+export function matchMeasures(from: MeasureRange, to: MeasureRange): MeasureCopy[] {
+  const length = Math.min(from.end - from.start, to.end - to.start) + 1;
+  return Array.from({ length }, (_, i) => ({ from: from.start + i, to: to.start + i }));
 }

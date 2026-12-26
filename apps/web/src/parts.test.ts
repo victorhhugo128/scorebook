@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mapSegments, partColors, partTarget, suggestedNames } from './parts';
+import { mapSegments, matchMeasures, otherParts, partColors, partTarget, suggestedNames } from './parts';
 
 const A = { name: 'A', start: 1, end: 4 };
 const B = { name: 'B', start: 5, end: 6 };
@@ -50,5 +50,14 @@ describe('parts of a song', () => {
       range: { start: 1, end: 2 },
       part: A,
     });
+  });
+
+  it('match the ones of the same name from the beginning', () => {
+    expect(otherParts(PARTS, A2)).toEqual([A]);
+    expect(otherParts(PARTS, B)).toEqual([]);
+    expect(matchMeasures(A, A2)).toEqual([
+      { from: 1, to: 9 },
+      { from: 2, to: 10 },
+    ]);
   });
 });

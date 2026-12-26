@@ -2781,7 +2781,9 @@ kbd {
   margin-left: auto;
 }
 
-.part-name-form {
+.part-name-form,
+.part-copy,
+.part-copy-target {
   display: grid;
   /* Not right at the edge of the page when brought into view */
   scroll-margin: 24px;
@@ -2790,6 +2792,16 @@ kbd {
 
 .part-name-form {
   width: 300px;
+}
+
+.part-copy {
+  width: 380px;
+  max-width: 100%;
+  gap: 12px;
+}
+
+.part-copy-warning {
+  color: var(--epart-ui-warning);
 }
 
 .part-options {
@@ -2806,6 +2818,18 @@ kbd {
 .part-options > span {
   margin-right: 4px;
   color: var(--epart-ui-text-secondary);
+}
+
+/* As in the review, what is on has to stand out */
+.part-options .btn.is-on {
+  border-color: var(--epart-ui-accent);
+  box-shadow: inset 0 0 0 1px var(--epart-ui-accent);
+}
+
+.part-copy-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 /* Note review */
