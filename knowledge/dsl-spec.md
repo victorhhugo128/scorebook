@@ -24,12 +24,20 @@ backing:
   count_in: true            # opcional (contagem inicial)
   fills: true               # opcional (viradas a cada 4 compassos)
 
+# Só nas músicas do repertório (data/repertoire/), todos opcionais:
+artist: "Nome do Artista"
+status: learning            # learning | ready | review
+learned: "2026-01-31"       # dia em que a música ficou pronta
+recording: { file: musica.wav, bpm: 120, offset: 1.08 }  # escrito pelo transcritor; offset = segundo em que começa o compasso 1
+                            # skip: [9, 10] (opcional) = compassos da gravação que foram tirados da tab
+
 measures:
   - section: "A"            # opcional (marca o início de uma seção)
     chord: Dm7              # ou múltiplos: "Dm7(2) G7(2)" ou "Dm7 G7"
     scale: D dorian         # opcional (se omitido, inferido automaticamente); múltiplos separados por "|"
     tip: "Dica didática curta para o compasso."
     notes: "D2/8@A5:1 F2@A8:4 A2@D7:3 C3@G5:1  A2@D7:3 F2@A8:4 E2@A7:3 D2@A5:1"
+    # review: [0, 2.5]    # escrito pelo transcritor: tempos (em semínimas, a partir de 0) das notas a conferir
     # left: "..."           # só no piano: mão esquerda, com a mesma sintaxe de notes
 ```
 
@@ -59,7 +67,7 @@ measures:
   - **Posição-first:** `@B5/16:1` (motor deriva automaticamente `E1`).
 - **Dedo (`:FINGER`):** `:0` (corda solta), `:1`, `:2`, `:3`, `:4`. No piano, `:1` (polegar) a `:5` (mínimo).
 - **Técnicas (`[TECH]`):** `[h]` hammer-on, `[p]` pull-off, `[/]` slide up, `[\]` slide down, `[S]` slap, `[P]` pop, `[.]` staccato.
-- **Ligadura (*tie*):** `_` no final do token (ex.: `C2/4@E8:4_`).
+- **Ligadura (*tie*):** `_` no final do token (ex.: `C2/4@E8:4_`). Vale também através da barra de compasso: ligue a última nota à primeira do compasso seguinte.
 - **Acorde (notas simultâneas):** junte as notas com `+`, sem espaços: `C3/4@A3:3+E3@D2:2+G3@G0`.
   - A duração vai **só na primeira nota**; técnicas e ligadura vão **só no fim** e valem para o acorde todo (`...+G3@G0[.]_`).
   - Cada nota tem sua posição e dedo. Em instrumentos de corda, uma nota por corda; sem `@`, o motor escolhe as posições.

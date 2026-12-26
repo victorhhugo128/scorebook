@@ -35,40 +35,92 @@ function renderMeasure(measure: Record<string, unknown>, column: number, flow: b
     : lines.join(`\n${' '.repeat(column)}`);
 }
 
+type Measure = Record<string, unknown>;
+
 /**
- * Replaces measures `start..end` (0-based, inclusive) in the source text. Everything outside
+ * Rewrites some measures (0-based) in the source text, reading it only once. Everything outside
  * them, including comments and formatting, is kept exactly as it was.
  */
+export function updateMeasures(
+  yamlText: string,
+  changes: ReadonlyMap<number, (measure: Measure) => Measure>,
+): string {
+  const doc = parseDocument(yamlText);
+  const root = doc.contents;
+  const seq = isMap(root) ? root.get('measures', true) : undefined;
+
+  let result = yamlText;
+  // Last to first, so the ranges of earlier measures stay valid
+  for (const index of [...changes.keys()].sort((a, b) => b - a)) {
+    const item = isSeq(seq) ? seq.items[index] : undefined;
+    if (!isSeq(seq) || item === undefined) {
+      throw new MeasureEditError(`Measure ${index + 1} does not exist in this study.`);
+    }
+    if (!isMap(item) || !item.range) {
+      throw new MeasureEditError(`Measure ${index + 1} is not a YAML map.`);
+    }
+    const [from, to] = item.range;
+    const column = from - (yamlText.lastIndexOf('\n', from - 1) + 1);
+    const trailing = /\s*$/.exec(yamlText.slice(from, to))?.[0] ?? '';
+    const measure = changes.get(index)!(item.toJS(doc) as Measure);
+    const rendered = renderMeasure(measure, column, Boolean(item.flow || seq.flow));
+    result = result.slice(0, from) + rendered + trailing + result.slice(to);
+  }
+  return yamlText.includes('\r\n') ? result.replace(/\r?\n/g, '\r\n') : result;
+}
+
+/**
+ * Takes measures (0-based) out of the source text. The lines of the others, and all comments that
+ * are not inside the ones taken out, are kept.
+ */
+export function deleteMeasures(yamlText: string, indices: readonly number[]): string {
+  const doc = parseDocument(yamlText);
+  const root = doc.contents;
+  const seq = isMap(root) ? root.get('measures', true) : undefined;
+  if (!isSeq(seq)) throw new MeasureEditError('This study has no list of measures.');
+
+  const order = [...new Set(indices)].sort((a, b) => b - a);
+  const missing = order.find((index) => seq.items[index] === undefined);
+  if (missing !== undefined) {
+    throw new MeasureEditError(`Measure ${missing + 1} does not exist in this study.`);
+  }
+  if (seq.flow) {
+    // On a single line there are commas in between, so the list is written again
+    for (const index of order) seq.items.splice(index, 1);
+    const text = doc.toString({ lineWidth: 0 });
+    return yamlText.includes('\r\n') ? text.replace(/\r?\n/g, '\r\n') : text;
+  }
+
+  let result = yamlText;
+  // Last to first, so the ranges of earlier measures stay valid
+  for (const index of order) {
+    const item = seq.items[index];
+    if (!isMap(item) || !item.range) {
+      throw new MeasureEditError(`Measure ${index + 1} is not a YAML map.`);
+    }
+    const dash = yamlText.lastIndexOf('-', item.range[0] - 1);
+    const from = yamlText.lastIndexOf('\n', dash) + 1;
+    const end = yamlText.slice(0, item.range[1]).trimEnd().length;
+    const newline = yamlText.indexOf('\n', end);
+    result = result.slice(0, from) + (newline < 0 ? '' : result.slice(newline + 1));
+  }
+  return result;
+}
+
+/** Replaces measures `start..end` (0-based, inclusive) with the ones of a YAML list. */
 export function replaceMeasures(
   yamlText: string,
   start: number,
   end: number,
   measuresYaml: string,
 ): string {
-  const root = parseDocument(yamlText).contents;
-  const seq = isMap(root) ? root.get('measures', true) : undefined;
-  if (!isSeq(seq) || start < 0 || end < start || end >= seq.items.length) {
+  if (start < 0 || end < start) {
     throw new MeasureEditError(`Measures ${start + 1}-${end + 1} do not exist in this study.`);
   }
-
   const measures = readMeasureList(measuresYaml);
   const expected = end - start + 1;
   if (measures.length !== expected) {
     throw new MeasureEditError(`Expected exactly ${expected} measure(s), got ${measures.length}.`);
   }
-
-  let result = yamlText;
-  // Last to first, so the ranges of earlier measures stay valid
-  for (let i = end; i >= start; i--) {
-    const item = seq.items[i];
-    if (!isMap(item) || !item.range) {
-      throw new MeasureEditError(`Measure ${i + 1} is not a YAML map.`);
-    }
-    const [from, to] = item.range;
-    const column = from - (yamlText.lastIndexOf('\n', from - 1) + 1);
-    const trailing = /\s*$/.exec(yamlText.slice(from, to))?.[0] ?? '';
-    const rendered = renderMeasure(measures[i - start], column, Boolean(item.flow || seq.flow));
-    result = result.slice(0, from) + rendered + trailing + result.slice(to);
-  }
-  return yamlText.includes('\r\n') ? result.replace(/\r?\n/g, '\r\n') : result;
+  return updateMeasures(yamlText, new Map(measures.map((measure, i) => [start + i, () => measure])));
 }

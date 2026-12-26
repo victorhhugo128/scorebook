@@ -1,0 +1,127 @@
+import { describe, expect, it } from 'vitest';
+import { songFromRecording, type HeardNote, type RecordingSongOptions } from './importers/recording.js';
+import { reviewMarks } from './note-edit.js';
+import { validateEpartYaml } from './validator.js';
+
+/** Notes at 120 BPM, a sixteenth every 0.125 s, with the first beat at one second. */
+function heard(slot: number, length: number, midi: number, change: Partial<HeardNote> = {}): HeardNote {
+  const start = 1 + slot * 0.125;
+  return {
+    start,
+    end: start + length * 0.125,
+    midi,
+    agreed: true,
+    kind: 'attack',
+    rise: 8,
+    brightness: 8,
+    ...change,
+  };
+}
+
+function write(notes: HeardNote[], time = '4/4', options: Partial<RecordingSongOptions> = {}) {
+  const song = songFromRecording(notes, {
+    title: 'Música "nova"',
+    artist: 'Alguém',
+    instrument: 'bass_4_eadg',
+    time,
+    recording: { file: 'nova.wav', bpm: 120, offset: 1 },
+    ...options,
+  });
+  const { document, errors } = validateEpartYaml(song.yaml);
+  expect(errors).toEqual([]);
+  // Where to play them is tested apart
+  const rows = document!.measures.map((m) => m.notesRaw?.replace(/@[A-G]\d+/g, ''));
+  return { ...song, document: document!, rows };
+}
+
+const WAVER = { rise: 0.2, brightness: -1 };
+const UNSURE = { rise: 2, brightness: 1 };
+
+describe('song from a recording', () => {
+  it('describes the song and lines up the recording', () => {
+    const { document } = write([heard(0, 4, 38)]);
+    expect(document).toMatchObject({
+      title: 'Música "nova"',
+      artist: 'Alguém',
+      status: 'learning',
+      recording: { file: 'nova.wav', bpm: 120, offset: 1 },
+    });
+  });
+
+  it('holds a long note that only wavers, and repeats one that was plucked again', () => {
+    expect(write([heard(0, 7, 38), heard(7, 1, 38, WAVER), heard(8, 8, 38, WAVER)]).rows).toEqual([
+      'D2/1',
+    ]);
+    expect(write([heard(0, 8, 38), heard(8, 8, 38)]).rows).toEqual(['D2/2 D2']);
+  });
+
+  it('keeps the exact tempo of the recording, and a whole one to practice', () => {
+    const recording = { file: 'nova.wav', bpm: 120.1, offset: 1 };
+    const { document } = write([heard(0, 4, 38)], '4/4', { recording });
+    expect(document.recording?.bpm).toBe(120.1);
+    expect(document.tempo.default).toBe(120);
+  });
+
+  it('keeps a doubtful second attack, marked, when nothing else can settle it', () => {
+    const { document, rows, review } = write([heard(0, 8, 38), heard(8, 8, 38, UNSURE)]);
+    expect(rows).toEqual(['D2/2 D2']);
+    expect(review).toBe(1);
+    expect(reviewMarks(document)).toEqual([96]);
+  });
+
+  it('settles the doubt by the other times the same measure was played', () => {
+    const plucked = (at: number) => [heard(at, 8, 38), heard(at + 8, 8, 38)];
+    const { rows, review } = write([
+      ...plucked(0),
+      ...plucked(16),
+      heard(32, 8, 38),
+      heard(40, 8, 38, UNSURE),
+    ]);
+    expect(rows).toEqual(Array.from({ length: 3 }, () => 'D2/2 D2'));
+    expect(review).toBe(0);
+  });
+
+  it('reads eighths played loosely as eighths, but keeps the sixteenths between two of them', () => {
+    expect(write([heard(0, 2, 38), heard(2.6, 1.4, 40), heard(4, 12, 41)]).rows).toEqual([
+      'D2/8 E2 F2/2.',
+    ]);
+    expect(write([heard(0, 1, 38), heard(1, 1, 40), heard(2, 14, 41)]).rows[0]).toMatch(
+      /^D2\/16 E2 F2/,
+    );
+  });
+
+  it('ignores a delay common to all attacks and what comes before the first beat', () => {
+    const late = [0, 4, 8, 12].map((slot) => heard(slot + 0.2, 4, 38 + slot / 4));
+    const song = write([heard(-3, 1, 33), ...late]);
+    expect(song.document.recording?.offset).toBeCloseTo(1.025);
+    expect(song.rows).toEqual(['D2/4 D#2 E2 F2']);
+  });
+
+  it('keeps a repeated note in one place of the neck', () => {
+    const riff = [31, 38, 42, 43, 42, 38].map((midi, i) => heard(i * 2, 2, midi));
+    const { document } = write(riff);
+    const places = document.measures[0].events.flatMap((e) =>
+      e.pitch === 'D2' ? [`${e.position?.string}${e.position?.fret}`] : [],
+    );
+    expect(new Set(places).size).toBe(1);
+  });
+
+  it('plays in the part of the neck that was chosen', () => {
+    const riff = [45, 40, 42, 38, 33, 35, 38].map((midi, i) => heard(i * 2, 2, midi));
+    const frets = (range?: [number, number]) =>
+      write(riff, '4/4', { frets: range }).document.measures[0].events.flatMap(({ position }) =>
+        position ? [position.fret] : [],
+      );
+    expect(Math.min(...frets([4, 9]))).toBeGreaterThanOrEqual(4);
+    expect(Math.max(...frets([4, 9]))).toBeLessThanOrEqual(9);
+    expect(Math.max(...frets([0, 5]))).toBeLessThanOrEqual(5);
+    // What is not there is played where it is
+    const low = write([heard(0, 4, 28)], '4/4', { frets: [4, 9] });
+    expect(low.document.measures[0].events[0].position).toEqual({ string: 'E', fret: 0 });
+  });
+
+  it('works in other time signatures and refuses silence', () => {
+    expect(write([heard(0, 12, 38), heard(12, 12, 40)], '3/4').rows).toEqual(['D2/2.', 'E2/2.']);
+    expect(() => write([])).toThrow();
+  });
+});

@@ -22,6 +22,7 @@ class FakeParam {
 }
 
 class FakeNode {
+  buffer: ReturnType<typeof createSound> | null = null;
   output: FakeNode | null = null;
   startTime = Infinity;
   gain = new FakeParam();
@@ -55,6 +56,15 @@ function createSource(): FakeNode {
   return node;
 }
 
+function createSound(samples: Float32Array) {
+  return {
+    numberOfChannels: 1,
+    sampleRate: 100,
+    length: samples.length,
+    getChannelData: () => samples,
+  };
+}
+
 class FakeAudioContext {
   sampleRate = 100;
   state = 'running';
@@ -69,9 +79,9 @@ class FakeAudioContext {
   createConvolver = () => new FakeNode();
   createOscillator = createSource;
   createBufferSource = createSource;
-  createBuffer = (_channels: number, length: number) => ({
-    getChannelData: () => new Float32Array(length),
-  });
+  createBuffer = (_channels: number, length: number) => createSound(new Float32Array(length));
+  /** The "file" is a ramp, so each sample tells its own place in the recording. */
+  decodeAudioData = async () => createSound(Float32Array.from({ length: 1000 }, (_, i) => i));
 }
 
 /** A source is audible when it reaches the output without crossing a bus that was shut. */
@@ -118,6 +128,7 @@ beforeEach(() => {
   sources = [];
   vi.stubGlobal('window', {
     AudioContext: FakeAudioContext,
+    OfflineAudioContext: FakeAudioContext,
     setInterval: (fn: () => void) => {
       tick = fn;
       return 1;
@@ -185,5 +196,202 @@ describe('AudioEngine transport', () => {
     clock = 0.5;
     engine.stop();
     expect(upcomingVoices()).toEqual([]);
+  });
+});
+
+const SONG = `
+title: "Teste"
+mode: study
+instrument: bass_4_eadg
+key: C
+time: 4/4
+tempo: { default: 120, min: 40, max: 240 }
+`;
+
+describe('AudioEngine notes held across a barline', () => {
+  /** Pitch and length in seconds of each note struck during one pass of the loop. */
+  function struck(first: string, second: string, loop?: { from: number; to: number }) {
+    clock = 0;
+    const engine = new AudioEngine();
+    engine.setDocument(
+      validateEpartYaml(`${SONG}measures:\n  - { notes: "${first}" }\n  - { notes: "${second}" }\n`)
+        .document!,
+    );
+    engine.setCountIn(false);
+    if (loop) engine.setLoop({ enabled: true, startMeasure: loop.from, endMeasure: loop.to });
+    const strike = vi.spyOn(
+      engine as unknown as {
+        triggerLeadNotes: (midis: number[], time: number, sec: number, velocity: number) => void;
+      },
+      'triggerLeadNotes',
+    );
+    engine.play(loop?.from);
+    advanceTo((loop ? 2 : 4) - 0.3);
+    engine.stop();
+    return strike.mock.calls.map(([midis, , sec]) => [midis[0], Number((sec / 0.92).toFixed(2))]);
+  }
+
+  it('holds the note tied from the measure before instead of striking it again', () => {
+    expect(struck('C2/2 G2/2', 'G2/2 C2/2').slice(0, 4)).toEqual([[36, 1], [43, 1], [43, 1], [36, 1]]);
+    expect(struck('C2/2 G2/2_', 'G2/2 C2/2').slice(0, 3)).toEqual([[36, 1], [43, 2], [36, 1]]);
+  });
+
+  it('strikes it when the loop begins on it, and lets it go where the loop ends', () => {
+    expect(struck('C2/2 G2/2_', 'G2/2 C2/2', { from: 1, to: 1 })[0]).toEqual([43, 1]);
+    expect(struck('C2/2 G2/2_', 'G2/2 C2/2', { from: 0, to: 0 })[1]).toEqual([43, 1]);
+  });
+});
+
+describe('AudioEngine picked note', () => {
+  const measures = 'measures:\n  - { notes: "C2/4 D2 E2 F2" }\n  - { notes: "G2/1" }\n';
+
+  function createSong() {
+    const engine = new AudioEngine();
+    engine.setDocument(validateEpartYaml(`${SONG}${measures}`).document!);
+    const strike = vi.spyOn(
+      engine as unknown as { triggerLeadNotes: (midis: number[], time: number) => void },
+      'triggerLeadNotes',
+    );
+    const struck = () =>
+      strike.mock.calls.map(([midis, time]) => [midis[0], Number((time as number).toFixed(2))]);
+    return { engine, strike, struck };
+  }
+
+  it('shows the place and begins on it, without a count-in, and goes on in time', () => {
+    const { engine, struck } = createSong();
+    engine.seekMeasure(0, 2);
+    expect(engine.getSnapshot()).toMatchObject({ status: 'stopped', currentBeat: 2 });
+    expect(engine.getSnapshot().activeEvent?.midi).toBe(40);
+
+    engine.play();
+    expect(engine.getSnapshot()).toMatchObject({ isCountingIn: false, currentBeat: 2 });
+    advanceTo(1.2);
+    expect(struck()).toEqual([[40, 0.06], [41, 0.56], [43, 1.06]]);
+    // The next pass of the loop is whole again
+    advanceTo(4);
+    expect(struck().slice(3, 5)).toEqual([[36, 3.06], [38, 3.56]]);
+  });
+
+  it('jumps while playing, and leaves nothing of the old place sounding', () => {
+    const { engine, strike, struck } = createSong();
+    engine.setCountIn(false);
+    engine.play();
+    advanceTo(1.7);
+    strike.mockClear();
+    engine.seekMeasure(0, 1);
+    expect(engine.getSnapshot()).toMatchObject({ status: 'playing', currentBeat: 1 });
+    advanceTo(2);
+    expect(struck().map(([midi]) => midi)).toEqual([38, 40, 41]);
+  });
+
+  it('forgets the note after a stop, or when another stretch is chosen', () => {
+    const { engine } = createSong();
+    engine.seekMeasure(0, 2);
+    engine.setLoop({ enabled: true, startMeasure: 1, endMeasure: 1 });
+    expect(engine.getCuedBeat()).toBeUndefined();
+    engine.seekMeasure(1, 0);
+    expect(engine.getCuedBeat()).toBe(0);
+    engine.stop();
+    expect(engine.getCuedBeat()).toBeUndefined();
+  });
+});
+
+describe('AudioEngine recording', () => {
+  const openSong = (skip = '') => {
+    const engine = new AudioEngine();
+    engine.setDocument(
+      validateEpartYaml(
+        `${SONG}recording: { file: take.wav, bpm: 120, offset: 1${skip} }\nmeasures:\n  - { notes: "C2/1" }\n  - { notes: "D2/1" }\n`,
+      ).document!,
+    );
+    engine.setCountIn(false);
+    engine.setBpm(120);
+    return engine;
+  };
+  /** Place in the "file" and moment of each slice of the recording. */
+  const slices = () =>
+    sources
+      .filter((s) => s.buffer && s.buffer.length > 20 && s.buffer.getChannelData()[0] >= 100)
+      .map((s) => ({ from: s.buffer!.getChannelData()[0], at: s.startTime }));
+
+  it('is ready for the first play when the song was already open', async () => {
+    vi.stubGlobal('fetch', async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) }));
+    const engine = openSong();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    engine.play();
+    expect(slices()[0].from).toBe(100);
+    expect(slices()[0].at).toBeCloseTo(0.06);
+  });
+
+  it('skips the measures that were taken out of the tab', async () => {
+    vi.stubGlobal('fetch', async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) }));
+    const engine = openSong(', skip: [2]');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    engine.play();
+    advanceTo(2.5);
+    expect(slices().map((s) => s.from)).toEqual([100, 500]);
+  });
+
+  it('joins in the middle of the measure when it is late, in time with the tab', async () => {
+    let arrive = () => {};
+    const file = new Promise<void>((resolve) => (arrive = resolve));
+    vi.stubGlobal('fetch', async () => {
+      await file;
+      return { ok: true, arrayBuffer: async () => new ArrayBuffer(8) };
+    });
+    openSong().play();
+    advanceTo(0.76);
+    expect(slices()).toEqual([]);
+    arrive();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    const [joined] = slices();
+    expect(joined.at).toBeGreaterThan(clock);
+    expect(joined.at).toBeLessThan(clock + 0.1);
+    // The song began at 0.06, one second into the "file" of 100 samples per second
+    expect(Math.abs(joined.from - (100 + (joined.at - 0.06) * 100))).toBeLessThanOrEqual(1);
+    advanceTo(2);
+    expect(slices()).toHaveLength(2);
+    expect(slices()[1].from).toBe(300);
+  });
+
+  it.each([
+    [120, 200],
+    [60, 400],
+  ])('plays each measure of the recording under its own bars at %s BPM', async (bpm, samples) => {
+    vi.stubGlobal('fetch', async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) }));
+    const engine = new AudioEngine();
+    engine.setDocument(
+      validateEpartYaml(
+        `${SONG}recording: { file: take.wav, bpm: 120, offset: 1 }\nmeasures:\n  - { notes: "C2/1" }\n  - { notes: "D2/1" }\n`,
+      ).document!,
+    );
+    engine.setCountIn(false);
+    engine.setBpm(bpm);
+    engine.play();
+    engine.stop();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    sources = [];
+    engine.play();
+    advanceTo((samples / 100) * 1.5);
+    const slices = sources.filter((s) => s.buffer && s.buffer.length >= samples);
+    // The "file" peaks around 950, and its bus brings that to a level that leaves the tab heard
+    const bus = slices[0].output!.output!.output!;
+    expect(bus.gain.value * 950).toBeCloseTo(0.3 * 0.8, 1);
+    expect(slices).toHaveLength(2);
+    // Beat 1 is one second into the recording, and a measure of it lasts two
+    expect(slices.map((s) => Math.round(s.buffer!.getChannelData()[0] / 10) * 10)).toEqual([100, 300]);
+    expect(slices[1].startTime - slices[0].startTime).toBeCloseTo(samples / 100);
+
+    // From the third beat of the second measure: four seconds in, with half a measure to go
+    engine.stop();
+    sources = [];
+    engine.seekMeasure(1, 2);
+    engine.play();
+    const [slice] = sources.filter((s) => s.buffer && s.buffer.length >= samples / 2);
+    expect(Math.round(slice.buffer!.getChannelData()[0] / 10) * 10).toBe(400);
+    expect(Math.round(slice.buffer!.length / 10) * 10).toBe(samples / 2);
+    expect(slice.startTime - clock).toBeCloseTo(0.06);
+    vi.unstubAllGlobals();
   });
 });

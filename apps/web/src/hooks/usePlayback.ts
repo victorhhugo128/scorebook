@@ -68,16 +68,19 @@ export interface UsePlaybackReturn {
   pause: () => void;
   stop: () => void;
   togglePlayPause: () => void;
-  seekMeasure: (measureIndex: number) => void;
+  /** Goes to a measure or, with a beat (in quarters), to a place inside it. */
+  seekMeasure: (measureIndex: number, beat?: number) => void;
 }
 
 const DEFAULT_MIXER: MixerState = {
   bass: 0.85,
   comp: 0.72,
   drums: 0.65,
+  recording: 0.8,
   muteBass: false,
   muteComp: false,
   muteDrums: false,
+  muteRecording: false,
 };
 
 export function usePlayback(
@@ -181,7 +184,13 @@ export function usePlayback(
     if (doc) lastStudyKeyRef.current = studyKey;
 
     const preservePlayback = !isNewStudy && Boolean(options.preservePlaybackOnDocChange);
+    const { currentMeasureIndex } = engine.getSnapshot();
+    const cuedBeat = engine.getCuedBeat();
     engine.setDocument(doc, { preservePlayback });
+    // An edit to the open study does not lose the place
+    if (!isNewStudy && engine.getStatus() !== 'playing') {
+      engine.seekMeasure(currentMeasureIndex, cuedBeat);
+    }
 
     if (doc) {
       const maxIdx = Math.max(0, doc.measures.length - 1);
@@ -370,10 +379,10 @@ export function usePlayback(
     setSnapshot(engine.getSnapshot());
   }, []);
 
-  const seekMeasure = useCallback((measureIndex: number) => {
+  const seekMeasure = useCallback((measureIndex: number, beat?: number) => {
     const engine = engineRef.current;
     if (!engine) return;
-    engine.seekMeasure(measureIndex);
+    engine.seekMeasure(measureIndex, beat);
     setSnapshot(engine.getSnapshot());
   }, []);
 

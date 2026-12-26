@@ -12,6 +12,15 @@ function hasSlideTechnique(event: ResolvedNoteEvent): boolean {
   return event.techniques.includes('/') || event.techniques.includes('\\');
 }
 
+type Position = NonNullable<ResolvedNoteEvent['position']>;
+
+/** "da casa 12 para a casa 7 na corda G" */
+function describeMove(from: Position, to: Position): string {
+  return from.string === to.string
+    ? `da casa ${from.fret} para a casa ${to.fret} na corda ${to.string}`
+    : `da casa ${from.fret} da corda ${from.string} para a casa ${to.fret} da corda ${to.string}`;
+}
+
 /** Widest comfortable distance, in semitones, between the thumb and the little finger: a ninth. */
 const MAX_HAND_SPAN = 14;
 /** Frets a chord may span, counting only pressed strings. */
@@ -31,11 +40,11 @@ function checkChordReach(
   let problem: string | null = null;
   if (isFretted) {
     const span = spread(tones.flatMap((t) => (t.position?.fret ? [t.position.fret] : [])));
-    if (span > MAX_CHORD_FRETS) problem = `spans ${span} frets`;
+    if (span > MAX_CHORD_FRETS) problem = `ocupa ${span} casas de distância`;
   } else {
     const span = spread(tones.flatMap((t) => (t.midi === undefined ? [] : [t.midi])));
-    if (tones.length > 5) problem = `has ${tones.length} notes in one hand`;
-    else if (span > MAX_HAND_SPAN) problem = `spans ${span} semitones in one hand`;
+    if (tones.length > 5) problem = `tem ${tones.length} notas na mesma mão`;
+    else if (span > MAX_HAND_SPAN) problem = `abre ${span} semitons na mesma mão`;
   }
   return problem
     ? {
@@ -45,8 +54,8 @@ function checkChordReach(
         line: measure.line,
         token: event.raw,
         tokenIndex: event.eventIndex,
-        message: `Measure ${measure.number}: chord "${event.raw}" ${problem}.`,
-        suggestion: 'Use a closer voicing or an inversion.',
+        message: `O acorde ${problem}.`,
+        suggestion: 'Aproxime as notas ou use uma inversão.',
       }
     : null;
 }
@@ -98,7 +107,8 @@ export function runErgonomicChecks(doc: EpartDocument): ValidationIssue[] {
           line: measure.line,
           token: ev.raw,
           tokenIndex: ev.eventIndex,
-          message: `Measure ${measure.number}: open string @${ev.position.string}0 should use finger :0 (or omit finger), found :${ev.finger}.`,
+          message: `A corda ${ev.position.string} solta está marcada com o dedo ${ev.finger}.`,
+          suggestion: 'Use :0 ou não marque o dedo.',
         });
       } else if (ev.position.fret > 0 && ev.finger === 0) {
         warnings.push({
@@ -108,7 +118,8 @@ export function runErgonomicChecks(doc: EpartDocument): ValidationIssue[] {
           line: measure.line,
           token: ev.raw,
           tokenIndex: ev.eventIndex,
-          message: `Measure ${measure.number}: fretted note @${ev.position.string}${ev.position.fret} cannot use open-string finger :0.`,
+          message: `A casa ${ev.position.fret} da corda ${ev.position.string} está marcada como corda solta.`,
+          suggestion: 'Marque um dedo, de :1 a :4.',
         });
       }
 
@@ -129,14 +140,12 @@ export function runErgonomicChecks(doc: EpartDocument): ValidationIssue[] {
               line: measure.line,
               token: ev.raw,
               tokenIndex: ev.eventIndex,
-              message: `Measure ${measure.number}: sudden ${fretDelta}-fret jump (@${prevPlayed.position.string}${prevFret} -> @${ev.position.string}${currFret}) in fast 16th notes without slide ([/] or [\\]).`,
-              suggestion: 'Consider keeping the passage in one hand position or marking a slide.',
+              message: `Salto rápido de ${fretDelta} casas: ${describeMove(prevPlayed.position, ev.position)}.`,
+              suggestion: 'Toque as duas notas na mesma região do braço ou use um slide.',
             });
           }
           // 3. Wide hand stretch > 4 frets in consecutive fast notes without slide
           else if (fretDelta > 4 && prevPlayed.durationBeats <= 0.5 && !slideMarked) {
-            const minFret = Math.min(prevFret, currFret);
-            const lowRegisterNote = minFret <= 5 ? ' (especially wide in lower frets)' : '';
             warnings.push({
               severity: 'warning',
               code: 'ERGONOMIC_STRETCH',
@@ -144,8 +153,8 @@ export function runErgonomicChecks(doc: EpartDocument): ValidationIssue[] {
               line: measure.line,
               token: ev.raw,
               tokenIndex: ev.eventIndex,
-              message: `Measure ${measure.number}: wide ${fretDelta}-fret stretch between @${prevPlayed.position.string}${prevFret} and @${ev.position.string}${currFret}${lowRegisterNote}.`,
-              suggestion: 'Use an adjacent string in the same position or plan a deliberate position shift.',
+              message: `Troca de posição rápida, de ${fretDelta} casas: ${describeMove(prevPlayed.position, ev.position)}.`,
+              suggestion: 'Procure a nota em outra corda, mais perto da mão, ou treine a troca devagar.',
             });
           }
 
@@ -176,8 +185,8 @@ export function runErgonomicChecks(doc: EpartDocument): ValidationIssue[] {
                 line: measure.line,
                 token: ev.raw,
                 tokenIndex: ev.eventIndex,
-                message: `Measure ${measure.number}: inconsistent fingering on string ${ev.position.string} (@${prevPlayed.position.string}${prevFret}:${prevPlayed.finger} -> @${ev.position.string}${currFret}:${ev.finger}).`,
-                suggestion: 'Use 1-finger-per-fret order (higher fret -> higher finger number) within the same box.',
+                message: `Dedos cruzados: ${describeMove(prevPlayed.position, ev.position)}, com o dedo ${prevPlayed.finger} e depois o ${ev.finger}.`,
+                suggestion: 'Use um dedo por casa: quanto mais alta a casa, maior o número do dedo.',
               });
             } else if (
               (ascendingFret && ascendingFinger && currFret - prevFret > ev.finger - prevPlayed.finger + 1) ||
@@ -191,8 +200,8 @@ export function runErgonomicChecks(doc: EpartDocument): ValidationIssue[] {
                 line: measure.line,
                 token: ev.raw,
                 tokenIndex: ev.eventIndex,
-                message: `Measure ${measure.number}: awkward finger stretch on string ${ev.position.string} (@${prevPlayed.position.string}${prevFret}:${prevPlayed.finger} -> @${ev.position.string}${currFret}:${ev.finger}).`,
-                suggestion: 'Assign fingers proportionally to fret spacing (e.g. :1 -> :4 for a 3-fret span).',
+                message: `Dedos muito abertos: ${describeMove(prevPlayed.position, ev.position)}, com o dedo ${prevPlayed.finger} e depois o ${ev.finger}.`,
+                suggestion: 'Use dedos na mesma distância das casas; três casas adiante, do dedo 1 para o 4.',
               });
             }
           }

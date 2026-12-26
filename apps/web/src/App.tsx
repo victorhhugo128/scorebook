@@ -1,13 +1,23 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { EpartDocument } from '@epart/core';
+import {
+  measureTicks,
+  noteAt,
+  readNoteLine,
+  TICKS_PER_QUARTER,
+  type EpartDocument,
+} from '@epart/core';
 import { DiagnosticsPanel } from './components/DiagnosticsPanel';
 import { FretboardView } from './components/FretboardView';
 import { KeyboardView } from './components/KeyboardView';
 import { LibraryPage } from './components/LibraryPage';
 import { LiveLab } from './components/LiveLab';
+import { NoteReviewPanel } from './components/NoteReviewPanel';
 import { PrintSheet, type PrintJob } from './components/PrintSheet';
 import { ProgressPage } from './components/ProgressPage';
-import { ScoreView } from './components/ScoreView';
+import { RecordingForm } from './components/RecordingForm';
+import { RepertoirePage } from './components/RepertoirePage';
+import { ScoreView, type NotePick } from './components/ScoreView';
+import { SongInfo } from './components/SongInfo';
 import { StudyChat } from './components/StudyChat';
 import { StudyDrawer } from './components/StudyDrawer';
 import { StudyGenerator } from './components/StudyGenerator';
@@ -15,6 +25,7 @@ import { StudyHeader } from './components/StudyHeader';
 import { ChangeToast, TopBar, UndoToast } from './components/TopBar';
 import { TransportBar } from './components/TransportBar';
 import { useAiEffort } from './hooks/useAiEffort';
+import { useNoteReview } from './hooks/useNoteReview';
 import { usePlayback } from './hooks/usePlayback';
 import { usePractice } from './hooks/usePractice';
 import { useProgress } from './hooks/useProgress';
@@ -32,6 +43,8 @@ import {
 import { favoriteIds, toggleFavorite } from './practice-data';
 import { practiceStore } from './practice-store';
 import { loopAfterClick } from './loop-selection';
+import { isSong } from './repertoire';
+import { REVIEW_SHORTCUTS } from './review-shortcuts';
 import type { ScaffoldingSettings, StudyEntry } from './types/studies';
 
 const SCAFFOLDING_STORAGE_KEY = 'epart-scaffolding-v1';
@@ -76,6 +89,7 @@ export function App() {
     studies,
     updatedAt,
     lastChangeLabel,
+    refresh,
     saveStudy,
     updateStudy,
     deleteStudy,
@@ -88,6 +102,7 @@ export function App() {
   const [lab, setLab] = useState(createInitialLiveLabState);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
   const [scaffolding, setScaffolding] = useState<ScaffoldingSettings>(loadScaffolding);
   const [aiEffort, setAiEffort] = useAiEffort();
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -105,8 +120,9 @@ export function App() {
   const isLabMode = route.page === 'live-lab';
   const isLibrary = route.page === 'library';
   const hasPlayer = isLabMode || route.page === 'practice';
-  const isLibraryRef = useRef(isLibrary);
-  isLibraryRef.current = isLibrary;
+  const isRepertoire = route.page === 'repertoire';
+  const pageRef = useRef(route.page);
+  pageRef.current = route.page;
 
   // The address names the study; other pages, and addresses that lead nowhere, keep the last one
   const indexOfStudy = (id: string | null) => studies.findIndex((s) => s.id === id);
@@ -114,6 +130,12 @@ export function App() {
   const selectedIndex = routeIndex >= 0 ? routeIndex : Math.max(0, indexOfStudy(lastStudyId));
   const selectedEntry: StudyEntry | null = studies[selectedIndex] ?? null;
   const selectedId = selectedEntry?.id ?? null;
+  const songs = useMemo(() => studies.filter(isSong), [studies]);
+  const ownStudies = useMemo(() => studies.filter((entry) => !isSong(entry)), [studies]);
+  const selectedIsSong = selectedEntry !== null && isSong(selectedEntry);
+  /** The list the open study belongs to, to go through with the arrows. */
+  const siblings = selectedIsSong ? songs : ownStudies;
+  const siblingIndex = siblings.findIndex((s) => s.id === selectedId);
 
   // Fixes addresses with no study, or with one that is gone
   useEffect(() => {
@@ -165,7 +187,10 @@ export function App() {
 
   const playback = usePlayback(activeDocument, activeStudyKey, {
     onLoopWrap: handleLoopWrap,
-    preservePlaybackOnDocChange: isLabMode && !labRestartRef.current,
+    // Changes to a song, or to a note under review, are heard without stopping the music
+    preservePlaybackOnDocChange: isLabMode
+      ? !labRestartRef.current
+      : reviewOpen || selectedIsSong,
     rememberSettings: !isLabMode,
   });
   const isPlaying = playback.snapshot.status === 'playing';
@@ -233,8 +258,8 @@ export function App() {
       let nextSelectedId: string | null = null;
       if (isDeletingCurrent) {
         playback.stop();
-        const neighbour = studies[selectedIndex + 1] ?? studies[selectedIndex - 1];
-        nextSelectedId = neighbour?.id ?? null;
+        const neighbour = siblings[siblingIndex + 1] ?? siblings[siblingIndex - 1];
+        nextSelectedId = (neighbour ?? studies.find((s) => s.id !== entry.id))?.id ?? null;
       }
 
       const res = await deleteStudy(entry);
@@ -253,7 +278,7 @@ export function App() {
         }
       }
     },
-    [deleteStudy, isLabMode, navigate, playback, route.page, selectedId, selectedIndex, studies],
+    [deleteStudy, isLabMode, navigate, playback, route.page, selectedId, siblingIndex, siblings, studies],
   );
 
   const handleUndoDelete = async (deleted: DeletedStudy) => {
@@ -357,6 +382,63 @@ export function App() {
     });
   }, [activeDocument, playback]);
 
+  const review = useNoteReview(selectedEntry, isLabMode ? null : activeDocument, updateStudy);
+  const canReview =
+    hasLocalServer &&
+    route.page === 'practice' &&
+    activeDocument !== null &&
+    activeDocument.instrumentProfile.strings.length > 0 &&
+    activeDocument.measures.some((m) => m.events.length > 0);
+  const isReviewing = canReview && reviewOpen;
+
+  /** Takes the music to where a note begins, letting go of a loop that leaves it out. */
+  const seekNote = (tick: number) => {
+    if (!activeDocument) return;
+    const size = measureTicks(activeDocument.time);
+    const index = Math.floor(tick / size);
+    const { enabled, startMeasure, endMeasure } = playback.loop;
+    if (enabled && (index < startMeasure || index > endMeasure)) handleResetLoop();
+    playback.seekMeasure(index, (tick % size) / TICKS_PER_QUARTER);
+  };
+
+  const pickNote = (tick: number, pick: NotePick) => {
+    if (!activeDocument) return;
+    if (pick === 'toggle') return review.toggle(tick);
+    if (pick === 'range') return review.selectTo(tick);
+    review.select(tick);
+    // The click may fall on the end of a tied note
+    seekNote(noteAt(readNoteLine(activeDocument), tick)?.start ?? tick);
+  };
+
+  // An edit may move the note, and confirming it goes on to the next one
+  const reviewedStart = isReviewing ? review.spans[0]?.start : undefined;
+  useEffect(() => {
+    if (reviewedStart !== undefined && !isPlaying) seekNote(reviewedStart);
+    // Not when the music stops, which would bring it back to the note
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reviewedStart]);
+
+  const goToNote = (tick: number) => {
+    if (!activeDocument) return;
+    review.select(tick);
+    const index = Math.floor(tick / measureTicks(activeDocument.time));
+    if (!isPlaying) seekNote(tick);
+    window.document
+      .querySelector(`.score-card [data-measure="${index}"]`)
+      ?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  };
+
+  const listenToNote = () => {
+    const { spans } = review;
+    if (!activeDocument || spans.length === 0) return;
+    const size = measureTicks(activeDocument.time);
+    const startMeasure = Math.floor(Math.min(...spans.map((s) => s.start)) / size);
+    const endMeasure = Math.floor((Math.max(...spans.map((s) => s.start + s.length)) - 1) / size);
+    playback.setLoop({ enabled: true, startMeasure, endMeasure });
+    playback.stop();
+    playback.play(startMeasure, { skipCountIn: true });
+  };
+
   const activeMeasure = activeDocument?.measures[playback.snapshot.currentMeasureIndex];
   const activeChord = playback.snapshot.activeChord ?? activeMeasure?.chords[0];
 
@@ -408,6 +490,16 @@ export function App() {
         loopEnd={playback.loop.endMeasure}
         onMeasureClick={handleMeasureClick}
         onResetLoop={handleResetLoop}
+        review={
+          isReviewing
+            ? {
+                selected: review.spans,
+                onSelect: pickNote,
+                step: review.step,
+                onMove: (starts, ticks) => void review.move(starts, ticks),
+              }
+            : undefined
+        }
       />
     </>
   );
@@ -447,7 +539,7 @@ export function App() {
           {/* Stays mounted, to keep its filters and a study the AI may still be writing */}
           <LibraryPage
             active={isLibrary}
-            studies={studies}
+            studies={ownStudies}
             selectedId={selectedId}
             progress={progress}
             favorites={favorites}
@@ -462,11 +554,31 @@ export function App() {
                   onSave={(title, yaml) => saveStudy(uniqueStudyTitle(title), yaml)}
                   onCreated={(filename) => {
                     // Never pull the player out of what they moved on to
-                    if (!isLibraryRef.current) return;
+                    if (pageRef.current !== 'library') return;
                     navigate({
                       page: 'practice',
                       studyId: filename.replace(/\.epart\.yaml$/i, ''),
                     });
+                  }}
+                />
+              )
+            }
+          />
+
+          {/* Stays mounted too, for the transcription that may be under way */}
+          <RepertoirePage
+            active={isRepertoire}
+            songs={songs}
+            selectedId={selectedId}
+            progress={progress}
+            recorder={
+              hasLocalServer && (
+                <RecordingForm
+                  onCreated={async (songId) => {
+                    await refresh();
+                    if (pageRef.current !== 'repertoire') return;
+                    setReviewOpen(true);
+                    navigate({ page: 'practice', studyId: songId });
                   }}
                 />
               )
@@ -503,14 +615,16 @@ export function App() {
                   <StudyHeader
                     key={selectedEntry.id}
                     entry={selectedEntry}
-                    previous={studies[selectedIndex - 1] ?? null}
-                    next={studies[selectedIndex + 1] ?? null}
+                    previous={siblings[siblingIndex - 1] ?? null}
+                    next={siblings[siblingIndex + 1] ?? null}
                     progress={progress[selectedEntry.id]}
                     favorite={favorites.includes(selectedEntry.id)}
                     onToggleFavorite={() => handleToggleFavorite(selectedEntry.id)}
                     onOpenList={() => setDrawerOpen(true)}
                     chatOpen={chatOpen}
                     onToggleChat={hasLocalServer ? () => setChatOpen((v) => !v) : undefined}
+                    reviewOpen={isReviewing}
+                    onToggleReview={canReview ? () => setReviewOpen((v) => !v) : undefined}
                     onExportPdf={activeDocument ? () => handleExportPdf(activeDocument) : undefined}
                     onDelete={hasLocalServer ? () => handleDeleteStudy(selectedEntry) : undefined}
                     deleting={deletingId === selectedEntry.id}
@@ -520,6 +634,23 @@ export function App() {
                     errors={selectedEntry.validation.errors}
                     warnings={selectedEntry.validation.warnings}
                   />
+                  {selectedIsSong && activeDocument && hasLocalServer && (
+                    <SongInfo
+                      key={`info-${selectedEntry.id}`}
+                      song={selectedEntry}
+                      document={activeDocument}
+                      onUpdate={updateStudy}
+                    />
+                  )}
+                  {isReviewing && (
+                    <NoteReviewPanel
+                      document={activeDocument}
+                      review={review}
+                      onGoTo={goToNote}
+                      onListen={listenToNote}
+                      onClose={() => setReviewOpen(false)}
+                    />
+                  )}
                   {practiceViews}
                 </>
               ) : (
@@ -545,7 +676,7 @@ export function App() {
         </div>
 
         {drawerOpen && (
-          <StudyDrawer studies={studies} selectedId={selectedId} onClose={closeDrawer} />
+          <StudyDrawer studies={siblings} selectedId={selectedId} onClose={closeDrawer} />
         )}
       </div>
 
@@ -571,7 +702,7 @@ export function App() {
           onPlay={() => playback.play()}
           onPause={() => playback.pause()}
           onStop={() => playback.stop()}
-          extraShortcuts={isLabMode ? LAB_SHORTCUTS : undefined}
+          extraShortcuts={isLabMode ? LAB_SHORTCUTS : isReviewing ? REVIEW_SHORTCUTS : undefined}
         />
       )}
 

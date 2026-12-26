@@ -1,0 +1,240 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  addNote,
+  editNotes,
+  measureTicks,
+  moveNotes,
+  noteAt,
+  NoteEditError,
+  pasteNotes,
+  readNoteLine,
+  removeMeasures,
+  restAt,
+  reviewMarks,
+  type EpartDocument,
+  type LineNote,
+  type NoteEdit,
+  type NoteStep,
+} from '@epart/core';
+import type { StudyEntry } from '../types/studies';
+import type { UpdateStudyResponse } from './useStudies';
+
+interface Change {
+  before: string;
+  after: string;
+  /** What was selected before the change, to go back to when it is undone. */
+  selected: readonly number[];
+}
+
+/** A stretch of the music, in ticks since the beginning. */
+export type Span = Pick<LineNote, 'start' | 'length'>;
+
+export interface NoteReview {
+  /** The selected notes, in the order they were picked. */
+  notes: readonly LineNote[];
+  /** The selected rest, when there are no notes selected. */
+  rest: Span | null;
+  /** Whatever is selected, the notes or the rest. */
+  spans: readonly Span[];
+  /** Starts of the notes still to be checked. */
+  marks: number[];
+  busy: boolean;
+  error: string | null;
+  select: (tick: number) => void;
+  /** Adds a note to the selected ones, or takes it out. */
+  toggle: (tick: number) => void;
+  /** Selects everything from the first note that was picked to this one. */
+  selectTo: (tick: number) => void;
+  /** Next note to be checked after the selected ones, going around at the end. */
+  nextMark: number | null;
+  apply: (edit: NoteEdit) => Promise<void>;
+  /** Puts a note in place of the selected rest. */
+  add: () => Promise<void>;
+  /** How far the arrows take a note, and the places where a dragged one can be dropped. */
+  step: NoteStep;
+  setStep: (step: NoteStep) => void;
+  /** Takes notes, selected or not, to another place of the music, and selects them. */
+  move: (starts: readonly number[], ticks: number) => Promise<void>;
+  /** The measures where what is selected starts, in order. */
+  measures: readonly number[];
+  /** Takes these measures out of the music. Undefined when there would be none left. */
+  dropMeasures?: () => Promise<void>;
+  /** The notes that were copied, ready to be pasted. */
+  copied: readonly LineNote[];
+  copy: () => void;
+  /** Puts the copied notes from the first selected note, or from the selected rest, onwards. */
+  paste: () => Promise<void>;
+  /** Undefined when there is nothing to undo. */
+  undo?: () => Promise<void>;
+}
+
+const sameText = (a: string, b: string) => a.replace(/\r\n/g, '\n') === b.replace(/\r\n/g, '\n');
+
+/** Selection and changes of single notes in the open study, each one saved to its file. */
+export function useNoteReview(
+  entry: StudyEntry | null,
+  doc: EpartDocument | null,
+  onUpdate: (relativePath: string, yaml: string, expected: string) => Promise<UpdateStudyResponse>,
+): NoteReview {
+  const [selected, setSelected] = useState<readonly number[]>([]);
+  const [history, setHistory] = useState<Change[]>([]);
+  const [copied, setCopied] = useState<readonly LineNote[]>([]);
+  const [step, setStep] = useState<NoteStep>('sixteenth');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const id = entry?.id;
+  useEffect(() => {
+    setSelected([]);
+    setHistory([]);
+    setCopied([]);
+    setError(null);
+  }, [id]);
+
+  const line = useMemo(() => (doc ? readNoteLine(doc) : []), [doc]);
+  const marks = useMemo(() => (doc ? reviewMarks(doc) : []), [doc]);
+  const notes = useMemo(
+    () => [...new Set(selected.flatMap((tick) => noteAt(line, tick) ?? []))],
+    [line, selected],
+  );
+
+  const rest = useMemo(
+    () => (doc && notes.length === 0 && selected.length > 0 && restAt(doc, selected[0])) || null,
+    [doc, notes, selected],
+  );
+  const spans = useMemo(() => (rest ? [rest] : notes), [rest, notes]);
+
+  const starts = spans.map((span) => span.start);
+  const lastStart = Math.max(-1, ...starts);
+  const nextMark =
+    marks.find((m) => m > lastStart) ?? marks.find((m) => !starts.includes(m)) ?? null;
+
+  const save = async (yaml: string, expected: string): Promise<boolean> => {
+    if (!entry) return false;
+    setBusy(true);
+    const saved = await onUpdate(entry.relativePath, yaml, expected);
+    setBusy(false);
+    setError(saved.ok ? null : (saved.error ?? 'Não foi possível salvar.'));
+    return saved.ok;
+  };
+
+  /** Saves a change and selects what it says. */
+  const commit = async (
+    change: (yaml: string, doc: EpartDocument) => { yaml: string; starts: readonly number[] },
+  ) => {
+    if (!entry || !doc || busy) return;
+    const before = entry.rawYaml;
+    try {
+      const { yaml: after, starts: settled } = change(before, doc);
+      if (after !== before) {
+        if (!(await save(after, before))) return;
+        setHistory((prev) => [...prev, { before, after, selected }]);
+      }
+      setSelected(settled);
+    } catch (e) {
+      if (!(e instanceof NoteEditError)) throw e;
+      setError(e.message);
+    }
+  };
+
+  const apply = async (edit: NoteEdit) => {
+    if (notes.length === 0) return;
+    await commit((yaml, current) => {
+      const changed = editNotes(yaml, current, starts, edit);
+      return edit.type === 'confirm' && nextMark !== null
+        ? { ...changed, starts: [nextMark] }
+        : changed;
+    });
+  };
+
+  const add = async () => {
+    if (rest) await commit((yaml, current) => addNote(yaml, current, rest.start, step));
+  };
+
+  const move = (from: readonly number[], ticks: number) =>
+    commit((yaml, current) => moveNotes(yaml, current, from, ticks, step));
+
+  const size = doc ? measureTicks(doc.time) : 1;
+  const measures = [...new Set(starts.map((start) => Math.floor(start / size)))].sort(
+    (a, b) => a - b,
+  );
+  const canDrop = doc !== null && measures.length > 0 && measures.length < doc.measures.length;
+  const dropMeasures = () =>
+    commit((yaml, current) => removeMeasures(yaml, current, measures));
+
+  const copy = () => {
+    if (notes.length > 0) setCopied(notes);
+  };
+
+  const paste = async () => {
+    if (copied.length === 0 || starts.length === 0) return;
+    await commit((yaml, current) => pasteNotes(yaml, current, Math.min(...starts), copied));
+  };
+
+  const last = history[history.length - 1];
+  const canUndo = last && entry && sameText(last.after, entry.rawYaml);
+  const undo = async () => {
+    if (busy || !(await save(last.before, last.after))) return;
+    setHistory((prev) => prev.slice(0, -1));
+    setSelected(last.selected);
+  };
+
+  const select = useCallback((tick: number) => {
+    setError(null);
+    setSelected([tick]);
+  }, []);
+
+  const toggle = useCallback(
+    (tick: number) => {
+      const note = noteAt(line, tick);
+      if (!note) return;
+      setError(null);
+      setSelected((prev) => {
+        const others = prev.filter((other) => noteAt(line, other) !== note);
+        return others.length < prev.length ? others : [...prev, tick];
+      });
+    },
+    [line],
+  );
+
+  const selectTo = useCallback(
+    (tick: number) => {
+      const note = noteAt(line, tick);
+      if (!note) return;
+      setError(null);
+      setSelected((prev) => {
+        const anchor = (prev.length > 0 && noteAt(line, prev[0])) || note;
+        const from = Math.min(anchor.start, note.start);
+        const to = Math.max(anchor.start, note.start);
+        const others = line.filter((n) => n !== anchor && n.start >= from && n.start <= to);
+        // The anchor stays first, so another click makes the range longer or shorter
+        return [anchor, ...others].map((n) => n.start);
+      });
+    },
+    [line],
+  );
+
+  return {
+    notes,
+    rest,
+    spans,
+    marks,
+    busy,
+    error,
+    select,
+    toggle,
+    selectTo,
+    nextMark,
+    apply,
+    add,
+    step,
+    setStep,
+    move,
+    measures,
+    dropMeasures: canDrop ? dropMeasures : undefined,
+    copied,
+    copy,
+    paste,
+    undo: canUndo ? undo : undefined,
+  };
+}

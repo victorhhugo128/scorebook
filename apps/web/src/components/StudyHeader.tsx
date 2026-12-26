@@ -8,6 +8,7 @@ import {
   studyTitle,
 } from '../library';
 import { progressSummary, type StudyProgress } from '../progress';
+import { filePath, isSong } from '../repertoire';
 import { routeHref } from '../routes';
 import type { StudyEntry } from '../types/studies';
 import { DeleteConfirm } from './DeleteConfirm';
@@ -27,6 +28,9 @@ export interface StudyHeaderProps {
   /** Undefined when there is no local server to talk to the AI. */
   onToggleChat?: () => void;
   chatOpen: boolean;
+  /** Undefined when the notes cannot be edited one by one. */
+  onToggleReview?: () => void;
+  reviewOpen: boolean;
   /** Undefined when the study has errors and there is no score to export. */
   onExportPdf?: () => void;
   /** Undefined when there is no local server to delete files. */
@@ -63,6 +67,8 @@ export const StudyHeader: React.FC<StudyHeaderProps> = ({
   onOpenList,
   onToggleChat,
   chatOpen,
+  onToggleReview,
+  reviewOpen,
   onExportPdf,
   onDelete,
   deleting,
@@ -80,7 +86,8 @@ export const StudyHeader: React.FC<StudyHeaderProps> = ({
         compLabel(doc),
         ...(doc.level ? [LEVEL_LABELS[doc.level]] : []),
       ].join(' · ')
-    : entry.relativePath;
+    : filePath(entry.relativePath);
+  const kind = isSong(entry) ? 'música' : 'estudo';
 
   return (
     <header className="page-header">
@@ -89,12 +96,12 @@ export const StudyHeader: React.FC<StudyHeaderProps> = ({
           type="button"
           className="btn btn-quiet btn-icon"
           onClick={onOpenList}
-          title="Trocar de estudo"
+          title={`Trocar de ${kind}`}
         >
           <Icon name="menu" />
         </button>
-        <StudyLink entry={previous} icon="previous" label="Estudo anterior" />
-        <StudyLink entry={next} icon="next" label="Próximo estudo" />
+        <StudyLink entry={previous} icon="previous" label={isSong(entry) ? 'Música anterior' : 'Estudo anterior'} />
+        <StudyLink entry={next} icon="next" label={isSong(entry) ? 'Próxima música' : 'Próximo estudo'} />
       </div>
 
       <div className="page-header-text">
@@ -122,6 +129,17 @@ export const StudyHeader: React.FC<StudyHeaderProps> = ({
             Exportar PDF
           </button>
         )}
+        {onToggleReview && (
+          <button
+            type="button"
+            className={`btn${reviewOpen ? ' is-open' : ''}`}
+            aria-expanded={reviewOpen}
+            onClick={onToggleReview}
+          >
+            <Icon name="check" />
+            Revisar notas
+          </button>
+        )}
         {onToggleChat && (
           <button
             type="button"
@@ -141,7 +159,7 @@ export const StudyHeader: React.FC<StudyHeaderProps> = ({
             trigger={<Icon name="more" />}
           >
             <div className="menu-list">
-              <span className="menu-path">data/studies/{entry.relativePath}</span>
+              <span className="menu-path">{filePath(entry.relativePath)}</span>
               {confirming ? (
                 <DeleteConfirm
                   busy={deleting}
@@ -155,7 +173,7 @@ export const StudyHeader: React.FC<StudyHeaderProps> = ({
                   onClick={() => setConfirming(true)}
                 >
                   <Icon name="trash" />
-                  Deletar {doc?.mode === 'backing' ? 'track' : 'estudo'}
+                  Deletar {doc?.mode === 'backing' ? 'track' : kind}
                 </button>
               )}
             </div>

@@ -122,23 +122,46 @@ export function filterStudies(
     if (filters.favoritesOnly && !favorites.includes(entry.id)) return false;
     if (words.length === 0) return true;
     const haystack = normalize(
-      [entry.relativePath, studyTitle(entry), ...(doc ? [studySummary(doc), studyDetails(doc)] : [])].join(
-        ' ',
-      ),
+      [
+        entry.relativePath,
+        studyTitle(entry),
+        ...(doc ? [doc.artist ?? '', studySummary(doc), studyDetails(doc)] : []),
+      ].join(' '),
     );
     return words.every((word) => haystack.includes(word));
   });
 }
 
+const reuse = <T>(old: T, next: T): T =>
+  JSON.stringify(old) === JSON.stringify(next) ? old : next;
+
+/** Keeps the measures an edit did not touch, so that only the others are drawn again. */
+export function reuseMeasures(old: StudyEntry | undefined, next: StudyEntry): StudyEntry {
+  const before = old?.validation.document;
+  const after = next.validation.document;
+  if (!before || !after) return next;
+  const document = {
+    ...after,
+    time: reuse(before.time, after.time),
+    instrumentProfile: reuse(before.instrumentProfile, after.instrumentProfile),
+    measures: after.measures.map((measure, i) => reuse(before.measures[i], measure)),
+  };
+  return { ...next, validation: { ...next.validation, document } };
+}
+
 /**
  * Keeps the entries whose file did not change, so a reload of the list does not look like an edit
- * of the open study, which would stop the music.
+ * of the open study, which would stop the music. `prepare` is applied to the others.
  */
-export function reuseUnchanged(previous: StudyEntry[], next: StudyEntry[]): StudyEntry[] {
+export function reuseUnchanged(
+  previous: StudyEntry[],
+  next: StudyEntry[],
+  prepare: (entry: StudyEntry) => StudyEntry = (entry) => entry,
+): StudyEntry[] {
   const known = new Map(previous.map((entry) => [entry.id, entry]));
   return next.map((entry) => {
     const old = known.get(entry.id);
-    return old && old.rawYaml === entry.rawYaml ? old : entry;
+    return old && old.rawYaml === entry.rawYaml ? old : reuseMeasures(old, prepare(entry));
   });
 }
 

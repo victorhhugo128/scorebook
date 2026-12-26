@@ -124,6 +124,9 @@ export const TransportBar: React.FC<TransportBarProps> = ({
       available: document?.backing.comp !== 'none',
     },
     { name: 'Ritmo', level: 'drums', mute: 'muteDrums', available: true },
+    ...(document?.recording
+      ? [{ name: 'Gravação', level: 'recording', mute: 'muteRecording', available: true } as const]
+      : []),
   ] as const;
 
   // What is switched on inside each panel, so nothing acts unseen

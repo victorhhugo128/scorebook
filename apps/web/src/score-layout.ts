@@ -1,4 +1,4 @@
-import type { EpartDocument, ResolvedMeasure } from '@epart/core';
+import { TICKS_PER_QUARTER, toTicks, type EpartDocument, type ResolvedMeasure, type ResolvedNoteEvent } from '@epart/core';
 import type { ScaffoldingSettings } from './types/studies';
 
 export interface PlacedMeasure {
@@ -15,6 +15,73 @@ export function showsAsChart(doc: EpartDocument, scaffolding: ScaffoldingSetting
   const hasWrittenNotes = doc.measures.some((m) => m.events.length > 0);
   const showTab = scaffolding.showTab && doc.instrumentProfile.strings.length > 0;
   return !hasWrittenNotes || (!scaffolding.showScore && !showTab);
+}
+
+/** What three equal triplet notes add up to, from 32nds to half notes, in ticks. */
+const TRIPLET_GROUPS = [12, 24, 48, 96, 192];
+
+/** Complete triplet groups, of three equal notes or uneven as in a shuffle, as event indices. */
+export function findTriplets(
+  events: ReadonlyArray<Pick<ResolvedNoteEvent, 'duration'>>,
+): number[][] {
+  const groups: number[][] = [];
+  let from = 0;
+  while (from < events.length) {
+    let ticks = 0;
+    let to = from;
+    while (events[to]?.duration.triplet && !TRIPLET_GROUPS.includes(ticks)) {
+      ticks += toTicks(events[to].duration.beats);
+      to++;
+    }
+    if (TRIPLET_GROUPS.includes(ticks)) {
+      groups.push(Array.from({ length: to - from }, (_, i) => from + i));
+      from = to;
+    } else {
+      from++;
+    }
+  }
+  return groups;
+}
+
+/** Where a place of a measure is drawn: ticks since the barline, and pixels. */
+export interface PlacedTick {
+  tick: number;
+  x: number;
+}
+
+/** Reads a line drawn through some points, which go up on both axes. */
+function follow(points: readonly PlacedTick[], from: 'tick' | 'x', value: number): number {
+  const to = from === 'tick' ? 'x' : 'tick';
+  if (points.length === 0) return 0;
+  if (value <= points[0][from]) return points[0][to];
+  for (let i = 1; i < points.length; i++) {
+    const [a, b] = [points[i - 1], points[i]];
+    if (value > b[from] || b[from] <= a[from]) continue;
+    return a[to] + ((value - a[from]) / (b[from] - a[from])) * (b[to] - a[to]);
+  }
+  return points[points.length - 1][to];
+}
+
+/** The place of the measure under a pixel. Figures are not spaced by time, only between them. */
+export const tickAtX = (points: readonly PlacedTick[], x: number) => follow(points, 'x', x);
+
+/** Where a place of the measure would be drawn. */
+export const xAtTick = (points: readonly PlacedTick[], tick: number) => follow(points, 'tick', tick);
+
+const FRACTIONS: Record<number, string> = {
+  0: '',
+  0.25: '¼',
+  0.33: '⅓',
+  0.5: '½',
+  0.67: '⅔',
+  0.75: '¾',
+};
+
+/** The beat of a place of the measure, as in "2½"; without the fraction when it has no sign. */
+export function beatLabel(tick: number, beatUnitQuarter: number): string {
+  const beats = tick / (beatUnitQuarter * TICKS_PER_QUARTER);
+  const whole = Math.floor(beats);
+  return `${whole + 1}${FRACTIONS[Number((beats - whole).toFixed(2))] ?? ''}`;
 }
 
 /** Splits the music in rows that fit the width; the busier the measures, the fewer per row. */
