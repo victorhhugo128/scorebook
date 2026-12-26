@@ -28,6 +28,12 @@ describe('shortcutEdit', () => {
     expect(shortcutEdit('Backspace', false, 'sixteenth')).toEqual({ type: 'remove' });
   });
 
+  it('swaps hammered notes and slides, also with Caps Lock on', () => {
+    expect(shortcutEdit('t', false, 'sixteenth')).toEqual({ type: 'swapLegato' });
+    expect(shortcutEdit('T', false, 'sixteenth')).toEqual({ type: 'swapLegato' });
+    expect(shortcutEdit('T', true, 'sixteenth')).toBeNull();
+  });
+
   it('leaves other keys alone', () => {
     expect(shortcutEdit('a', false, 'sixteenth')).toBeNull();
     expect(shortcutEdit('Delete', true, 'sixteenth')).toBeNull();

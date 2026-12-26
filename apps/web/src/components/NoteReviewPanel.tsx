@@ -103,6 +103,14 @@ function attackOf({ techniques }: LineNote): Attack {
   return techniques.includes('P') ? 'pop' : linkOf(techniques);
 }
 
+/** What the button that changes hammered notes for slid ones says; null when there are none. */
+function swapLabel(notes: readonly LineNote[]): string | null {
+  const links = new Set(notes.flatMap((note) => linkOf(note.techniques) ?? []));
+  if (links.size === 0) return null;
+  if (links.size > 1) return 'Trocar ligada e slide';
+  return links.has('legato') ? 'Trocar para slide' : 'Trocar para ligada';
+}
+
 type EditButton = [text: string, title: string, edit: NoteEdit, isOn?: boolean];
 
 const EditGroup: React.FC<{
@@ -155,6 +163,7 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
   const length = lengths.size === 1 ? notes[0].length : 0;
   const isTied = notes.some((note) => tiedStarts(doc, note).length > 0);
   const place = single?.position && `${single.position.string}${single.position.fret}`;
+  const swap = swapLabel(notes);
   const isDead = notes.every((note) => note.kind === 'ghost');
 
   // A list keeps the focus after the mouse picks something, and would take the next arrow keys
@@ -205,6 +214,7 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
       }
       const change = notes.length > 0 ? shortcutEdit(e.key, e.shiftKey, by) : null;
       if (!change || (change.type === 'pitch' && !canChangePitch)) return;
+      if (change.type === 'swapLegato' && !swap) return;
       e.preventDefault();
       edit(change);
     };
@@ -556,6 +566,18 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
             ]}
             onEdit={edit}
           />
+          {swap && (
+            <button
+              type="button"
+              className="btn"
+              disabled={busy}
+              title="Os dois soam parecidos; troca um pelo outro sem mudar mais nada (T)"
+              onClick={() => edit({ type: 'swapLegato' })}
+            >
+              <Icon name="swap" />
+              {swap}
+            </button>
+          )}
         </div>
       )}
       {error && (

@@ -7,6 +7,7 @@ export const REVIEW_SHORTCUTS: ReadonlyArray<readonly [keys: string, action: str
   ['Shift + ↑ / ↓', 'Uma oitava acima ou abaixo'],
   ['← / →', 'Mover a nota um passo'],
   ['Arrastar a nota', 'Levar para outro tempo (Esc cancela)'],
+  ['T', 'Trocar ligada por slide, ou slide por ligada'],
   ['Delete', 'Apagar a nota'],
   ['Shift + Delete', 'Apagar o compasso inteiro'],
   ['Ctrl + C / V', 'Copiar e colar notas'],
@@ -31,6 +32,9 @@ export function shortcutEdit(key: string, shiftKey: boolean, by: NoteStep): Note
       return { type: 'move', steps: 1, by };
     case 'Enter':
       return { type: 'confirm' };
+    case 't':
+    case 'T':
+      return { type: 'swapLegato' };
     case 'Delete':
     case 'Backspace':
       return { type: 'remove' };
