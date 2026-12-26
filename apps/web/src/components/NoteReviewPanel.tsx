@@ -127,7 +127,7 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
 }) => {
   const { notes, rest, marks, busy, error, nextMark, apply, add, copied, copy, paste, undo } =
     review;
-  const { step: by, setStep } = review;
+  const { step: by, setStep, measures, dropMeasures } = review;
   const panelRef = useRef<HTMLElement | null>(null);
   const edit = (change: NoteEdit) => void apply(change);
 
@@ -178,6 +178,11 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
       if (target?.closest('select')) return;
       if (target?.closest('[role="dialog"]') && !panelRef.current?.contains(target)) return;
       if (e.key === 'Enter' && target?.closest('button, summary, a')) return;
+      if (dropMeasures && e.shiftKey && (e.key === 'Delete' || e.key === 'Backspace')) {
+        e.preventDefault();
+        void dropMeasures();
+        return;
+      }
       if (rest && e.key === 'Enter' && !e.shiftKey) {
         e.preventDefault();
         void add();
@@ -211,6 +216,22 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
         ))}
       </select>
     </label>
+  );
+
+  const dropButton = (
+    <button
+      type="button"
+      className="btn btn-quiet"
+      disabled={busy || !dropMeasures}
+      title={
+        dropMeasures
+          ? 'Tirar da música; os compassos seguintes vêm para o lugar (Shift + Delete)'
+          : 'A música precisa ter pelo menos um compasso'
+      }
+      onClick={() => void dropMeasures?.()}
+    >
+      {measures.length > 1 ? `Apagar ${measures.length} compassos` : 'Apagar compasso'}
+    </button>
   );
 
   return (
@@ -306,7 +327,12 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
         </button>
       </div>
 
-      {rest && <div className="review-row review-tools">{stepSelect}</div>}
+      {rest && (
+        <div className="review-row review-tools">
+          {stepSelect}
+          {dropButton}
+        </div>
+      )}
       {notes.length > 0 && (
         <div className="review-row review-tools">
           <EditGroup
@@ -498,6 +524,7 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
           >
             <Icon name="trash" />
           </button>
+          {dropButton}
         </div>
       )}
       {error && (

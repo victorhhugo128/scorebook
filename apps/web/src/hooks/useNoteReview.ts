@@ -2,11 +2,13 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   addNote,
   editNotes,
+  measureTicks,
   moveNotes,
   noteAt,
   NoteEditError,
   pasteNotes,
   readNoteLine,
+  removeMeasures,
   restAt,
   reviewMarks,
   type EpartDocument,
@@ -53,6 +55,10 @@ export interface NoteReview {
   setStep: (step: NoteStep) => void;
   /** Takes notes, selected or not, to another place of the music, and selects them. */
   move: (starts: readonly number[], ticks: number) => Promise<void>;
+  /** The measures where what is selected starts, in order. */
+  measures: readonly number[];
+  /** Takes these measures out of the music. Undefined when there would be none left. */
+  dropMeasures?: () => Promise<void>;
   /** The notes that were copied, ready to be pasted. */
   copied: readonly LineNote[];
   copy: () => void;
@@ -148,6 +154,14 @@ export function useNoteReview(
   const move = (from: readonly number[], ticks: number) =>
     commit((yaml, current) => moveNotes(yaml, current, from, ticks, step));
 
+  const size = doc ? measureTicks(doc.time) : 1;
+  const measures = [...new Set(starts.map((start) => Math.floor(start / size)))].sort(
+    (a, b) => a - b,
+  );
+  const canDrop = doc !== null && measures.length > 0 && measures.length < doc.measures.length;
+  const dropMeasures = () =>
+    commit((yaml, current) => removeMeasures(yaml, current, measures));
+
   const copy = () => {
     if (notes.length > 0) setCopied(notes);
   };
@@ -216,6 +230,8 @@ export function useNoteReview(
     step,
     setStep,
     move,
+    measures,
+    dropMeasures: canDrop ? dropMeasures : undefined,
     copied,
     copy,
     paste,

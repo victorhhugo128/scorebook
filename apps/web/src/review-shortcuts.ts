@@ -8,6 +8,7 @@ export const REVIEW_SHORTCUTS: ReadonlyArray<readonly [keys: string, action: str
   ['← / →', 'Mover a nota um passo'],
   ['Arrastar a nota', 'Levar para outro tempo (Esc cancela)'],
   ['Delete', 'Apagar a nota'],
+  ['Shift + Delete', 'Apagar o compasso inteiro'],
   ['Ctrl + C / V', 'Copiar e colar notas'],
   ['Ctrl + Z', 'Desfazer'],
   ['Ctrl + clique', 'Selecionar mais uma nota'],

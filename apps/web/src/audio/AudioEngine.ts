@@ -3,6 +3,7 @@ import {
   eventTones,
   generateBackingEvents,
   generateGuideBassEvents,
+  recordedMeasure,
   type BackingTrackEvents,
   type ChordSegment,
   type CompInstrument,
@@ -841,7 +842,7 @@ export class AudioEngine {
     const quarters = quarterBeats - fromBeat;
     const time = measureStartTime + fromBeat * secPerQuarter;
     const originalSec = (quarters * 60) / info.bpm;
-    const start = info.offset + ((measureIndex * quarterBeats + fromBeat) * 60) / info.bpm;
+    const start = info.offset + ((recordedMeasure(info, measureIndex) * quarterBeats + fromBeat) * 60) / info.bpm;
     const sec = quarters * secPerQuarter;
     const first = Math.round(start * buffer.sampleRate);
     if (first >= buffer.length) return;

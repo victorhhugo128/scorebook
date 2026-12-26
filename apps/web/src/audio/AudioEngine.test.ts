@@ -297,11 +297,11 @@ describe('AudioEngine picked note', () => {
 });
 
 describe('AudioEngine recording', () => {
-  const openSong = () => {
+  const openSong = (skip = '') => {
     const engine = new AudioEngine();
     engine.setDocument(
       validateEpartYaml(
-        `${SONG}recording: { file: take.wav, bpm: 120, offset: 1 }\nmeasures:\n  - { notes: "C2/1" }\n  - { notes: "D2/1" }\n`,
+        `${SONG}recording: { file: take.wav, bpm: 120, offset: 1${skip} }\nmeasures:\n  - { notes: "C2/1" }\n  - { notes: "D2/1" }\n`,
       ).document!,
     );
     engine.setCountIn(false);
@@ -321,6 +321,15 @@ describe('AudioEngine recording', () => {
     engine.play();
     expect(slices()[0].from).toBe(100);
     expect(slices()[0].at).toBeCloseTo(0.06);
+  });
+
+  it('skips the measures that were taken out of the tab', async () => {
+    vi.stubGlobal('fetch', async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) }));
+    const engine = openSong(', skip: [2]');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    engine.play();
+    advanceTo(2.5);
+    expect(slices().map((s) => s.from)).toEqual([100, 500]);
   });
 
   it('joins in the middle of the measure when it is late, in time with the tab', async () => {
