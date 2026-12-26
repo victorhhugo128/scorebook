@@ -116,7 +116,7 @@ const TWIN_SIMILARITY = 0.75;
 
 /**
  * Songs repeat themselves, so doubts are settled by how the same measure was played the other
- * times: a doubtful second attack stays if most of them have it, and a note between two places
+ * times: a doubtful second attack is right if most of them have it, and a note between two places
  * goes where most of them put it.
  */
 function settleByRepetition(drafts: Draft[], perMeasure: number): Draft[] {
@@ -152,17 +152,8 @@ function settleByRepetition(drafts: Draft[], perMeasure: number): Draft[] {
     const last = out[out.length - 1];
 
     if (note.unsure) {
-      const continues = last && last.midi === note.midi && last.endSlot >= note.slot;
-      if (twins.length >= 2 && share(place) > 0.5) {
-        out.push({ ...note, unsure: false });
-      } else if (continues) {
-        last.endSlot = Math.max(last.endSlot, note.endSlot);
-        taken.delete(note.slot);
-        // Held is the better guess, but only the ear can tell
-        if (twins.length < 2) last.unsure = true;
-      } else {
-        out.push(note);
-      }
+      // Nearly all of them were plucked, so it stays; the mark is for the ear to tell
+      out.push({ ...note, unsure: twins.length < 2 || share(place) <= 0.5 });
       continue;
     }
 

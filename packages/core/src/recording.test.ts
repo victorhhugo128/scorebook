@@ -62,11 +62,11 @@ describe('song from a recording', () => {
     expect(document.tempo.default).toBe(120);
   });
 
-  it('marks a doubtful second attack that nothing else can settle', () => {
+  it('keeps a doubtful second attack, marked, when nothing else can settle it', () => {
     const { document, rows, review } = write([heard(0, 8, 38), heard(8, 8, 38, UNSURE)]);
-    expect(rows).toEqual(['D2/1']);
+    expect(rows).toEqual(['D2/2 D2']);
     expect(review).toBe(1);
-    expect(reviewMarks(document)).toEqual([0]);
+    expect(reviewMarks(document)).toEqual([96]);
   });
 
   it('settles the doubt by the other times the same measure was played', () => {
