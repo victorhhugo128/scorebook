@@ -69,6 +69,22 @@ export function partTarget(
 export const otherParts = (parts: readonly Part[], part: Part) =>
   parts.filter((other) => other.name === part.name && other.start !== part.start);
 
+/** Where a part would be pasted from a measure on, and why it cannot, if so. */
+export function pasteTarget(
+  part: Part,
+  start: number,
+  measureCount: number,
+): { range: MeasureRange; problem: string | null } {
+  const range = { start, end: start + part.end - part.start };
+  const problem =
+    range.end >= measureCount
+      ? `Não cabe: a parte tem ${part.end - part.start + 1} compassos, e a música acaba antes`
+      : range.start <= part.end && range.end >= part.start
+        ? 'Cairia sobre a própria parte copiada'
+        : null;
+  return { range, problem };
+}
+
 /** Measure by measure from the beginning, as far as the shorter of the two goes. */
 export function matchMeasures(from: MeasureRange, to: MeasureRange): MeasureCopy[] {
   const length = Math.min(from.end - from.start, to.end - to.start) + 1;

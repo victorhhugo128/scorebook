@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { mapSegments, matchMeasures, otherParts, partColors, partTarget, suggestedNames } from './parts';
+import {
+  mapSegments,
+  matchMeasures,
+  otherParts,
+  partColors,
+  partTarget,
+  pasteTarget,
+  suggestedNames,
+} from './parts';
 
 const A = { name: 'A', start: 1, end: 4 };
 const B = { name: 'B', start: 5, end: 6 };
@@ -50,6 +58,14 @@ describe('parts of a song', () => {
       range: { start: 1, end: 2 },
       part: A,
     });
+  });
+
+  it('are pasted where they fit and not over themselves', () => {
+    expect(pasteTarget(A, 5, 12)).toEqual({ range: { start: 5, end: 8 }, problem: null });
+    expect(pasteTarget(A, 8, 12).problem).toBeNull();
+    expect(pasteTarget(A, 9, 12).problem).toContain('4 compassos');
+    expect(pasteTarget(A, 4, 12).problem).toContain('própria parte');
+    expect(pasteTarget(B, 4, 12).problem).toContain('própria parte');
   });
 
   it('match the ones of the same name from the beginning', () => {

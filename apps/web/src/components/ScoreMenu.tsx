@@ -19,6 +19,12 @@ export interface ScoreMenuProps {
   parts: readonly Part[];
   /** The stretch that can become a part. */
   markable: MeasureRange | null;
+  /** The part of the measure, to be copied. Null when there is none, or it cannot be. */
+  part: Part | null;
+  /** A part that was copied and where it would go from here. */
+  paste: { name: string; range: MeasureRange; problem: string | null } | null;
+  onCopyPart: (part: Part) => void;
+  onPastePart: (start: number) => void;
   onPlayFrom: (measure: number) => void;
   onToggleLoop: (measure: number) => void;
   onListen: () => void;
@@ -115,6 +121,10 @@ export const ScoreMenu: React.FC<ScoreMenuProps> = ({
   locked,
   parts,
   markable,
+  part,
+  paste,
+  onCopyPart,
+  onPastePart,
   onPlayFrom,
   onToggleLoop,
   onListen,
@@ -132,12 +142,23 @@ export const ScoreMenu: React.FC<ScoreMenuProps> = ({
     return <ContextMenu {...common} label={`Marcar ${rangeLabel(naming)} como`} groups={[names]} />;
   }
 
+  const pasteAction: MenuAction[] = paste
+    ? [
+        {
+          label: `Colar parte ${paste.name} em ${rangeLabel(paste.range)}`,
+          title: paste.problem ?? 'Trocar as notas destes compassos pelas da parte copiada',
+          disabled: locked || review?.busy || paste.problem !== null,
+          onSelect: () => onPastePart(paste.range.start),
+        },
+      ]
+    : [];
+
   if (review && tick !== null && review.spans.length > 0) {
     return (
       <ContextMenu
         {...common}
         label={selectionLabel(doc, review)}
-        groups={noteActions(review, locked, onListen)}
+        groups={[...noteActions(review, locked, onListen), pasteAction]}
       />
     );
   }
@@ -159,16 +180,20 @@ export const ScoreMenu: React.FC<ScoreMenuProps> = ({
         onSelect: () => onToggleLoop(measure),
       },
     ],
-    canMark
-      ? [
-          {
-            label: `Marcar ${rangeLabel(markable)} como parte…`,
-            disabled: locked,
-            keepsOpen: true,
-            onSelect: () => setNaming(markable),
-          },
-        ]
-      : [],
+    [
+      ...(canMark
+        ? [
+            {
+              label: `Marcar ${rangeLabel(markable)} como parte…`,
+              disabled: locked,
+              keepsOpen: true,
+              onSelect: () => setNaming(markable),
+            },
+          ]
+        : []),
+      ...(part ? [{ label: `Copiar parte ${part.name}`, onSelect: () => onCopyPart(part) }] : []),
+      ...pasteAction,
+    ],
     review
       ? [
           {

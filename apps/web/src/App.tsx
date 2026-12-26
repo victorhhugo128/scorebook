@@ -3,6 +3,7 @@ import {
   copyMeasures,
   measureTicks,
   noteAt,
+  pastePart,
   readNoteLine,
   readParts,
   setPart,
@@ -53,7 +54,7 @@ import {
 import { favoriteIds, toggleFavorite } from './practice-data';
 import { practiceStore } from './practice-store';
 import { loopAfterClick } from './loop-selection';
-import { partTarget, type MeasureRange } from './parts';
+import { partTarget, pasteTarget, type MeasureRange } from './parts';
 import { isSong } from './repertoire';
 import { REVIEW_SHORTCUTS } from './review-shortcuts';
 import type { ScaffoldingSettings, StudyEntry } from './types/studies';
@@ -92,6 +93,8 @@ function loadLastStudyId(): string | null {
     return null;
   }
 }
+
+type PartKey = Pick<Part, 'name' | 'start'>;
 
 const LAB_SHORTCUTS = [['G', 'Gerar outra progressão']] as const;
 const ASSESSMENT_SHORTCUTS = [['A', 'Começar ou parar a avaliação']] as const;
@@ -410,6 +413,14 @@ export function App() {
     });
   }, [activeDocument, playback, assessment.locksTempo]);
 
+  const parts = useMemo(() => (activeDocument ? readParts(activeDocument) : []), [activeDocument]);
+  /** A part is known by its name and place, so that what is used is always how it is now. */
+  const findPart = (key: PartKey | null) =>
+    (key && parts.find(({ name, start }) => name === key.name && start === key.start)) || null;
+  const [copiedKey, setCopiedKey] = useState<PartKey | null>(null);
+  const copiedPart = findPart(copiedKey);
+  useEffect(() => setCopiedKey(null), [selectedId]);
+
   const review = useNoteReview(selectedEntry, isLabMode ? null : activeDocument, updateStudy);
   const canReview =
     hasLocalServer &&
@@ -492,15 +503,12 @@ export function App() {
       ? { start: loop.startMeasure, end: loop.endMeasure }
       : null;
 
-  const parts = useMemo(() => (activeDocument ? readParts(activeDocument) : []), [activeDocument]);
   const { measures: reviewed } = review;
-  const target = partTarget(
-    parts,
-    selectedMeasures,
+  const picked =
     isReviewing && reviewed.length > 0
       ? { start: reviewed[0], end: reviewed[reviewed.length - 1] }
-      : null,
-  );
+      : null;
+  const target = partTarget(parts, selectedMeasures, picked);
   const canMarkParts = hasLocalServer && !isLabMode;
   // In a short study there is no use for parts until a stretch is chosen
   const showsParts =
@@ -520,6 +528,28 @@ export function App() {
     // Under review, the tools for the part are used next
     if (!isReviewing) scrollToMeasure(start);
   };
+
+  const pasteAt = (start: number) =>
+    copiedPart && activeDocument
+      ? pasteTarget(copiedPart, start, activeDocument.measures.length)
+      : null;
+
+  const pasteCopied = async (start: number) => {
+    const place = pasteAt(start);
+    if (!copiedPart || !place) return;
+    const saved = await review.change((yaml, current) => pastePart(yaml, current, copiedPart, start));
+    // Ready to be heard
+    if (saved) {
+      playback.setLoop({ enabled: true, startMeasure: start, endMeasure: place.range.end });
+      playback.seekMeasure(start);
+    }
+  };
+
+  const pasteStart = picked?.start ?? selectedMeasures?.start;
+  /** The part itself, or where it was just pasted: not a place to paste it. */
+  const isCopyThere = parts.some(
+    ({ name, start }) => name === copiedPart?.name && start === pasteStart,
+  );
 
   const [menu, setMenu] = useState<(ScorePlace & { byKeyboard?: boolean }) | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
@@ -620,9 +650,19 @@ export function App() {
                   error: isReviewing ? null : review.error,
                   onUndo: isReviewing || !review.undo ? undefined : () => void review.undo?.(),
                   onMark: markPart,
-                  onCopy: canReview
-                    ? (copies) =>
-                        void review.change((yaml, current) => copyMeasures(yaml, current, copies))
+                  notes: canReview
+                    ? {
+                        onApply: (copies) =>
+                          void review.change((yaml, current) => copyMeasures(yaml, current, copies)),
+                        onCopy: setCopiedKey,
+                        copied: copiedPart && {
+                          part: copiedPart,
+                          target:
+                            pasteStart === undefined || isCopyThere ? null : pasteAt(pasteStart),
+                          onPaste: (start) => void pasteCopied(start),
+                          onClear: () => setCopiedKey(null),
+                        },
+                      }
                     : undefined,
                 }
               : undefined
@@ -905,6 +945,18 @@ export function App() {
           locked={assessment.locksTempo || assessment.isBusy}
           parts={parts}
           markable={canMarkParts ? target.range : null}
+          part={
+            (canReview &&
+              parts.find(({ start, end }) => menu.measure >= start && menu.measure <= end)) ||
+            null
+          }
+          paste={
+            copiedPart && canReview
+              ? { name: copiedPart.name, ...pasteAt(menu.measure)! }
+              : null
+          }
+          onCopyPart={setCopiedKey}
+          onPastePart={(start) => void pasteCopied(start)}
           onPlayFrom={playFrom}
           onToggleLoop={toggleMeasureLoop}
           onListen={listenToNote}

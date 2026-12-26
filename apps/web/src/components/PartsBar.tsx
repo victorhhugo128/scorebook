@@ -18,6 +18,21 @@ import {
 import { Icon } from './Icon';
 import { Popover } from './Popover';
 
+/** What can be done with the notes of a part. */
+export interface PartNotes {
+  /** Updates measures of the other parts with the same name. */
+  onApply: (copies: readonly MeasureCopy[]) => void;
+  /** Keeps the part to be pasted elsewhere. */
+  onCopy: (part: Part) => void;
+  copied: {
+    part: Part;
+    /** Where it would go; null until a measure is chosen. */
+    target: { range: MeasureRange; problem: string | null } | null;
+    onPaste: (start: number) => void;
+    onClear: () => void;
+  } | null;
+}
+
 export interface PartsEditing {
   /** The stretch that can become a part, and the part that can be changed. */
   range: MeasureRange | null;
@@ -27,7 +42,7 @@ export interface PartsEditing {
   /** Names a stretch, or takes its name away when it is null. */
   onMark: (range: MeasureRange, name: string | null) => void;
   /** Undefined when the notes of this piece cannot be edited. */
-  onCopy?: (copies: readonly MeasureCopy[]) => void;
+  notes?: PartNotes;
   /** Undefined when there is nothing to undo, or another panel already offers it. */
   onUndo?: () => void;
 }
@@ -227,7 +242,8 @@ export const PartsBar: React.FC<PartsBarProps> = ({
 }) => {
   const colors = useMemo(() => partColors(parts), [parts]);
   const segments = useMemo(() => mapSegments(parts, doc.measures.length), [parts, doc]);
-  const { range = null, part = null, busy = false } = editing ?? {};
+  const { range = null, part = null, busy = false, notes } = editing ?? {};
+  const copied = notes?.copied;
   // The same list until something changes, or the preview would be done again on every frame
   const others = useMemo(() => (part ? otherParts(parts, part) : []), [parts, part]);
 
@@ -303,7 +319,17 @@ export const PartsBar: React.FC<PartsBarProps> = ({
                   />
                 )}
               </Popover>
-              {editing.onCopy && others.length > 0 && (
+              {notes && (
+                <button
+                  type="button"
+                  className="btn"
+                  title="Copiar as notas e o nome, para colar em outro lugar da música"
+                  onClick={() => notes.onCopy(part)}
+                >
+                  Copiar parte
+                </button>
+              )}
+              {notes && others.length > 0 && (
                 <Popover
                   key={`copy-${part.start}`}
                   label="Aplicar às outras partes de mesmo nome"
@@ -326,7 +352,7 @@ export const PartsBar: React.FC<PartsBarProps> = ({
                       disabled={busy}
                       onCopy={(copies) => {
                         close();
-                        editing.onCopy?.(copies);
+                        notes.onApply(copies);
                       }}
                     />
                   )}
@@ -380,6 +406,35 @@ export const PartsBar: React.FC<PartsBarProps> = ({
               Desfazer
             </button>
           )}
+        </div>
+      )}
+      {copied && (
+        <div className="parts-tools">
+          <strong>Parte {copied.part.name} copiada</strong>
+          {copied.target && !copied.target.problem ? (
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={busy}
+              title={`Trocar as notas destes compassos pelas da parte e marcá-los como ${copied.part.name}`}
+              onClick={() => copied.onPaste(copied.target!.range.start)}
+            >
+              Colar em {rangeLabel(copied.target.range)}
+            </button>
+          ) : (
+            <span className="parts-hint">
+              {copied.target?.problem ?? 'Clique no compasso onde ela deve começar'}
+            </span>
+          )}
+          <button
+            type="button"
+            className="btn btn-quiet btn-icon"
+            title="Esquecer a parte copiada"
+            aria-label="Esquecer a parte copiada"
+            onClick={copied.onClear}
+          >
+            <Icon name="close" />
+          </button>
         </div>
       )}
       {editing?.error && (

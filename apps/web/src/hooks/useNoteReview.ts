@@ -66,8 +66,11 @@ export interface NoteReview {
   copy: () => void;
   /** Puts the copied notes from the first selected note, or from the selected rest, onwards. */
   paste: () => Promise<void>;
-  /** Saves another change of the file, to be undone like the others, and keeps the selection. */
-  change: (edit: (yaml: string, doc: EpartDocument) => string) => Promise<void>;
+  /**
+   * Saves another change of the file, to be undone like the others, and keeps the selection. Says
+   * whether it was saved.
+   */
+  change: (edit: (yaml: string, doc: EpartDocument) => string) => Promise<boolean>;
   /** Undefined when there is nothing to undo. */
   undo?: () => Promise<void>;
 }
@@ -108,6 +111,7 @@ export function useNoteReview(
   );
   const spans = useMemo(() => (rest ? [rest] : notes), [rest, notes]);
 
+  const size = doc ? measureTicks(doc.time) : 1;
   const starts = spans.map((span) => span.start);
   const lastStart = Math.max(-1, ...starts);
   const nextMark =
@@ -125,20 +129,22 @@ export function useNoteReview(
   /** Saves a change and selects what it says. */
   const commit = async (
     change: (yaml: string, doc: EpartDocument) => { yaml: string; starts: readonly number[] },
-  ) => {
-    if (!entry || !doc || busy) return;
+  ): Promise<boolean> => {
+    if (!entry || !doc || busy) return false;
     const before = entry.rawYaml;
     try {
       const { yaml: after, starts: settled } = change(before, doc);
       if (after !== before) {
-        if (!(await save(after, before))) return;
+        if (!(await save(after, before))) return false;
         setHistory((prev) => [...prev, { before, after, selected }]);
       }
       // What was picked while it was being saved stays picked
       setSelected((now) => (now === selected ? settled : now));
+      return true;
     } catch (e) {
       if (!(e instanceof NoteEditError)) throw e;
       setError(e.message);
+      return false;
     }
   };
 
@@ -156,19 +162,21 @@ export function useNoteReview(
     if (rest) await commit((yaml, current) => addNote(yaml, current, rest.start, step));
   };
 
-  const move = (from: readonly number[], ticks: number) =>
-    commit((yaml, current) => moveNotes(yaml, current, from, ticks, step));
+  const move = async (from: readonly number[], ticks: number) => {
+    await commit((yaml, current) => moveNotes(yaml, current, from, ticks, step));
+  };
 
-  const size = doc ? measureTicks(doc.time) : 1;
   const measures = [...new Set(starts.map((start) => Math.floor(start / size)))].sort(
     (a, b) => a - b,
   );
   const canDrop = doc !== null && measures.length > 0 && measures.length < doc.measures.length;
-  const dropMeasures = () =>
-    commit((yaml, current) => removeMeasures(yaml, current, measures));
+  const dropMeasures = async () => {
+    await commit((yaml, current) => removeMeasures(yaml, current, measures));
+  };
 
-  const dropMeasure = (index: number) =>
-    commit((yaml, current) => removeMeasures(yaml, current, [index]));
+  const dropMeasure = async (index: number) => {
+    await commit((yaml, current) => removeMeasures(yaml, current, [index]));
+  };
 
   const copy = () => {
     if (notes.length > 0) setCopied(notes);

@@ -55,6 +55,7 @@ beforeEach(async () => {
   fs.writeFileSync(file(), STUDY);
   crashes = [];
   page = await openPage(app, crashes);
+  page.setDefaultTimeout(8000);
   await page.goto(`${app.url}#/praticar/baixo`);
   await page.locator('.score-measure-wrapper').first().waitFor();
 });
@@ -103,6 +104,35 @@ describe('parts of a song', () => {
 
     await button('Desfazer').click();
     await expectSaved(before as string[]);
+  });
+
+  it('are pasted elsewhere as the same part', async () => {
+    await markPart(1, 2, 'A');
+    const before = saved() as string[];
+    await button('Copiar parte').click();
+    await page.getByText('Clique no compasso onde ela deve começar').waitFor();
+    await measure(5).click();
+    await button('Colar em 5 a 6').click();
+    const pasted = [...before];
+    pasted.splice(4, 3, 'A| D2/1@A5', 'E2/1@A7', '| A1/1@E5');
+    await expectSaved(pasted);
+    const copy = button('Parte A, compassos 5 a 6');
+    await expect.poll(() => copy.getAttribute('aria-pressed')).toBe('true');
+    // Ready for the next place
+    await page.getByText('Clique no compasso onde ela deve começar').waitFor();
+    // They are the same part from then on
+    await button('Aplicar à outra parte A').waitFor();
+    // Notes and name are undone together
+    await button('Desfazer').click();
+    await expectSaved(before);
+
+    const item = (text: string) => page.getByRole('menuitem').filter({ hasText: text });
+    await measure(8).click({ button: 'right' });
+    expect(await item('Colar parte A').isDisabled()).toBe(true);
+    await page.keyboard.press('Escape');
+    await measure(7).click({ button: 'right' });
+    await item('Colar parte A em 7 a 8').click();
+    await expectSaved([...before.slice(0, 6), 'A| D2/1@A5', 'E2/1@A7']);
   });
 
   it('can be marked and updated with the review open', async () => {
