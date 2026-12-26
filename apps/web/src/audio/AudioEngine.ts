@@ -66,6 +66,21 @@ export interface PlaybackSnapshot {
   soundfontStatus: 'idle' | 'loading' | 'ready' | 'fallback';
 }
 
+/** A measure about to sound, on the clock of the audio context. */
+export interface ScheduledMeasure {
+  measureIndex: number;
+  startTime: number;
+  secPerQuarter: number;
+}
+
+export interface PlayOptions {
+  skipCountIn?: boolean;
+  /** Counts in even when the player turned that off. */
+  forceCountIn?: boolean;
+  /** Stops at the end of the loop instead of going around. */
+  once?: boolean;
+}
+
 interface ScheduledMeasureSpan {
   /** Document and bass line this measure was scheduled from (may differ from the live ones after a swap). */
   doc: EpartDocument;
@@ -176,6 +191,8 @@ export class AudioEngine {
   private scheduledEndStopTime: number | null = null;
   private loopIteration = 1;
   private loopWrapPending = false;
+  private playingOnce = false;
+  private leadSilenced = false;
   /** Last automatic tempo step, undone when the pass that triggered it is replayed. */
   private lastRampStep: { from: number; to: number } | null = null;
   private spans: ScheduledMeasureSpan[] = [];
@@ -191,6 +208,8 @@ export class AudioEngine {
   private onBpmChange?: (bpm: number) => void;
   private onStatusChange?: (status: PlaybackStatus) => void;
   private onLoopWrap?: (iteration: number) => void;
+  /** Told of each measure as it is scheduled, the count-in left out. */
+  public onMeasureScheduled: ((measure: ScheduledMeasure) => void) | null = null;
 
   constructor(callbacks?: {
     onBpmChange?: (bpm: number) => void;
@@ -363,6 +382,12 @@ export class AudioEngine {
     this.applyMixerGains();
   }
 
+  /** Leaves the lead instrument and the recording out, whatever the mixer says. */
+  public silenceLead(silenced: boolean): void {
+    this.leadSilenced = silenced;
+    this.applyMixerGains();
+  }
+
   public getStatus(): PlaybackStatus {
     return this.status;
   }
@@ -370,6 +395,23 @@ export class AudioEngine {
   /** Beat picked inside the current measure, if any. */
   public getCuedBeat(): number | undefined {
     return this.cue?.beat;
+  }
+
+  /** The context everything sounds in, whose clock the scheduled measures use. */
+  public getContext(): AudioContext {
+    return this.ensureContext();
+  }
+
+  /** Plays only clicks and tells when each one sounds. */
+  public playClicks(bpm: number, count: number): number[] {
+    this.stop();
+    const start = this.ensureContext().currentTime + 0.2;
+    const times = Array.from({ length: count }, (_, i) => start + (i * 60) / bpm);
+    times.forEach((time, i) => {
+      const voice = i % 4 === 0 ? 'click_accent' : 'click';
+      this.drumSynth?.trigger(voice, time, 0.9, this.countInVoices ?? undefined);
+    });
+    return times;
   }
 
   private getEffectiveBpm(): number {
@@ -478,7 +520,7 @@ export class AudioEngine {
   private applyMixerGains(): void {
     if (!this.ctx || !this.bassGain || !this.compGain || !this.drumsGain) return;
     const now = this.ctx.currentTime;
-    const bVal = this.mixer.muteBass ? 0 : this.mixer.bass;
+    const bVal = this.mixer.muteBass || this.leadSilenced ? 0 : this.mixer.bass;
     const cVal = this.mixer.muteComp ? 0 : this.mixer.comp;
     const dVal = this.mixer.muteDrums ? 0 : this.mixer.drums;
 
@@ -486,13 +528,15 @@ export class AudioEngine {
     this.compGain.gain.setTargetAtTime(cVal, now, 0.015);
     this.drumsGain.gain.setTargetAtTime(dVal, now, 0.015);
     this.recordingGain?.gain.setTargetAtTime(
-      this.mixer.muteRecording ? 0 : this.mixer.recording * (this.recording?.boost ?? 1),
+      this.mixer.muteRecording || this.leadSilenced
+        ? 0
+        : this.mixer.recording * (this.recording?.boost ?? 1),
       now,
       0.015,
     );
   }
 
-  public play(fromMeasureIndex?: number, options?: { skipCountIn?: boolean }): void {
+  public play(fromMeasureIndex?: number, options?: PlayOptions): void {
     if (!this.doc || this.doc.measures.length === 0) return;
     const ctx = this.ensureContext();
 
@@ -514,7 +558,9 @@ export class AudioEngine {
 
     // Who picks a note wants to hear it, not to wait for a whole measure of clicks
     const shouldCountIn =
-      !options?.skipCountIn && this.countInEnabled && this.status !== 'paused' && !cue;
+      options?.forceCountIn ||
+      (!options?.skipCountIn && this.countInEnabled && this.status !== 'paused' && !cue);
+    this.playingOnce = options?.once ?? false;
 
     this.spans = [];
     this.heldIntoMeasure = null;
@@ -707,6 +753,11 @@ export class AudioEngine {
         loopIteration: this.loopIteration,
       });
 
+      this.onMeasureScheduled?.({
+        measureIndex: mIdx,
+        startTime: this.nextMeasureStartTime,
+        secPerQuarter,
+      });
       this.nextMeasureStartTime += measureDurationSec;
 
       const lastIndex = this.loop.enabled
@@ -714,7 +765,7 @@ export class AudioEngine {
         : this.doc.measures.length - 1;
 
       if (mIdx >= lastIndex) {
-        if (this.loop.enabled) {
+        if (this.loop.enabled && !this.playingOnce) {
           this.nextMeasureIndex = this.loop.startMeasure;
           this.loopIteration += 1;
 

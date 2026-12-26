@@ -15,7 +15,7 @@ import {
   type StringName,
 } from '@epart/core';
 import type { NoteReview, Span } from '../hooks/useNoteReview';
-import { formatKey } from '../library';
+import { noteName } from '../library';
 import { shortcutEdit } from '../review-shortcuts';
 import { Icon } from './Icon';
 import { Popover } from './Popover';
@@ -84,10 +84,7 @@ function selectionLabel(doc: EpartDocument, { notes, rest }: NoteReview): string
 }
 
 function pitchLabel(note: LineNote): string {
-  // "Dó♯ maior" → "Dó♯"
-  const names = note.tones.map(({ pitch }) =>
-    pitch ? formatKey(pitch.replace(/-?\d+$/, '')).replace(' maior', '') : 'Nota morta',
-  );
+  const names = note.tones.map(({ pitch }) => (pitch ? noteName(pitch) : 'Nota morta'));
   return names.join(' + ');
 }
 

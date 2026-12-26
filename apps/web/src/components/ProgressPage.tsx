@@ -1,16 +1,21 @@
 import React, { useMemo, useState } from 'react';
 import { useStored } from '../hooks/useStored';
 import { studyTitle } from '../library';
-import type { PracticeData } from '../practice-data';
+import { discardTake, type PracticeData, type PracticeTake } from '../practice-data';
+import { practiceStore } from '../practice-store';
 import {
   formatLastPracticed,
   formatPracticeTime,
+  formatPrecision,
   idleStudies,
   practiceStreak,
   practiceTimeline,
+  precisionHistory,
   sortByRecent,
+  takesPrecision,
   tempoHistory,
   timeAxisTicks,
+  type PrecisionPoint,
   type ProgressLog,
   type TempoPoint,
   type TimelineSlot,
@@ -23,6 +28,7 @@ import { Icon } from './Icon';
 export interface ProgressPageProps {
   studies: StudyEntry[];
   sessions: PracticeData['sessions'];
+  takes: PracticeData['takes'];
   progress: ProgressLog;
 }
 
@@ -33,6 +39,7 @@ const TIMELINES: Record<TimelineUnit, { label: string; count: number; labelEvery
 };
 
 const MAX_IDLE = 6;
+const MAX_TAKES = 20;
 
 const shortDate = (time: number) =>
   new Date(time).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
@@ -143,18 +150,32 @@ const TimeChart: React.FC<{ slots: TimelineSlot[]; unit: TimelineUnit }> = ({ sl
   );
 };
 
-/** One study's tempo over the days; it only makes sense from the second day on. */
-const TempoChart: React.FC<{ points: TempoPoint[]; title: string }> = ({ points, title }) => {
+interface TrendPoint {
+  /** Midnight of the day. */
+  day: number;
+  value: number;
+}
+
+interface TrendProps {
+  points: TrendPoint[];
+  title: string;
+  /** What the value is, as in "BPM por dia". */
+  measure: string;
+  format: (value: number) => string;
+}
+
+/** One study's values over the days; it only makes sense from the second day on. */
+const TrendChart: React.FC<TrendProps> = ({ points, title, measure, format }) => {
   const [active, setActive] = useState<number | null>(null);
   const first = points[0];
   const last = points[points.length - 1];
-  const bpms = points.map((p) => p.bpm);
-  const low = Math.min(...bpms);
-  const range = Math.max(...bpms) - low;
+  const values = points.map((p) => p.value);
+  const low = Math.min(...values);
+  const range = Math.max(...values) - low;
   const spots = points.map((p) => ({
     x: ((p.day - first.day) / (last.day - first.day)) * 100,
-    // A tempo that never changed runs through the middle
-    y: range === 0 ? 50 : (1 - (p.bpm - low) / range) * 100,
+    // A value that never changed runs through the middle
+    y: range === 0 ? 50 : (1 - (p.value - low) / range) * 100,
   }));
   const shown = active ?? points.length - 1;
 
@@ -169,7 +190,7 @@ const TempoChart: React.FC<{ points: TempoPoint[]; title: string }> = ({ points,
     <div
       className="tempo-chart"
       role="group"
-      aria-label={`BPM por dia em ${title}. Use as setas para ler cada valor.`}
+      aria-label={`${measure} por dia em ${title}. Use as setas para ler cada valor.`}
       tabIndex={0}
       onFocus={() => setActive((i) => i ?? points.length - 1)}
       onBlur={() => setActive(null)}
@@ -190,7 +211,7 @@ const TempoChart: React.FC<{ points: TempoPoint[]; title: string }> = ({ points,
       {active !== null && (
         <ChartTooltip
           percent={spots[shown].x}
-          value={`${points[shown].bpm} BPM`}
+          value={format(points[shown].value)}
           label={fullDate(points[shown].day)}
         />
       )}
@@ -226,6 +247,86 @@ const DataTable: React.FC<{ columns: [string, string]; rows: Array<[string, stri
   </details>
 );
 
+/** The chart and its table, or why there is none yet. */
+const Trend: React.FC<TrendProps> = (props) =>
+  props.points.length > 1 ? (
+    <>
+      <TrendChart {...props} />
+      <DataTable
+        columns={['Dia', props.measure]}
+        rows={props.points.map((p) => [fullDate(p.day), props.format(p.value)])}
+      />
+    </>
+  ) : (
+    <small>O gráfico aparece quando houver outro dia para comparar.</small>
+  );
+
+type TakeEntry = [id: string, take: PracticeTake];
+
+/** Each assessment of a study, so one that went wrong can be left out. */
+const TakeList: React.FC<{ takes: TakeEntry[] }> = ({ takes }) => (
+  <details className="chart-table">
+    <summary>Ver avaliações</summary>
+    <ul className="take-list">
+      {takes.slice(0, MAX_TAKES).map(([id, take]) => (
+        <li key={id}>
+          <span className={take.discarded ? 'is-discarded' : undefined}>
+            {new Date(take.at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}
+            {' · '}
+            {take.from === take.to
+              ? `compasso ${take.from + 1}`
+              : `compassos ${take.from + 1} a ${take.to + 1}`}
+            {' · '}
+            {formatPrecision(take.notes > 0 ? take.right / take.notes : 0)}
+          </span>
+          <button
+            type="button"
+            className="btn btn-quiet"
+            onClick={() => practiceStore().change((data) => discardTake(data, id, !take.discarded))}
+          >
+            {take.discarded ? 'Voltar a contar' : 'Descartar'}
+          </button>
+        </li>
+      ))}
+    </ul>
+  </details>
+);
+
+const PrecisionCard: React.FC<{
+  entry: StudyEntry;
+  points: PrecisionPoint[];
+  takes: TakeEntry[];
+}> = ({ entry, points, takes }) => {
+  const last = points.at(-1);
+  return (
+    <article className="panel-card tempo-card">
+      <a className="study-card-title" href={routeHref({ page: 'practice', studyId: entry.id })}>
+        {studyTitle(entry)}
+      </a>
+      {last ? (
+        <>
+          <p>
+            <strong className="tempo-card-best">{formatPrecision(last.precision)}</strong>{' '}
+            <small>
+              em {fullDate(last.day)}
+              {points.length > 1 && `, ${formatPrecision(points[0].precision)} no começo`}
+            </small>
+          </p>
+          <Trend
+            points={points.map(({ day, precision }) => ({ day, value: precision }))}
+            title={studyTitle(entry)}
+            measure="Notas certas"
+            format={formatPrecision}
+          />
+        </>
+      ) : (
+        <small>Todas as avaliações deste estudo foram descartadas.</small>
+      )}
+      <TakeList takes={takes} />
+    </article>
+  );
+};
+
 const TempoCard: React.FC<{ entry: StudyEntry; points: TempoPoint[] }> = ({ entry, points }) => {
   const title = studyTitle(entry);
   const best = Math.max(...points.map((p) => p.bpm));
@@ -242,17 +343,12 @@ const TempoCard: React.FC<{ entry: StudyEntry; points: TempoPoint[] }> = ({ entr
           {points.length > 1 ? 'desde' : 'em'} {fullDate(first.day)}
         </small>
       </p>
-      {points.length > 1 ? (
-        <>
-          <TempoChart points={points} title={title} />
-          <DataTable
-            columns={['Dia', 'Maior BPM']}
-            rows={points.map((p) => [fullDate(p.day), String(p.bpm)])}
-          />
-        </>
-      ) : (
-        <small>O gráfico aparece quando você praticar em outro dia.</small>
-      )}
+      <Trend
+        points={points.map(({ day, bpm }) => ({ day, value: bpm }))}
+        title={title}
+        measure="Maior BPM"
+        format={(bpm) => `${bpm} BPM`}
+      />
     </article>
   );
 };
@@ -265,7 +361,12 @@ const Stat: React.FC<{ label: string; value: string; note: string }> = ({ label,
   </div>
 );
 
-export const ProgressPage: React.FC<ProgressPageProps> = ({ studies, sessions, progress }) => {
+export const ProgressPage: React.FC<ProgressPageProps> = ({
+  studies,
+  sessions,
+  takes,
+  progress,
+}) => {
   const [unit, changeUnit] = useStored<TimelineUnit>('epart-progress-unit-v1', 'day');
   const now = Date.now();
 
@@ -274,6 +375,15 @@ export const ProgressPage: React.FC<ProgressPageProps> = ({ studies, sessions, p
     () => sortByRecent(studies, progress).filter((entry) => history[entry.id]),
     [studies, progress, history],
   );
+  const precisions = useMemo(() => precisionHistory(takes), [takes]);
+  const takesOf = useMemo(() => {
+    const byStudy: Record<string, TakeEntry[]> = {};
+    for (const entry of Object.entries(takes).sort(([, a], [, b]) => b.at - a.at)) {
+      (byStudy[entry[1].studyId] ??= []).push(entry);
+    }
+    return byStudy;
+  }, [takes]);
+  const assessed = sortByRecent(studies, progress).filter((entry) => takesOf[entry.id]);
   const all = Object.values(sessions);
 
   if (all.length === 0) {
@@ -295,6 +405,9 @@ export const ProgressPage: React.FC<ProgressPageProps> = ({ studies, sessions, p
   const practicedToday = practiceTimeline(sessions, 'day', 1, now)[0].seconds > 0;
   const total = all.reduce((sum, s) => sum + s.seconds, 0);
   const practicedCount = new Set(all.map((s) => s.studyId)).size;
+  const precisionIn = ({ start, end }: TimelineSlot) =>
+    takesPrecision(Object.values(takes).filter(({ at }) => at >= start && at < end));
+  const [lastPrecision, thisPrecision] = [precisionIn(lastWeek), precisionIn(thisWeek)];
   const slots = practiceTimeline(sessions, unit, TIMELINES[unit].count, now);
   const idle = idleStudies(studies, progress, now).slice(0, MAX_IDLE);
 
@@ -323,6 +436,15 @@ export const ProgressPage: React.FC<ProgressPageProps> = ({ studies, sessions, p
           label="Tempo total"
           value={formatPracticeTime(total)}
           note={`Em ${practicedCount} ${practicedCount === 1 ? 'estudo' : 'estudos'}`}
+        />
+        <Stat
+          label="Notas certas na semana"
+          value={thisPrecision === null ? 'Sem avaliação' : formatPrecision(thisPrecision)}
+          note={
+            lastPrecision === null
+              ? 'Use Avaliar em um estudo de baixo'
+              : `Semana passada: ${formatPrecision(lastPrecision)}`
+          }
         />
       </div>
 
@@ -384,6 +506,27 @@ export const ProgressPage: React.FC<ProgressPageProps> = ({ studies, sessions, p
               </li>
             ))}
           </ul>
+        </section>
+      )}
+
+      {assessed.length > 0 && (
+        <section className="progress-section" aria-labelledby="progress-precision">
+          <div>
+            <h2 id="progress-precision" className="side-panel-title">
+              Precisão por estudo
+            </h2>
+            <small>Quantas notas saíram certas, na altura e no tempo, nas avaliações de cada dia.</small>
+          </div>
+          <div className="library-grid">
+            {assessed.map((entry) => (
+              <PrecisionCard
+                key={entry.id}
+                entry={entry}
+                points={precisions[entry.id] ?? []}
+                takes={takesOf[entry.id]}
+              />
+            ))}
+          </div>
         </section>
       )}
 

@@ -281,11 +281,12 @@ e-partitura/
 - **Hot-Reload local:** plugin leve no Vite servindo e observando a pasta `data/studies/`.
 
 ### Roadmap
-Os marcos 1 a 5 estão concluídos.
+Os marcos 1 a 6 estão concluídos.
 
 1. **Marco 1 — Núcleo & Ferramentas da IA:** Parser `.epart.yaml`, validador musical/ergonômico de 4 e 5 cordas, CLI `epart validate`, base de conhecimento `knowledge/bass/` e 3–5 estudos de exemplo (campo harmônico + drill técnico + backing).
 2. **Marco 2 — Estúdio Web (MVP Praticável):** Leitor com hot-reload da pasta `data/studies/`, partitura (clave de fá `8vb`) + tablatura (VexFlow), braço interativo de 4/5 cordas com shapes/intervalos, toggles de scaffolding, player com baixo + cama harmônica + ritmo, mixer e loop.
 3. **Marco 3 — Treino Avançado & Importadores:** Modo Backing / Gerador interativo de progressões no app, Rampa de BPM + count-in, CLI `epart from-chords` e `epart midi-inspect`.
 4. **Marco 4 — Fase 2 (Visão A):** Painel de IA integrado direto no navegador (gerar estudos, variar compassos específicos e adaptar nível sem sair do app) + expansão para outros instrumentos.
 5. **Marco 5 — Repertório:** página de músicas, transcrição local de gravações só do baixo, revisão das notas no navegador e gravação tocando junto da tab.
-6. **Marco 6 — Avaliação e treino de ouvido (em desenvolvimento):** ouvir o baixo e comparar com a partitura; exercícios de percepção com revisão ao longo dos dias.
+6. **Marco 6 — Avaliação:** ouvir o baixo, comparar com a partitura e treinar os compassos fracos.
+7. **Marco 7 — Treino de ouvido (em desenvolvimento):** exercícios de percepção com revisão ao longo dos dias.

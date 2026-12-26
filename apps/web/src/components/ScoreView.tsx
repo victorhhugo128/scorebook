@@ -49,6 +49,8 @@ import {
 } from '../score-layout';
 import type { Span } from '../hooks/useNoteReview';
 import type { ScaffoldingSettings } from '../types/studies';
+import type { Verdict } from '../assessment/align';
+import type { ScoreVerdicts } from '../hooks/useAssessment';
 import { ChordChart } from './ChordChart';
 import { Icon } from './Icon';
 
@@ -69,6 +71,8 @@ export interface ScoreViewProps {
   onResetLoop: () => void;
   /** While the notes are being reviewed, a click picks a note instead of a measure. */
   review?: ScoreReview;
+  /** What was heard of each note, while the player is assessed. */
+  verdicts?: ScoreVerdicts;
 }
 
 /** What a click does: picks one note, adds or takes it out (Ctrl), or goes up to it (Shift). */
@@ -257,6 +261,7 @@ interface SingleMeasureSvgProps {
   dropStarts?: readonly number[];
   /** Tells where the figures were drawn, for the notes to be dragged. */
   onDrawn?: (measureIndex: number, points: readonly PlacedTick[]) => void;
+  verdicts?: ScoreVerdicts[number];
 }
 
 /** Always the same list, or the measures with nothing selected would be drawn again. */
@@ -274,6 +279,15 @@ function placesOf(
     { tick: measureTicks(time), x: meta.noteEndX },
   ];
 }
+
+/** The color alone would not tell everyone what happened. */
+const VERDICT_SIGNS: Record<Verdict, { sign: string; title: string } | null> = {
+  right: null,
+  early: { sign: '←', title: 'Adiantada' },
+  late: { sign: '→', title: 'Atrasada' },
+  wrong: { sign: '×', title: 'Nota errada' },
+  missed: { sign: '○', title: 'Não foi ouvida' },
+};
 
 /** Whether a measure begins with the note the one before is still holding. */
 function isHeldInto(document: EpartDocument, measureIndex: number): boolean {
@@ -327,6 +341,7 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
     selectedSpans = NOTHING,
     dropStarts = NOWHERE,
     onDrawn,
+    verdicts,
   }) => {
     const isFirstOverall = measure.index === 0;
     const isLastOverall = measure.index === document.measures.length - 1;
@@ -949,6 +964,15 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
       }
     }, [activeEventId, activeLeftEventId, isCurrentMeasure, theme.score.activeNote]);
 
+    // `meta` changes whenever the notes are drawn again, and the verdicts go with the old ones
+    useEffect(() => {
+      containerRef.current?.querySelectorAll('[data-event-id]').forEach((el) => {
+        const verdict = verdicts?.[el.getAttribute('data-event-id') ?? ''];
+        if (verdict) el.setAttribute('data-verdict', verdict);
+        else el.removeAttribute('data-verdict');
+      });
+    }, [verdicts, meta]);
+
     // Compute smooth cursor X inside the measure
     const cursorX = useMemo(() => {
       if (!meta || !isCurrentMeasure) return null;
@@ -1015,6 +1039,28 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
                 className={`note-mark${kind}`}
                 style={{ left: meta.eventPositions[ev.id] }}
               />,
+            ];
+          })
+        : null;
+
+    const verdictSigns =
+      verdicts && meta
+        ? measure.events.flatMap((ev, idx) => {
+            const verdict = verdicts[ev.id];
+            const mark = verdict && VERDICT_SIGNS[verdict];
+            // Tied figures are a single note
+            const continues = idx === 0 ? heldFromBefore : measure.events[idx - 1].tie;
+            if (!mark || continues) return [];
+            return [
+              <span
+                key={ev.id}
+                className="verdict-sign"
+                data-verdict={verdict}
+                style={{ left: meta.eventPositions[ev.id] }}
+                title={mark.title}
+              >
+                {mark.sign}
+              </span>,
             ];
           })
         : null;
@@ -1100,6 +1146,7 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
                 <span>{beatLabel(tick - firstTick, document.time.beatUnitQuarter)}</span>
               </span>
             ))}
+          {verdictSigns}
           {cursorX !== null && (isPlaying || activeEventId !== null) && (
             <div
               style={{
@@ -1140,6 +1187,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
   onMeasureClick,
   onResetLoop,
   review,
+  verdicts,
 }) => {
   const { theme } = useTheme();
   // The same function for the whole life of the score, or every frame would redraw all measures
@@ -1348,7 +1396,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
         .join(' e ');
 
   return (
-    <section ref={sectionRef} className="panel-card score-card" aria-label={title}>
+    <section ref={sectionRef} className={`panel-card score-card${verdicts ? ' is-assessed' : ''}`} aria-label={title}>
       <div className="score-toolbar">
         <p className="score-tip">
           {tip && (
@@ -1444,6 +1492,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
                     selectedSpans={selectedIn.get(measure.index)}
                     dropStarts={dropIn.get(measure.index)}
                     onDrawn={onDrawn}
+                    verdicts={verdicts?.[measure.index]}
                   />
                 ))}
               </div>
