@@ -129,6 +129,45 @@ describe('menu of the score', () => {
     await expect.poll(() => saved().length).toBe(2);
   });
 
+  it('does with a part of the map what the bar does', async () => {
+    const rows = ['section: "A", notes: "D2/1@A5"', 'section: "", notes: "E2/1@A7"', 'notes: "G2/1@D5"', 'section: "A", notes: "F2/1@A8"'];
+    fs.writeFileSync(file(), STUDY.split('  - ')[0] + rows.map((r) => `  - { ${r} }\n`).join(''));
+    await page.reload();
+    const part = (label: string) =>
+      page.getByRole('button', { name: `Parte ${label}`, exact: true });
+    const open = async (target: ReturnType<typeof part>) => {
+      await target.click({ button: 'right' });
+      await menu().waitFor();
+    };
+
+    // Pasted on the stretch without a name, with no click on the map before
+    await open(part('A, compassos 1'));
+    expect(await menu().getAttribute('aria-label')).toBe('A · compasso 1');
+    await item('Copiar parte').click();
+    await open(page.locator('.parts-gap'));
+    expect(await menu().getAttribute('aria-label')).toBe('Sem nome · compassos 2 a 3');
+    await item('Colar parte A em 2').click();
+    await expectSaved(['D2/1@A5', 'D2/1@A5', 'G2/1@D5', 'F2/1@A8']);
+    await part('A, compassos 2').waitFor();
+
+    // What would change is shown before, for the part of the menu and not the one being repeated
+    await open(part('A, compassos 4'));
+    await item('Aplicar às outras 2 partes…').click();
+    const form = page.getByRole('dialog', { name: 'Aplicar às outras partes de mesmo nome' });
+    await form.getByText('Copiar as notas dos compassos 4.').waitFor();
+    await form.getByRole('button', { name: 'Atualizar 2 compassos' }).click();
+    await expectSaved(['F2/1@A8', 'F2/1@A8', 'G2/1@D5', 'F2/1@A8']);
+
+    await part('A, compassos 1').focus();
+    await page.keyboard.press('Shift+F10');
+    await item('Renomear…').click();
+    await item(/^Intro$/).click();
+    await part('Intro, compassos 1').waitFor();
+    await open(part('Intro, compassos 1'));
+    await item('Desmarcar').click();
+    await expect.poll(() => part('Intro, compassos 1').count()).toBe(0);
+  });
+
   it('works with the keyboard, which the review does not hear meanwhile', async () => {
     await openReview();
     const { x, y } = await placeOf(1, 1);

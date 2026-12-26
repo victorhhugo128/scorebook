@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   previewCopy,
   type EpartDocument,
@@ -16,12 +16,13 @@ import {
   type MeasureRange,
 } from '../parts';
 import { Icon } from './Icon';
+import { PartMenu, type PartPlace } from './PartMenu';
 import { Popover } from './Popover';
 
 /** What can be done with the notes of a part. */
 export interface PartNotes {
-  /** The review stays in the part being shown. */
-  isReviewed: boolean;
+  /** The part the review stays in. */
+  reviewed: Part | null;
   onReview: (part: Part) => void;
   onSelect: (part: Part) => void;
   /** Updates measures of the other parts with the same name. */
@@ -32,6 +33,8 @@ export interface PartNotes {
     part: Part;
     /** Where it would go; null until a measure is chosen. */
     target: { range: MeasureRange; problem: string | null } | null;
+    /** Where it would go from a measure on. */
+    placeAt: (start: number) => { range: MeasureRange; problem: string | null };
     onPaste: (start: number) => void;
     onClear: () => void;
   } | null;
@@ -59,7 +62,8 @@ export interface PartsBarProps {
   loop: MeasureRange | null;
   /** The loop cannot change now. */
   locked: boolean;
-  onPick: (part: Part) => void;
+  onPick: (range: MeasureRange) => void;
+  onPlayFrom: (measure: number) => void;
   /** Undefined where the file cannot be changed. */
   editing?: PartsEditing;
 }
@@ -242,11 +246,17 @@ export const PartsBar: React.FC<PartsBarProps> = ({
   loop,
   locked,
   onPick,
+  onPlayFrom,
   editing,
 }) => {
   const colors = useMemo(() => partColors(parts), [parts]);
   const segments = useMemo(() => mapSegments(parts, doc.measures.length), [parts, doc]);
-  const { range = null, part = null, busy = false, notes } = editing ?? {};
+  const { range = null, busy = false, notes } = editing ?? {};
+  const [menu, setMenu] = useState<PartPlace | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  /** First measure of the part being applied to the others, whatever the tools are about. */
+  const [applied, setApplied] = useState<number | null>(null);
+  const part = parts.find(({ start }) => start === applied) ?? editing?.part ?? null;
   const copied = notes?.copied;
   const hasParts = parts.length > 0;
   // The same list until something changes, or the preview would be done again on every frame
@@ -264,7 +274,22 @@ export const PartsBar: React.FC<PartsBarProps> = ({
               flexGrow: end - start + 1,
               '--part-color': segment ? colors.get(segment.name) : undefined,
             } as React.CSSProperties;
-            if (!segment) return <span key={start} className="parts-gap" style={style} />;
+            const openMenu = (x: number, y: number, byKeyboard = false) =>
+              setMenu({ range: { start, end }, part: segment, x, y, byKeyboard });
+            const onContextMenu = (e: React.MouseEvent) => {
+              e.preventDefault();
+              if (!locked) openMenu(e.clientX, e.clientY);
+            };
+            if (!segment) {
+              return (
+                <span
+                  key={start}
+                  className="parts-gap"
+                  style={style}
+                  onContextMenu={onContextMenu}
+                />
+              );
+            }
             const isLoop = loop !== null && loop.start === start && loop.end === end;
             const isCurrent = activeMeasureIndex >= start && activeMeasureIndex <= end;
             return (
@@ -282,6 +307,15 @@ export const PartsBar: React.FC<PartsBarProps> = ({
                     : `Repetir ${segment.name}, compassos ${rangeLabel(segment)}`
                 }
                 onClick={() => onPick(segment)}
+                onContextMenu={onContextMenu}
+                onKeyDown={(e) => {
+                  if (e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey)) return;
+                  e.preventDefault();
+                  // Under review, the same keys are for the selected note
+                  e.stopPropagation();
+                  const { left, bottom } = e.currentTarget.getBoundingClientRect();
+                  openMenu(left, bottom, true);
+                }}
               >
                 <strong>{segment.name}</strong>
                 <small>{rangeLabel(segment)}</small>
@@ -289,6 +323,20 @@ export const PartsBar: React.FC<PartsBarProps> = ({
             );
           })}
         </div>
+      )}
+      {menu && (
+        <PartMenu
+          key={`${menu.x},${menu.y}`}
+          place={menu}
+          parts={parts}
+          isLoop={loop?.start === menu.range.start && loop.end === menu.range.end}
+          locked={locked}
+          editing={editing}
+          onPick={onPick}
+          onPlayFrom={onPlayFrom}
+          onApply={(chosen) => setApplied(chosen.start)}
+          onClose={closeMenu}
+        />
       )}
       {editing && (range || part || editing.onUndo || !hasParts) && (
         <div className="parts-tools">
@@ -329,8 +377,8 @@ export const PartsBar: React.FC<PartsBarProps> = ({
                 <>
                   <button
                     type="button"
-                    className={`btn${notes.isReviewed ? ' is-on' : ''}`}
-                    aria-pressed={notes.isReviewed}
+                    className={`btn${notes.reviewed === part ? ' is-on' : ''}`}
+                    aria-pressed={notes.reviewed === part}
                     disabled={locked}
                     title="Passar pelas dúvidas desta parte, sem ir para o resto da música"
                     onClick={() => notes.onReview(part)}
@@ -362,6 +410,8 @@ export const PartsBar: React.FC<PartsBarProps> = ({
                   label="Aplicar às outras partes de mesmo nome"
                   title="Copiar as notas desta parte para as repetições dela"
                   align="start"
+                  open={applied === part.start}
+                  onOpenChange={(open) => setApplied(open ? part.start : null)}
                   trigger={
                     <>
                       {others.length === 1

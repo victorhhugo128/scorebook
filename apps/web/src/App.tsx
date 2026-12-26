@@ -534,7 +534,7 @@ export function App() {
   const practiceRef = useRef<HTMLElement | null>(null);
   usePinnedPanels(practiceRef, route.page === 'practice');
 
-  const pickPart = ({ start, end }: Part) => {
+  const pickPart = ({ start, end }: MeasureRange) => {
     if (assessment.locksTempo) return;
     if (selectedMeasures?.start === start && selectedMeasures.end === end) {
       handleResetLoop();
@@ -685,6 +685,7 @@ export function App() {
           loop={selectedMeasures}
           locked={assessment.locksTempo}
           onPick={pickPart}
+          onPlayFrom={playFrom}
           editing={
             canMarkParts
               ? {
@@ -696,7 +697,7 @@ export function App() {
                   onMark: markPart,
                   notes: canReview
                     ? {
-                        isReviewed: scope !== null && scope === target.part,
+                        reviewed: scope,
                         onReview: reviewPart,
                         onSelect: selectPart,
                         onApply: (copies) =>
@@ -706,6 +707,8 @@ export function App() {
                           part: copiedPart,
                           target:
                             pasteStart === undefined || isCopyThere ? null : pasteAt(pasteStart),
+                          placeAt: (start) =>
+                            pasteTarget(copiedPart, start, activeDocument.measures.length),
                           onPaste: (start) => void pasteCopied(start),
                           onClear: () => setCopiedKey(null),
                         },
