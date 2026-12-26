@@ -29,6 +29,8 @@ LOWEST_HZ, HIGHEST_HZ = 29, 420
 SILENCE_DB = -38
 # The lowest string a bass has here is a B0
 LOWEST_MIDI = 23
+# How much louder the even harmonics are, in dB, when the note is the octave above
+OCTAVE_DB = 9
 
 
 def track_pitch(samples):
@@ -80,6 +82,32 @@ def most_common(values):
         return None
     notes, counts = np.unique(np.round(values).astype(int), return_counts=True)
     return int(notes[counts.argmax()])
+
+
+def evenness(samples, rate, start, end, note):
+    """How much louder the even harmonics of a note are than its odd ones, in dB.
+
+    The even ones are all that the octave above has, so that is what is sounding when the others
+    are nearly gone.
+    """
+    import numpy as np
+
+    part = samples[int((start + 0.02) * rate) : int(min(end, start + 0.17) * rate)]
+    if len(part) < 0.04 * rate:
+        return 0.0
+    window = np.hanning(len(part))
+    base = 440 * 2 ** ((note - 69) / 12)
+    clock = np.arange(len(part)) / rate
+
+    def loudness(harmonic):
+        # The string may be a little out of tune
+        waves = [
+            np.exp(-2j * np.pi * base * harmonic * bend * clock) for bend in (0.985, 1, 1.015)
+        ]
+        return max(abs(np.sum(part * window * wave)) for wave in waves) ** 2 + 1e-12
+
+    even, odd = (sum(loudness(h) for h in harmonics) for harmonics in ((2, 4, 6), (1, 3, 5)))
+    return float(10 * np.log10(even / odd))
 
 
 def listen(path):
@@ -204,6 +232,16 @@ def listen(path):
         # What only one of them hears down there, or for an instant, is a string being damped
         if not agreed and (single < 33 or end - start < 0.09):
             continue
+        # While the low octave still rings, pYIN goes on following it under the new note
+        above = weights.get(single + 12, 0)
+        if (
+            above > 0
+            and above >= 0.9 * max(weights.values())
+            and evenness(samples, rate, start, end, single) > OCTAVE_DB
+        ):
+            single += 12
+            # Only the ear can be sure
+            agreed = False
         notes.append(
             {
                 "start": round(start, 4),
