@@ -259,6 +259,24 @@ export const PartsBar: React.FC<PartsBarProps> = ({
   const part = parts.find(({ start }) => start === applied) ?? editing?.part ?? null;
   const copied = notes?.copied;
   const hasParts = parts.length > 0;
+
+  // The keys of the button below; under review, the panel has its own
+  const onUndo = editing?.onUndo;
+  useEffect(() => {
+    if (!onUndo || busy) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'z') return;
+      if (e.shiftKey || e.altKey || e.repeat || e.defaultPrevented) return;
+      // Where there is text, these keys undo what was typed
+      const typed = 'input:not([type="range"], [type="checkbox"]), textarea, [contenteditable="true"]';
+      if ((e.target as Element | null)?.closest?.(typed)) return;
+      e.preventDefault();
+      onUndo();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [onUndo, busy]);
+
   // The same list until something changes, or the preview would be done again on every frame
   const others = useMemo(() => (part ? otherParts(parts, part) : []), [parts, part]);
 
@@ -476,7 +494,7 @@ export const PartsBar: React.FC<PartsBarProps> = ({
               type="button"
               className="btn btn-quiet parts-undo"
               disabled={busy}
-              title="Desfazer a última mudança"
+              title="Desfazer a última mudança (Ctrl + Z)"
               onClick={editing.onUndo}
             >
               <Icon name="undo" />

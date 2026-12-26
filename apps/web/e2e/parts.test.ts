@@ -106,6 +106,22 @@ describe('parts of a song', () => {
     await expectSaved(before as string[]);
   });
 
+  it('are undone with the keyboard, with the review closed or open', async () => {
+    const before = saved() as string[];
+    const marked = [`A| ${before[0]}`, before[1], `| ${before[2]}`, ...before.slice(3)];
+    await markPart(1, 2, 'A');
+    await expectSaved(marked);
+    await page.keyboard.press('Control+z');
+    await expectSaved(before);
+    await button('Parte A, compassos 1 a 2').waitFor({ state: 'detached' });
+
+    await button('Revisar notas').click();
+    await markPart(1, 2, 'A');
+    await expectSaved(marked);
+    await page.keyboard.press('Control+z');
+    await expectSaved(before);
+  });
+
   it('stay in sight when the page is scrolled, without covering the music', async () => {
     const rows = Array.from({ length: 40 }, () => '  - notes: "D2/4@A5 E2@A7 D2@A5 A1@E5"\n');
     rows[0] = '  - { section: "A", notes: "D2/1@A5" }\n';
