@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { removeMeasures } from './note-edit.js';
+import { pastePart, removeMeasures } from './note-edit.js';
 import { readParts, setPart } from './parts.js';
 import { validateEpartYaml } from './validator.js';
 
@@ -63,6 +63,26 @@ describe('parts', () => {
     expect(mark(three, 1, 2, null)).toBe(piece(none, none, 'B', none, 'A', none));
     // The last one leaves no marks behind
     expect(mark(mark(piece(none, none, none), 2, 2, 'A'), 2, 2, null)).toBe(piece(none, none, none));
+  });
+
+  it('are pasted with their notes and their name', () => {
+    const line = piece('A', none, '', none, none, 'B', none).replace(
+      '"D2/1@A5"\n  - notes: "D2/1@A5"',
+      '"E2/1@A7"\n  - notes: "G2/1@D5"',
+    );
+    const paste = (start: number) => {
+      const doc = read(line);
+      return pastePart(line, doc, readParts(doc)[0], start - 1);
+    };
+    const notes = (yaml: string) => read(yaml).measures.map((m) => m.notesRaw?.slice(0, 2)).join(' ');
+    expect(partsOf(paste(4))).toBe('A1-2 A4-5 B6-7');
+    expect(notes(paste(4))).toBe('E2 G2 D2 E2 G2 D2 D2');
+    // Over the beginning of another part, which starts later
+    expect(partsOf(paste(5))).toBe('A1-2 A5-6 B7-7');
+    // Right after itself it is still another one
+    expect(partsOf(paste(3))).toBe('A1-2 A3-4 B6-7');
+    expect(() => paste(2)).toThrow('sobre ela mesma');
+    expect(() => paste(7)).toThrow('não cabe');
   });
 
   it('go on when their first measure is taken out of the music', () => {

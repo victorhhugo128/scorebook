@@ -19,7 +19,7 @@ import {
   writeMeasureNotes,
   type LineNote,
 } from './note-line.js';
-import { marksWithout, withSection } from './parts.js';
+import { marksWithout, setPart, withSection, type Part } from './parts.js';
 import { recordedMeasure, setRecordingSkip } from './song-info.js';
 import {
   linkDirection,
@@ -1106,6 +1106,29 @@ export function copyMeasures(
 ): string {
   const { before, line, marks } = copyInto(doc, copies);
   return writeMarkedLine(yamlText, doc, before, line, marks);
+}
+
+/**
+ * Puts a part again from another measure on (0-based), in the place of what is there, with the same
+ * name: from then on, the two are the same part.
+ */
+export function pastePart(
+  yamlText: string,
+  doc: EpartDocument,
+  part: Part,
+  start: number,
+): string {
+  const length = part.end - part.start + 1;
+  const end = start + length - 1;
+  if (end >= doc.measures.length) {
+    throw new NoteEditError('A parte não cabe aqui: a música acaba antes.');
+  }
+  if (start <= part.end && end >= part.start) {
+    throw new NoteEditError('A parte não pode ser colada sobre ela mesma.');
+  }
+  const copies = Array.from({ length }, (_, i) => ({ from: part.start + i, to: start + i }));
+  // Copying notes leaves the marks of the parts where they were
+  return setPart(copyMeasures(yamlText, doc, copies), doc, { start, end }, part.name);
 }
 
 /** Writes the measures that changed, without the marks of the notes that were settled. */
