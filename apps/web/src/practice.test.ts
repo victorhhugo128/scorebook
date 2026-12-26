@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { validateEpartYaml } from '@epart/core';
-import { reuseUnchanged } from './library';
+import { reuseMeasures, reuseUnchanged } from './library';
 import { changeSettings, EMPTY_PRACTICE, recordPractice } from './practice-data';
 import {
   formatLastPracticed,
@@ -149,6 +149,19 @@ describe('reloading the studies', () => {
     expect(after[0]).toBe(before[0]);
     expect(after[1]).not.toBe(before[1]);
     expect(after.map((s) => s.id)).toEqual(['a', 'b', 'c']);
+  });
+
+  it('keeps the measures an edit did not touch', () => {
+    const before = entry('a', 4);
+    const rawYaml = before.rawYaml.replace('  - chord: Dm7\n', '  - chord: G7\n');
+    const after = reuseMeasures(before, { ...before, rawYaml, validation: validateEpartYaml(rawYaml) });
+    const [old, doc] = [before, after].map((e) => e.validation.document!);
+    expect(doc.measures[0].chords[0].symbol).toBe('G7');
+    expect(doc.measures.map((m, i) => m === old.measures[i])).toEqual([false, true, true, true]);
+    expect(doc.time).toBe(old.time);
+    // A file that does not read has nothing to share
+    const broken = { ...before, validation: validateEpartYaml('title: x') };
+    expect(reuseMeasures(before, broken)).toBe(broken);
   });
 });
 

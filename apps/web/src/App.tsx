@@ -1,5 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { measureTicks, type EpartDocument } from '@epart/core';
+import {
+  measureTicks,
+  noteAt,
+  readNoteLine,
+  TICKS_PER_QUARTER,
+  type EpartDocument,
+} from '@epart/core';
 import { canAssess } from './assessment/score-notes';
 import { AssessmentPanel } from './components/AssessmentPanel';
 import { DiagnosticsPanel } from './components/DiagnosticsPanel';
@@ -12,7 +18,7 @@ import { PrintSheet, type PrintJob } from './components/PrintSheet';
 import { ProgressPage } from './components/ProgressPage';
 import { RecordingForm } from './components/RecordingForm';
 import { RepertoirePage } from './components/RepertoirePage';
-import { ScoreView } from './components/ScoreView';
+import { ScoreView, type NotePick } from './components/ScoreView';
 import { SongInfo } from './components/SongInfo';
 import { StudyChat } from './components/StudyChat';
 import { StudyDrawer } from './components/StudyDrawer';
@@ -41,6 +47,7 @@ import { favoriteIds, toggleFavorite } from './practice-data';
 import { practiceStore } from './practice-store';
 import { loopAfterClick } from './loop-selection';
 import { isSong } from './repertoire';
+import { REVIEW_SHORTCUTS } from './review-shortcuts';
 import type { ScaffoldingSettings, StudyEntry } from './types/studies';
 
 const SCAFFOLDING_STORAGE_KEY = 'epart-scaffolding-v1';
@@ -420,20 +427,47 @@ export function App() {
       .querySelector(`.score-card [data-measure="${index}"]`)
       ?.scrollIntoView({ block: 'center', behavior: 'smooth' });
 
+  /** Takes the music to where a note begins, letting go of a loop that leaves it out. */
+  const seekNote = (tick: number) => {
+    if (!activeDocument) return;
+    const size = measureTicks(activeDocument.time);
+    const index = Math.floor(tick / size);
+    const { enabled, startMeasure, endMeasure } = playback.loop;
+    if (enabled && (index < startMeasure || index > endMeasure)) handleResetLoop();
+    playback.seekMeasure(index, (tick % size) / TICKS_PER_QUARTER);
+  };
+
+  const pickNote = (tick: number, pick: NotePick) => {
+    if (!activeDocument) return;
+    if (pick === 'toggle') return review.toggle(tick);
+    if (pick === 'range') return review.selectTo(tick);
+    review.select(tick);
+    // The click may fall on the end of a tied note
+    seekNote(noteAt(readNoteLine(activeDocument), tick)?.start ?? tick);
+  };
+
+  // An edit may move the note, and confirming it goes on to the next one
+  const reviewedStart = isReviewing ? review.spans[0]?.start : undefined;
+  useEffect(() => {
+    if (reviewedStart !== undefined && !isPlaying) seekNote(reviewedStart);
+    // Not when the music stops, which would bring it back to the note
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reviewedStart]);
+
   const goToNote = (tick: number) => {
     if (!activeDocument) return;
     review.select(tick);
     const index = Math.floor(tick / measureTicks(activeDocument.time));
-    if (!isPlaying) playback.seekMeasure(index);
+    if (!isPlaying) seekNote(tick);
     scrollToMeasure(index);
   };
 
   const listenToNote = () => {
-    const { note } = review;
-    if (!activeDocument || !note) return;
+    const { spans } = review;
+    if (!activeDocument || spans.length === 0) return;
     const size = measureTicks(activeDocument.time);
-    const startMeasure = Math.floor(note.start / size);
-    const endMeasure = Math.floor((note.start + note.length - 1) / size);
+    const startMeasure = Math.floor(Math.min(...spans.map((s) => s.start)) / size);
+    const endMeasure = Math.floor((Math.max(...spans.map((s) => s.start + s.length)) - 1) / size);
     playback.setLoop({ enabled: true, startMeasure, endMeasure });
     playback.stop();
     playback.play(startMeasure, { skipCountIn: true });
@@ -493,11 +527,10 @@ export function App() {
         review={
           isReviewing
             ? {
-                selected: review.note && {
-                  start: review.note.start,
-                  end: review.note.start + review.note.length,
-                },
-                onSelect: review.select,
+                selected: review.spans,
+                onSelect: pickNote,
+                step: review.step,
+                onMove: (starts, ticks) => void review.move(starts, ticks),
               }
             : undefined
         }
@@ -727,7 +760,13 @@ export function App() {
           tempoLocked={assessment.locksTempo}
           playLocked={assessment.isBusy}
           extraShortcuts={
-            isLabMode ? LAB_SHORTCUTS : isAssessing ? ASSESSMENT_SHORTCUTS : undefined
+            isLabMode
+              ? LAB_SHORTCUTS
+              : isReviewing
+                ? REVIEW_SHORTCUTS
+                : isAssessing
+                  ? ASSESSMENT_SHORTCUTS
+                  : undefined
           }
         />
       )}

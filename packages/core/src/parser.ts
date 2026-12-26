@@ -112,6 +112,7 @@ export const EpartRawSchema = z.object({
       file: z.string().regex(/^[\w-]+\.wav$/i, 'recording.file must be the name of a .wav file'),
       bpm: z.number().min(20).max(300),
       offset: z.number().min(0),
+      skip: z.array(z.number().int().min(1)).optional(),
     })
     .optional(),
   instrument: z.enum(INSTRUMENT_IDS).default('bass_5_beadg'),

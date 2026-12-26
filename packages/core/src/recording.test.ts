@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { songFromRecording, type HeardNote } from './importers/recording.js';
+import { songFromRecording, type HeardNote, type RecordingSongOptions } from './importers/recording.js';
 import { reviewMarks } from './note-edit.js';
 import { validateEpartYaml } from './validator.js';
 
@@ -18,13 +18,14 @@ function heard(slot: number, length: number, midi: number, change: Partial<Heard
   };
 }
 
-function write(notes: HeardNote[], time = '4/4') {
+function write(notes: HeardNote[], time = '4/4', options: Partial<RecordingSongOptions> = {}) {
   const song = songFromRecording(notes, {
     title: 'Música "nova"',
     artist: 'Alguém',
     instrument: 'bass_4_eadg',
     time,
     recording: { file: 'nova.wav', bpm: 120, offset: 1 },
+    ...options,
   });
   const { document, errors } = validateEpartYaml(song.yaml);
   expect(errors).toEqual([]);
@@ -54,11 +55,18 @@ describe('song from a recording', () => {
     expect(write([heard(0, 8, 38), heard(8, 8, 38)]).rows).toEqual(['D2/2 D2']);
   });
 
-  it('marks a doubtful second attack that nothing else can settle', () => {
+  it('keeps the exact tempo of the recording, and a whole one to practice', () => {
+    const recording = { file: 'nova.wav', bpm: 120.1, offset: 1 };
+    const { document } = write([heard(0, 4, 38)], '4/4', { recording });
+    expect(document.recording?.bpm).toBe(120.1);
+    expect(document.tempo.default).toBe(120);
+  });
+
+  it('keeps a doubtful second attack, marked, when nothing else can settle it', () => {
     const { document, rows, review } = write([heard(0, 8, 38), heard(8, 8, 38, UNSURE)]);
-    expect(rows).toEqual(['D2/1']);
+    expect(rows).toEqual(['D2/2 D2']);
     expect(review).toBe(1);
-    expect(reviewMarks(document)).toEqual([0]);
+    expect(reviewMarks(document)).toEqual([96]);
   });
 
   it('settles the doubt by the other times the same measure was played', () => {
@@ -96,6 +104,20 @@ describe('song from a recording', () => {
       e.pitch === 'D2' ? [`${e.position?.string}${e.position?.fret}`] : [],
     );
     expect(new Set(places).size).toBe(1);
+  });
+
+  it('plays in the part of the neck that was chosen', () => {
+    const riff = [45, 40, 42, 38, 33, 35, 38].map((midi, i) => heard(i * 2, 2, midi));
+    const frets = (range?: [number, number]) =>
+      write(riff, '4/4', { frets: range }).document.measures[0].events.flatMap(({ position }) =>
+        position ? [position.fret] : [],
+      );
+    expect(Math.min(...frets([4, 9]))).toBeGreaterThanOrEqual(4);
+    expect(Math.max(...frets([4, 9]))).toBeLessThanOrEqual(9);
+    expect(Math.max(...frets([0, 5]))).toBeLessThanOrEqual(5);
+    // What is not there is played where it is
+    const low = write([heard(0, 4, 28)], '4/4', { frets: [4, 9] });
+    expect(low.document.measures[0].events[0].position).toEqual({ string: 'E', fret: 0 });
   });
 
   it('works in other time signatures and refuses silence', () => {

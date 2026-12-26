@@ -341,12 +341,22 @@ textarea.field {
   cursor: pointer;
 }
 
-.menu-item:hover {
+.menu-item:hover:not(:disabled) {
   background: var(--epart-ui-surface-hover);
+}
+
+.menu-item:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 .menu-item.active {
   background: var(--epart-ui-surface-active);
+}
+
+.menu-count {
+  margin-left: auto;
+  color: var(--epart-ui-text-secondary);
 }
 
 .menu-item.is-danger {
@@ -2080,35 +2090,239 @@ kbd {
   color: var(--epart-ui-text-secondary);
 }
 
-.recording-wave {
-  position: relative;
-  height: 72px;
-  border-radius: var(--radius-s);
-  border: 1px solid var(--epart-ui-border);
-  cursor: crosshair;
+/* Player that checks the beats of a recording */
+.recording-player {
+  overflow: hidden;
+  border-radius: var(--radius-m);
+  border: 1px solid var(--epart-ui-border-strong);
+  background: var(--epart-ui-bg);
 }
 
-.recording-wave svg {
+.recording-player-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 12px;
+}
+
+.recording-player-play {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: var(--radius-full);
+}
+
+.recording-player-clock {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.recording-player-clock strong {
+  font-size: var(--text-l);
+}
+
+.recording-player-beats {
+  display: flex;
+  gap: 6px;
+}
+
+.recording-player-beats span {
+  width: 10px;
+  height: 10px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--epart-ui-border-strong);
+}
+
+.recording-player-beats span.is-on {
+  border-color: var(--epart-ui-text-primary);
+  background: var(--epart-ui-text-primary);
+}
+
+.recording-player-beats span.is-on:first-child {
+  border-color: var(--epart-ui-accent);
+  background: var(--epart-ui-accent);
+}
+
+.recording-player-zoom {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.recording-player-wave {
+  position: relative;
+  height: 136px;
+  overflow: hidden;
+  border-block: 1px solid var(--epart-ui-border);
+  background: var(--epart-ui-surface);
+  cursor: grab;
+  touch-action: pan-y;
+  user-select: none;
+}
+
+.recording-player-wave:active {
+  cursor: grabbing;
+}
+
+.recording-player svg:not(.icon) {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
   height: 100%;
 }
 
-.recording-wave path {
-  stroke: var(--epart-ui-text-secondary);
-  stroke-width: 0.8;
+.recording-player .recording-player-wave svg {
+  top: 20px;
+  height: calc(100% - 20px);
 }
 
-.recording-wave span {
+.recording-player svg:not(.icon) path {
+  fill: none;
+  stroke: var(--epart-ui-text-secondary);
+  vector-effect: non-scaling-stroke;
+}
+
+.recording-player svg:not(.icon) path.is-beat {
+  stroke: var(--epart-ui-border-strong);
+}
+
+.recording-player svg:not(.icon) path.is-measure {
+  stroke: var(--epart-ui-accent);
+  opacity: 0.6;
+}
+
+.recording-player-number {
+  position: absolute;
+  top: 1px;
+  padding-left: 4px;
+  font-size: var(--text-s);
+  color: var(--epart-ui-text-secondary);
+  pointer-events: none;
+}
+
+.recording-player-head {
   position: absolute;
   top: 0;
   bottom: 0;
   width: 2px;
+  margin-left: -1px;
+  background: var(--epart-ui-text-primary);
+  pointer-events: none;
+}
+
+/* Wider than the line it draws, to be easy to grab */
+.recording-player-start {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 20px;
+  margin-left: -10px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.recording-player-start::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 9px;
+  width: 2px;
   background: var(--epart-ui-accent);
 }
 
-.study-generator-actions .recording-preview {
-  margin-left: 0;
+.recording-player-start::after {
+  content: '1';
+  position: absolute;
+  top: 0;
+  left: 1px;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--radius-s);
+  background: var(--epart-ui-accent);
+  color: var(--epart-ui-accent-text);
+  font-size: var(--text-s);
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+}
+
+.recording-player-overview {
+  position: relative;
+  height: 36px;
+  border-bottom: 1px solid var(--epart-ui-border);
+}
+
+.recording-player-overview:focus-within {
+  outline: 2px solid var(--epart-ui-accent);
+  outline-offset: -2px;
+}
+
+.recording-player-window {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: var(--epart-ui-accent);
+  opacity: 0.2;
+  pointer-events: none;
+}
+
+/* The slider gives the mouse and the keyboard their way to jump; what is seen is the wave */
+.recording-player-overview input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+}
+
+.recording-player:fullscreen {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  border: 0;
+  border-radius: 0;
+}
+
+.recording-player:fullscreen > * {
+  flex-shrink: 0;
+}
+
+.recording-player:fullscreen .recording-player-wave {
+  flex: 1 0 136px;
+}
+
+.recording-player:fullscreen .recording-player-overview {
+  height: 72px;
+}
+
+/* The same bars, further apart */
+.recording-player:fullscreen svg:not(.icon) path:not([class]) {
+  stroke-width: 2px;
+}
+
+.recording-player-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--epart-ui-text-secondary);
+}
+
+.recording-player-field .field {
+  width: 88px;
+  font-family: var(--font-mono);
+}
+
+.recording-player-hint {
+  padding: 0 12px 12px;
+}
+
+.recording-player-hint small {
+  display: block;
 }
 
 /* Note review */
@@ -2130,18 +2344,40 @@ kbd {
   gap: 8px;
 }
 
-.review-title {
-  display: flex;
-  flex: 1 1 260px;
-  flex-direction: column;
+.review-tools {
+  column-gap: 16px;
 }
 
-.review-pair {
+.review-title {
+  flex: 1 1 200px;
+}
+
+.review-count {
+  color: var(--epart-ui-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.review-group {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  margin-left: 8px;
   color: var(--epart-ui-text-secondary);
+}
+
+.review-group .btn-icon {
+  width: auto;
+  min-width: var(--control-height);
+  padding: 0 7px;
+}
+
+/* Names in one column and controls in the other */
+.review-timing {
+  display: grid;
+  gap: 8px;
+}
+
+.review-timing .review-group > span {
+  min-width: 52px;
 }
 
 .note-mark {
@@ -2162,6 +2398,35 @@ kbd {
 .note-mark.is-selected {
   outline: 2px solid var(--epart-ui-accent);
   outline-offset: -2px;
+}
+
+/* Where a dragged note would go, with the beat */
+.note-mark.is-drop {
+  z-index: 1;
+  outline: 2px dashed var(--epart-ui-accent);
+  outline-offset: -2px;
+}
+
+.note-mark.is-drop > span {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  padding: 0 6px;
+  border-radius: var(--radius-s);
+  background: var(--epart-ui-accent);
+  color: var(--epart-ui-accent-text);
+  font-size: var(--text-s);
+  font-weight: 600;
+  transform: translateX(-50%);
+}
+
+/* A drag would also select the numbers of the tab */
+.score-measures-grid.is-reviewing {
+  user-select: none;
+}
+
+.score-measures-grid.is-dragging .score-measure-wrapper {
+  cursor: grabbing;
 }
 
 /* Assessment */

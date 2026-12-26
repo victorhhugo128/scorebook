@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { validateEpartYaml, type EpartDocument } from '@epart/core';
-import { layoutScoreRows, showsAsChart } from './score-layout';
+import { beatLabel, findTriplets, layoutScoreRows, showsAsChart, tickAtX, xAtTick } from './score-layout';
 import type { ScaffoldingSettings } from './types/studies';
 
 const SHOW_ALL: ScaffoldingSettings = {
@@ -62,5 +62,60 @@ describe('score layout', () => {
     expect(showsAsChart(study('bass_4_eadg', null, 1), SHOW_ALL)).toBe(true);
     // The piano has no tab to fall back to
     expect(showsAsChart(study('piano_88', 'C4/1', 1), { ...SHOW_ALL, showScore: false })).toBe(true);
+  });
+});
+
+describe('places of a measure', () => {
+  const points = [
+    { tick: 0, x: 20 },
+    { tick: 24, x: 60 },
+    { tick: 96, x: 100 },
+    { tick: 192, x: 200 },
+  ];
+
+  it('goes from pixels to ticks and back, between the notes', () => {
+    expect(tickAtX(points, 40)).toBe(12);
+    expect(tickAtX(points, 60)).toBe(24);
+    expect(tickAtX(points, 150)).toBe(144);
+    for (const tick of [0, 12, 24, 60, 144, 192]) {
+      expect(tickAtX(points, xAtTick(points, tick))).toBeCloseTo(tick);
+    }
+  });
+
+  it('stays inside the measure', () => {
+    expect(tickAtX(points, -10)).toBe(0);
+    expect(tickAtX(points, 500)).toBe(192);
+    expect(xAtTick(points, 192)).toBe(200);
+  });
+
+  it('names the beats', () => {
+    expect([0, 24, 84, 112, 64].map((tick) => beatLabel(tick, 1))).toEqual(['1', '1½', '2¾', '3⅓', '2⅓']);
+    // In 6/8, each eighth is a beat
+    expect(beatLabel(36, 0.5)).toBe('2½');
+  });
+});
+
+describe('findTriplets', () => {
+  const groups = (notes: string) =>
+    findTriplets(study('bass_4_eadg', notes, 1).measures[0].events);
+
+  it('groups three equal notes, rests included', () => {
+    expect(groups('C2/8t@A3 r C2@A3 C2/4t@A3 C2@A3 C2@A3 C2/4@A3')).toEqual([
+      [0, 1, 2],
+      [3, 4, 5],
+    ]);
+  });
+
+  it('groups the uneven notes of a shuffle', () => {
+    expect(groups('C2/4t@A3 C2/8t@A3 C2/8t@A3 C2/4t@A3 C2/2@A3')).toEqual([
+      [0, 1],
+      [2, 3],
+    ]);
+  });
+
+  it('leaves incomplete groups alone', () => {
+    expect(findTriplets(study('bass_4_eadg', 'C2/4@A3 C2@A3 C2/2@A3', 1).measures[0].events)).toEqual([]);
+    const triplet = { denom: 8, dotted: false, triplet: true, beats: 1 / 3, raw: '/8t' } as const;
+    expect(findTriplets([{ duration: triplet }, { duration: triplet }])).toEqual([]);
   });
 });

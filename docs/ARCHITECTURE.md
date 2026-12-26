@@ -1,6 +1,6 @@
 # e-partitura — Arquitetura do Sistema
 
-Este documento descreve a arquitetura técnica do **e-partitura**, detalhando a organização em monorepo, os contratos entre pacotes, os fluxos de dados (DSL → Validação → Renderização / Áudio), o sistema de temas baseado em *Design Tokens*, o mecanismo de *hot-reload* local e o caminho de evolução para a Fase 2.
+Este documento descreve a arquitetura técnica do **e-partitura**, detalhando a organização em monorepo, os contratos entre pacotes, os fluxos de dados (DSL → Validação → Renderização / Áudio), o sistema de temas baseado em *Design Tokens*, o mecanismo de *hot-reload* local e os pontos de extensão.
 
 ---
 
@@ -237,7 +237,7 @@ Detalhes-chave do `AudioEngine.ts`:
   - Loop preciso de compassos (`startMeasure..endMeasure`) sem lacunas temporais.
   - **Rampa de BPM:** ao completar o último compasso do loop, incrementa `this.bpm` em `stepBpm` até `targetBpm` e notifica a UI via `onBpmChange`.
   - Ligaduras (*ties*) fundidas em uma única nota contínua de áudio, também através da barra de compasso (menos onde o loop começa ou termina); *staccato* (`[.]`) encurta a duração sonora para `45%`.
-- **Gravação:** cada compasso agenda o seu pedaço do WAV, localizado por `recording.offset` e `recording.bpm`. Em outro andamento, `time-stretch.ts` (WSOLA) muda a duração sem mudar a afinação.
+- **Gravação:** cada compasso agenda o seu pedaço do WAV, localizado por `recording.offset` e `recording.bpm`. O WAV é carregado ao abrir a música; se o play vier antes, ele entra no meio do compasso, já alinhado. Em outro andamento, `time-stretch.ts` (WSOLA) muda a duração sem mudar a afinação. O volume é ajustado pelo pico do WAV (`boostFor`), para uma gravação baixa não sumir atrás dos outros canais.
 - **Sincronização visual:** `getSnapshot()` consulta `ctx.currentTime` contra o array `spans[]`, determinando em tempo real `currentMeasureIndex`, `currentBeat`, `activeEventId`, `activeEvent` e `activeChord` sem sofrer com *jitter* de timers JS.
 
 ### 5.4. Páginas e Componentes de Interface
@@ -264,9 +264,9 @@ Componentes em `src/components/`:
 | `App.tsx` | Orquestrador do estúdio; escolhe a página pela rota, guarda o último estudo, persistência de *scaffolding*, atalhos globais, seleção de loop `A → B` por clique nos compassos e geração em memória do `LiveLab`. |
 | `TopBar.tsx` | Navegação entre as páginas, painéis visíveis (`Partitura`, `Tablatura`, `Braço`), menu `Exibir` com as camadas didáticas, menu de temas e aviso temporário (`ChangeToast`) quando um arquivo de estudo ou música muda. |
 | `LibraryPage.tsx` | Página Biblioteca: cards com busca e filtros (lógica pura em `src/library.ts`), exclusão e gerador com IA. Fica montada ao trocar de página, para não cancelar uma geração em andamento. |
-| `RepertoirePage.tsx` / `RecordingForm.tsx` | Página Repertório: cards com situação e busca; formulário que envia a gravação, com forma de onda e clique para conferir BPM e início. Fica montada ao trocar de página, como a Biblioteca. |
+| `RepertoirePage.tsx` / `RecordingForm.tsx` | Página Repertório: cards com situação e busca; formulário que envia a gravação, com BPM detectado e o `RecordingPlayer.tsx`, player próprio para conferir e corrigir o BPM e o início enquanto a música toca. Fica montada ao trocar de página, como a Biblioteca. |
 | `SongInfo.tsx` | Artista, situação e data da música aberta, gravados no arquivo com `setSongField`. |
-| `NoteReviewPanel.tsx` | Revisão nota a nota; seleção, gravação e desfazer ficam em `src/hooks/useNoteReview.ts`, e as mudanças, em `note-edit.ts` do core. |
+| `NoteReviewPanel.tsx` | Revisão nota a nota; seleção, gravação e desfazer ficam em `src/hooks/useNoteReview.ts`, e as mudanças, em `note-edit.ts` do core. Arrastar uma nota começa em `ScoreView.tsx`. |
 | `AssessmentPanel.tsx` | Modo Avaliação: entrada, calibração, contagem ao vivo, resultado e treino. A lógica fica em `src/hooks/useAssessment.ts` (seção 5.6). |
 | `StudyHeader.tsx` / `StudyDrawer.tsx` | Título e ações do estudo na página Praticar; lista rápida para trocar de estudo sem sair dela. |
 | `Popover.tsx` / `Icon.tsx` | Botão com painel flutuante e conjunto único de ícones SVG, usados em toda a interface. |
@@ -283,8 +283,10 @@ Componentes em `src/components/`:
 
 ### 5.5. Da Gravação à Tab
 
-1. `tools/transcribe/transcribe.py` ouve o WAV com dois métodos, pYIN (altura) e Basic Pitch (ataques), e devolve as notas em segundos, com o tipo de ataque de cada uma. Ele compila o pYIN antes de abrir processos paralelos: compilando ao mesmo tempo, eles corrompem o cache do numba e a transcrição trava.
-2. `packages/core/src/importers/recording.ts` põe as notas na grade de semicolcheias, junta ataques falsos de notas longas, usa compassos repetidos para resolver dúvidas, escolhe as casas pela frase inteira e escreve o `.epart.yaml`. O que continua duvidoso vai para `review`.
+Antes do envio, `src/recording-tempo.ts` sugere o BPM no próprio navegador: acha os ataques pelo brilho repentino da corda e procura o andamento cujas semínimas, colcheias e semicolcheias caem sobre eles. Metade e dobro contam como a mesma batida; se outro andamento encaixa quase tão bem, não sugere nenhum. Só arredonda para um número inteiro se ele encaixar quase tão bem quanto o valor exato. Em *swing* costuma ficar em dúvida ou errar. `src/audio/RecordingTransport.ts` toca a gravação com o clique, separado do `AudioEngine`, que segue estudos: os dois sons usam o relógio do mesmo `AudioContext`, e pular ou mudar o BPM refaz só os cliques que ainda não soaram.
+
+1. `tools/transcribe/transcribe.py` ouve o WAV com dois métodos, pYIN (altura) e Basic Pitch (ataques), e devolve as notas em segundos, com o tipo de ataque de cada uma. Uma nota sobe uma oitava, e fica marcada, quando o Basic Pitch ouve mais forte a de cima e os harmônicos ímpares da de baixo quase não soam. Ele compila o pYIN antes de abrir processos paralelos: compilando ao mesmo tempo, eles corrompem o cache do numba e a transcrição trava.
+2. `packages/core/src/importers/recording.ts` põe as notas na grade de semicolcheias, junta ataques falsos de notas longas, mantém os duvidosos com marca, usa compassos repetidos para resolver dúvidas, escolhe as casas pela frase inteira, na região do braço pedida, e escreve o `.epart.yaml`. O que continua duvidoso vai para `review`.
 3. `packages/core/src/note-line.ts` lê e escreve a linha de notas em *ticks* (48 por semínima), e `note-edit.ts` altera uma nota regravando só os compassos tocados.
 
 ### 5.6. Modo Avaliação (`src/assessment/`)
@@ -319,7 +321,7 @@ Configuração central em `vitest.config.ts`, apontando o alias `@epart/core` di
 - **`apps/web/src/audio/`:** testa o transporte, notas seguradas através da barra, a gravação alinhada, a volta única da avaliação e o esticamento sem mudança de afinação.
 - **`apps/web/src/assessment/`:** toca linhas simuladas com erros plantados e confere se cada um é encontrado, e só eles; testa também calibração, resultado e treino.
 - **`apps/web/e2e/`** (`npm run test:e2e`, também no CI): abre o app no Chrome, em um servidor e uma pasta de dados próprios (`EPART_DATA_DIR`), com um baixo simulado no lugar do microfone. Cobre calibração, avaliação, treino, descarte, troca de saída e microfone bloqueado.
-- **`apps/web/src/repertoire.test.ts`:** testa o repertório, os dados da transcrição e a prévia da gravação.
+- **`apps/web/src/repertoire.test.ts`:** testa o repertório, os dados da transcrição, a prévia da gravação e a detecção do BPM.
 - **`apps/web/src/pages.test.ts`:** testa rotas, busca e filtros da biblioteca e nomes dos tons.
 - **`apps/web/src/practice.test.ts`:** testa ajustes por estudo, progresso, recarga da lista e rolagem automática.
 - **`apps/web/src/progress.test.ts`:** testa os cálculos da página Progresso e a junção das avaliações.
@@ -328,7 +330,7 @@ Configuração central em `vitest.config.ts`, apontando o alias `@epart/core` di
 
 ---
 
-## 7. Extensibilidade e Caminho para a Fase 2
+## 7. Extensibilidade
 
 A separação atual foi desenhada para evoluir sem refatoração do núcleo:
 

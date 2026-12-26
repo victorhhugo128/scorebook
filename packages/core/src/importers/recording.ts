@@ -32,7 +32,11 @@ export interface RecordingSongOptions {
   /** For example `4/4`. */
   time: string;
   recording: RecordingInfo;
+  /** Where on the neck it is played, as the lowest and the highest fret; anywhere by default. */
+  frets?: FretRange;
 }
+
+export type FretRange = readonly [lowest: number, highest: number];
 
 export interface RecordingSong {
   yaml: string;
@@ -116,7 +120,7 @@ const TWIN_SIMILARITY = 0.75;
 
 /**
  * Songs repeat themselves, so doubts are settled by how the same measure was played the other
- * times: a doubtful second attack stays if most of them have it, and a note between two places
+ * times: a doubtful second attack is right if most of them have it, and a note between two places
  * goes where most of them put it.
  */
 function settleByRepetition(drafts: Draft[], perMeasure: number): Draft[] {
@@ -152,17 +156,8 @@ function settleByRepetition(drafts: Draft[], perMeasure: number): Draft[] {
     const last = out[out.length - 1];
 
     if (note.unsure) {
-      const continues = last && last.midi === note.midi && last.endSlot >= note.slot;
-      if (twins.length >= 2 && share(place) > 0.5) {
-        out.push({ ...note, unsure: false });
-      } else if (continues) {
-        last.endSlot = Math.max(last.endSlot, note.endSlot);
-        taken.delete(note.slot);
-        // Held is the better guess, but only the ear can tell
-        if (twins.length < 2) last.unsure = true;
-      } else {
-        out.push(note);
-      }
+      // Nearly all of them were plucked, so it stays; the mark is for the ear to tell
+      out.push({ ...note, unsure: twins.length < 2 || share(place) <= 0.5 });
       continue;
     }
 
@@ -245,6 +240,9 @@ function closeGaps(notes: Draft[]): Draft[] {
   });
 }
 
+/** For each fret a note is away from where the player wants to play. */
+const OUTSIDE_COST = 0.5;
+
 interface HandPlace {
   string: StringName;
   stringIndex: number;
@@ -266,12 +264,15 @@ function placesFor(instrument: InstrumentProfile, midi: number): HandPlace[] {
 
 /**
  * Chooses where to play a whole line, so the left hand moves as little as possible. Looking at
- * the phrase, not at one note after another, keeps repeated notes in the same place.
+ * the phrase, not at one note after another, keeps repeated notes in the same place. With a range of
+ * frets, it only leaves them for what they do not have, or when going there is not worth it.
  */
 export function placeOnNeck(
   notes: ReadonlyArray<{ midi: number; slot: number; endSlot: number }>,
   instrument: InstrumentProfile,
+  frets?: FretRange,
 ): Array<{ string: StringName; fret: number } | undefined> {
+  const [lowest, highest] = frets ?? [0, Infinity];
   const places = notes.map((n) => placesFor(instrument, n.midi));
   const playable = notes.map((_, i) => i).filter((i) => places[i].length > 0);
   let costs: number[] = [];
@@ -281,7 +282,9 @@ export function placeOnNeck(
     const here = places[noteIndex];
     const own = here.map(
       ({ fret, hand }) =>
-        0.04 * hand + (fret === 0 && hand > 4 ? 0.3 : 0) + 0.25 * Math.max(0, hand - 9),
+        (frets ? 0 : 0.04 * hand + 0.25 * Math.max(0, hand - 9)) +
+        (fret === 0 && hand > 4 ? 0.3 : 0) +
+        OUTSIDE_COST * Math.max(0, lowest - fret, fret - highest),
     );
     if (step === 0) {
       costs = own;
@@ -344,7 +347,7 @@ export function songFromRecording(
   const drafts = closeGaps(settleByRepetition(placed.drafts, perMeasure));
   if (drafts.length === 0) throw new Error('No notes were heard.');
 
-  const places = placeOnNeck(drafts, instrument);
+  const places = placeOnNeck(drafts, instrument, options.frets);
   const line = drafts.map(
     (note, index): LineNote => ({
       start: note.slot * SIXTEENTH,
@@ -387,7 +390,7 @@ export function songFromRecording(
     `instrument: ${options.instrument}`,
     `time: ${time.raw}`,
     'tempo:',
-    `  default: ${bpm}`,
+    `  default: ${Math.round(bpm)}`,
     `  min: ${Math.max(20, Math.round(bpm / 2))}`,
     `  max: ${Math.min(300, Math.round(bpm * 1.25))}`,
     'backing:',

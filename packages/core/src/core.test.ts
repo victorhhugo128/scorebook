@@ -551,7 +551,8 @@ describe('importers: chords', () => {
         expect(validation.document?.time.raw).toBe(preset.time);
       }
     }
-  });
+    // Hundreds of files are validated here, which takes longer than the default limit
+  }, 60_000);
 });
 
 describe('harmonic function analysis', () => {
