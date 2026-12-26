@@ -32,7 +32,11 @@ export interface RecordingSongOptions {
   /** For example `4/4`. */
   time: string;
   recording: RecordingInfo;
+  /** Where on the neck it is played, as the lowest and the highest fret; anywhere by default. */
+  frets?: FretRange;
 }
+
+export type FretRange = readonly [lowest: number, highest: number];
 
 export interface RecordingSong {
   yaml: string;
@@ -236,6 +240,9 @@ function closeGaps(notes: Draft[]): Draft[] {
   });
 }
 
+/** For each fret a note is away from where the player wants to play. */
+const OUTSIDE_COST = 0.5;
+
 interface HandPlace {
   string: StringName;
   stringIndex: number;
@@ -257,12 +264,15 @@ function placesFor(instrument: InstrumentProfile, midi: number): HandPlace[] {
 
 /**
  * Chooses where to play a whole line, so the left hand moves as little as possible. Looking at
- * the phrase, not at one note after another, keeps repeated notes in the same place.
+ * the phrase, not at one note after another, keeps repeated notes in the same place. With a range of
+ * frets, it only leaves them for what they do not have, or when going there is not worth it.
  */
 export function placeOnNeck(
   notes: ReadonlyArray<{ midi: number; slot: number; endSlot: number }>,
   instrument: InstrumentProfile,
+  frets?: FretRange,
 ): Array<{ string: StringName; fret: number } | undefined> {
+  const [lowest, highest] = frets ?? [0, Infinity];
   const places = notes.map((n) => placesFor(instrument, n.midi));
   const playable = notes.map((_, i) => i).filter((i) => places[i].length > 0);
   let costs: number[] = [];
@@ -272,7 +282,9 @@ export function placeOnNeck(
     const here = places[noteIndex];
     const own = here.map(
       ({ fret, hand }) =>
-        0.04 * hand + (fret === 0 && hand > 4 ? 0.3 : 0) + 0.25 * Math.max(0, hand - 9),
+        (frets ? 0 : 0.04 * hand + 0.25 * Math.max(0, hand - 9)) +
+        (fret === 0 && hand > 4 ? 0.3 : 0) +
+        OUTSIDE_COST * Math.max(0, lowest - fret, fret - highest),
     );
     if (step === 0) {
       costs = own;
@@ -335,7 +347,7 @@ export function songFromRecording(
   const drafts = closeGaps(settleByRepetition(placed.drafts, perMeasure));
   if (drafts.length === 0) throw new Error('No notes were heard.');
 
-  const places = placeOnNeck(drafts, instrument);
+  const places = placeOnNeck(drafts, instrument, options.frets);
   const line = drafts.map(
     (note, index): LineNote => ({
       start: note.slot * SIXTEENTH,

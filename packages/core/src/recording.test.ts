@@ -106,6 +106,20 @@ describe('song from a recording', () => {
     expect(new Set(places).size).toBe(1);
   });
 
+  it('plays in the part of the neck that was chosen', () => {
+    const riff = [45, 40, 42, 38, 33, 35, 38].map((midi, i) => heard(i * 2, 2, midi));
+    const frets = (range?: [number, number]) =>
+      write(riff, '4/4', { frets: range }).document.measures[0].events.flatMap(({ position }) =>
+        position ? [position.fret] : [],
+      );
+    expect(Math.min(...frets([4, 9]))).toBeGreaterThanOrEqual(4);
+    expect(Math.max(...frets([4, 9]))).toBeLessThanOrEqual(9);
+    expect(Math.max(...frets([0, 5]))).toBeLessThanOrEqual(5);
+    // What is not there is played where it is
+    const low = write([heard(0, 4, 28)], '4/4', { frets: [4, 9] });
+    expect(low.document.measures[0].events[0].position).toEqual({ string: 'E', fret: 0 });
+  });
+
   it('works in other time signatures and refuses silence', () => {
     expect(write([heard(0, 12, 38), heard(12, 12, 40)], '3/4').rows).toEqual(['D2/2.', 'E2/2.']);
     expect(() => write([])).toThrow();
