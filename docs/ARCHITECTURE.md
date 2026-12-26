@@ -342,7 +342,7 @@ Configuração central em `vitest.config.ts`, apontando o alias `@epart/core` di
 - **`packages/core/src/recording.test.ts`**, **`note-line.test.ts`** e **`song-info.test.ts`:** testam a escrita da tab a partir das notas ouvidas, a edição de notas e os dados da música.
 - **`apps/web/src/audio/`:** testa o transporte, notas seguradas através da barra, a gravação alinhada, a volta única da avaliação e o esticamento sem mudança de afinação.
 - **`apps/web/src/assessment/`:** toca linhas simuladas com erros plantados e confere se cada um é encontrado, e só eles; testa também calibração, resultado e treino.
-- **`apps/web/e2e/`** (`npm run test:e2e`, também no CI): abre o app no Chrome, em um servidor e uma pasta de dados próprios (`EPART_DATA_DIR`), com um baixo simulado no lugar do microfone. Cobre calibração, avaliação, treino, descarte, troca de saída e microfone bloqueado.
+- **`apps/web/e2e/`** (`npm run test:e2e`, também no CI): abre o app no Chrome, em um servidor e uma pasta de dados próprios (`EPART_DATA_DIR`), com um baixo simulado no lugar do microfone. Cobre calibração, avaliação, treino, descarte, troca de saída e microfone bloqueado, e, na revisão de notas, marcar uma ligada, trocar por slide, desfazer e juntar notas, conferindo o arquivo salvo.
 - **`apps/web/src/repertoire.test.ts`:** testa o repertório, os dados da transcrição, a prévia da gravação e a detecção do BPM.
 - **`apps/web/src/pages.test.ts`:** testa rotas, busca e filtros da biblioteca e nomes dos tons.
 - **`apps/web/src/practice.test.ts`:** testa ajustes por estudo, progresso, recarga da lista e rolagem automática.
