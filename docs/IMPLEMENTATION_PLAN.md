@@ -1,5 +1,7 @@
 # e-partitura — Plano Técnico de Implementação (Fase 1)
 
+> **Concluído.** Este plano fica como registro da Fase 1 e pode citar caminhos antigos, como `studies/`, hoje em `data/studies/`. O estado atual está em [ARCHITECTURE.md](./ARCHITECTURE.md).
+
 Este plano traduz a especificação em [SPEC.md](./SPEC.md) em etapas executáveis e incrementais. Cada marco entrega código testado e utilizável de ponta a ponta.
 
 ---

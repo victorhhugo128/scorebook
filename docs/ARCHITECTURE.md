@@ -1,6 +1,6 @@
 # e-partitura — Arquitetura do Sistema
 
-Este documento descreve a arquitetura técnica do **e-partitura**, detalhando a organização em monorepo, os contratos entre pacotes, os fluxos de dados (DSL → Validação → Renderização / Áudio), o sistema de temas baseado em *Design Tokens*, o mecanismo de *hot-reload* local e o caminho de evolução para a Fase 2.
+Este documento descreve a arquitetura técnica do **e-partitura**, detalhando a organização em monorepo, os contratos entre pacotes, os fluxos de dados (DSL → Validação → Renderização / Áudio), o sistema de temas baseado em *Design Tokens*, o mecanismo de *hot-reload* local e os pontos de extensão.
 
 ---
 
@@ -306,7 +306,7 @@ Configuração central em `vitest.config.ts`, apontando o alias `@epart/core` di
 
 ---
 
-## 7. Extensibilidade e Caminho para a Fase 2
+## 7. Extensibilidade
 
 A separação atual foi desenhada para evoluir sem refatoração do núcleo:
 
