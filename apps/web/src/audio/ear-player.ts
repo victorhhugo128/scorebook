@@ -1,6 +1,7 @@
-import type { EarNote } from '@epart/core';
+import { EAR_CLICK, type EarNote } from '@epart/core';
 import { Soundfont } from 'smplr';
 import type { EarTimbre } from '../ear/ear-session';
+import { DrumSynth } from './DrumSynth';
 
 const SOUNDS: Record<EarTimbre | 'bass', { name: string; volume: number }> = {
   rhodes: { name: 'electric_piano_1', volume: 95 },
@@ -11,7 +12,7 @@ const SOUNDS: Record<EarTimbre | 'bass', { name: string; volume: number }> = {
 };
 
 /** How loud each part is, from 0 to 1. */
-const LEVELS: Record<EarNote['part'], number> = { melody: 0.85, chord: 0.6, bass: 0.8 };
+const LEVELS: Record<EarNote['part'], number> = { melody: 0.85, chord: 0.6, bass: 0.8, click: 0.7 };
 
 /** The first question does not wait longer than this for the timbres, which come from the internet. */
 const LOAD_TIMEOUT_MS = 4000;
@@ -34,6 +35,7 @@ export class EarPlayer {
   /** What is sounding goes through here, so it can be cut at once. */
   private voices: GainNode | null = null;
   private timbres = new Map<string, Timbre>();
+  private drums: DrumSynth | null = null;
   /** Changes when a new sound takes the place of one that is still loading. */
   private turn = 0;
 
@@ -50,6 +52,10 @@ export class EarPlayer {
     this.cut();
     const start = ctx.currentTime + LEAD_SEC;
     for (const note of notes) {
+      if (note.part === 'click') {
+        this.click(note, start + note.start);
+        continue;
+      }
       this.sound(note.part === 'bass' && bass ? bass : main, note, start + note.start);
     }
     return seconds + LEAD_SEC;
@@ -112,6 +118,15 @@ export class EarPlayer {
     ]);
     this.timbres.set(name, timbre);
     return timbre;
+  }
+
+  /** Goes through the voices, so that it is cut with them. */
+  private click({ midi, part }: EarNote, time: number): void {
+    const { ctx, output, voices } = this;
+    if (!ctx || !output || !voices) return;
+    this.drums ??= new DrumSynth(ctx, output);
+    const voice = midi === EAR_CLICK.first ? 'click_accent' : 'click';
+    this.drums.trigger(voice, time, LEVELS[part], voices);
   }
 
   private sound({ sf, ready }: Timbre, { midi, duration, part }: EarNote, time: number): void {

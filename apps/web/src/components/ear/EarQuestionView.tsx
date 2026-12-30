@@ -21,6 +21,7 @@ import {
 import type { EarHearing, EarRoundControls } from '../../hooks/useEar';
 import { Icon } from '../Icon';
 import { AnswerInstrument, type InstrumentMark } from './AnswerInstrument';
+import { RhythmFigure } from './RhythmFigure';
 
 const HEARING_LABELS: Record<Exclude<EarHearing, null>, string> = {
   loading: 'Carregando o som…',
@@ -111,10 +112,12 @@ export const EarQuestionView: React.FC<EarQuestionViewProps> = ({ session, contr
   const instrument = getInstrument(session.settings.instrument);
   const isLast = isLastEarQuestion(session);
   const isPhrase = skill === 'phrases';
-  const isSequence = skill === 'progressions';
+  const isRhythm = skill === 'rhythm';
+  /** Answered in parts, each one chosen among the same options. */
+  const isSequence = skill === 'progressions' || isRhythm;
   const length = question.answer.length;
 
-  /** Chords chosen for a progression, some maybe still empty. */
+  /** Chords of a progression or beats of a measure, some maybe still empty. */
   const [slots, setSlots] = useState<Array<string | null>>(() => Array(length).fill(null));
   const [slot, setSlot] = useState(0);
   /** Notes played for a phrase. */
@@ -239,9 +242,16 @@ export const EarQuestionView: React.FC<EarQuestionViewProps> = ({ session, contr
           </span>
         </div>
 
-        {question.skill === 'progressions' && (
+        {isSequence && (
           <>
-            <ol className="ear-slots" aria-label={`Sua resposta, em ${EAR_MODE_LABELS[question.mode]}`}>
+            <ol
+              className={`ear-slots${isRhythm ? ' is-rhythm' : ''}`}
+              aria-label={
+                question.skill === 'progressions'
+                  ? `Sua resposta, em ${EAR_MODE_LABELS[question.mode]}`
+                  : 'Sua resposta'
+              }
+            >
               {slots.map((id, i) => {
                 const mark = answered && (answered.grade.marks[i] ? 'right' : 'wrong');
                 return (
@@ -253,22 +263,33 @@ export const EarQuestionView: React.FC<EarQuestionViewProps> = ({ session, contr
                       disabled={answered !== null}
                       onClick={() => setSlot(i)}
                     >
-                      <span className="visually-hidden">Acorde {i + 1}: </span>
-                      {id ? getEarItem(skill, id).label : '?'}
+                      <span className="visually-hidden">
+                        {isRhythm ? 'Tempo' : 'Acorde'} {i + 1}:{' '}
+                      </span>
+                      {id && isRhythm && <RhythmFigure id={id} />}
+                      <span className={id && isRhythm ? 'visually-hidden' : undefined}>
+                        {id ? getEarItem(skill, id).label : '?'}
+                      </span>
                       {mark && <Icon name={mark === 'right' ? 'check' : 'close'} size={14} />}
                     </button>
                     {mark === 'wrong' && (
-                      <small>era {getEarItem(skill, question.answer[i]).label}</small>
+                      <small>
+                        era {isRhythm && <RhythmFigure id={question.answer[i]} />}
+                        <span className={isRhythm ? 'visually-hidden' : undefined}>
+                          {getEarItem(skill, question.answer[i]).label}
+                        </span>
+                      </small>
                     )}
                   </li>
                 );
               })}
             </ol>
             {!answered && (
-              <div className="ear-options">
+              <div className={`ear-options${isRhythm ? ' is-rhythm' : ''}`}>
                 {question.options.map((id, i) => (
                   <button key={id} type="button" className="btn ear-option" onClick={() => choose(id)}>
                     <kbd aria-hidden="true">{OPTION_KEYS[i]}</kbd>
+                    {isRhythm && <RhythmFigure id={id} />}
                     <span>{getEarItem(skill, id).label}</span>
                   </button>
                 ))}
@@ -319,6 +340,11 @@ export const EarQuestionView: React.FC<EarQuestionViewProps> = ({ session, contr
                 onClick={() => hearAnswer(played.map((n) => String(n.midi)))}
               >
                 Ouvir o que toquei
+              </button>
+            )}
+            {isRhythm && isComplete && (
+              <button type="button" className="btn" onClick={() => hearAnswer(draft as string[])}>
+                Ouvir o que montei
               </button>
             )}
             {isPhrase && (

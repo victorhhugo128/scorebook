@@ -1,4 +1,4 @@
-import type { EarNote } from '@epart/core';
+import { EAR_CLICK, type EarNote } from '@epart/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EarPlayer } from './ear-player';
 
@@ -26,6 +26,15 @@ vi.mock('smplr', () => ({
   },
 }));
 
+vi.mock('./DrumSynth', () => ({
+  DrumSynth: class {
+    trigger(voice: string, time: number) {
+      clicks.push({ voice, time });
+    }
+  },
+}));
+
+const clicks: Array<{ voice: string; time: number }> = [];
 const oscillators: number[] = [];
 
 /** Enough of the Web Audio API for the synth. */
@@ -64,6 +73,7 @@ const note = (midi: number, start = 0, part: EarNote['part'] = 'melody'): EarNot
 beforeEach(() => {
   Object.assign(sounds, { asked: [], started: [], stops: 0, load: () => Promise.resolve() });
   oscillators.length = 0;
+  clicks.length = 0;
   vi.useFakeTimers();
   vi.stubGlobal('AudioContext', FakeContext);
 });
@@ -79,6 +89,16 @@ describe('ear player', () => {
     expect(sounds.started.map((s) => s.note)).toEqual([60, 36]);
     expect(sounds.started[1].time - sounds.started[0].time).toBeCloseTo(0.5);
     expect(seconds).toBeGreaterThan(1.5);
+  });
+
+  it('clicks in time with the notes, without a timbre for it', async () => {
+    const first = note(EAR_CLICK.first, 0, 'click');
+    const other = note(EAR_CLICK.other, 0.5, 'click');
+    await new EarPlayer().play([first, other, note(60, 0.5)], 'piano', 1.5);
+    expect(sounds.asked).toEqual(['acoustic_grand_piano']);
+    expect(sounds.started.map((s) => s.note)).toEqual([60]);
+    expect(clicks.map((c) => c.voice)).toEqual(['click_accent', 'click']);
+    expect(clicks[1].time).toBeCloseTo(sounds.started[0].time);
   });
 
   it('only plays the latest sound when the timbre takes long to load', async () => {

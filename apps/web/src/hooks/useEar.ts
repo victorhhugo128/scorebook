@@ -5,6 +5,7 @@ import {
   earSoundLength,
   type EarNote,
   type EarPlayback,
+  type EarQuestion,
 } from '@epart/core';
 import { earPlayer } from '../audio/ear-player';
 import type { EarData } from '../ear/ear-data';
@@ -53,6 +54,10 @@ export interface EarRoundControls {
   resolve: () => void;
   hearNote: (midi: number) => void;
 }
+
+/** How answers are compared: the key, or the beat, is still in the ear and is not needed again. */
+const comparePlayback = ({ skill }: EarQuestion): EarPlayback =>
+  skill === 'degrees' || skill === 'rhythm' ? 'focus' : 'normal';
 
 /** A round of questions, with its sounds and its answers kept as they are given. */
 export function useEarRound(settings: EarSettings): EarRoundControls {
@@ -114,8 +119,7 @@ export function useEarRound(settings: EarSettings): EarRoundControls {
 
   const compareIn = ({ current: { question }, answered, settings: { timbre } }: EarSession) => {
     if (!answered) return;
-    // The key is still in the ear: the cadence is not needed again
-    const playback: EarPlayback = question.skill === 'degrees' ? 'focus' : 'normal';
+    const playback = comparePlayback(question);
     const right: Segment = { hearing: 'right', notes: earSound(question, question.answer, playback) };
     const given: Segment = { hearing: 'given', notes: earSound(question, answered.given, playback) };
     play(answered.grade.right ? [right] : [given, right], timbre);
@@ -156,8 +160,7 @@ export function useEarRound(settings: EarSettings): EarRoundControls {
     hearAnswer: (answer) => {
       if (!session) return;
       const { question } = session.current;
-      const playback: EarPlayback = question.skill === 'degrees' ? 'focus' : 'normal';
-      const notes = earSound(question, answer, playback);
+      const notes = earSound(question, answer, comparePlayback(question));
       play([{ hearing: 'option', notes }], session.settings.timbre);
     },
     compare: () => session && compareIn(session),

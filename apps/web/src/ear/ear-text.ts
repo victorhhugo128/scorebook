@@ -16,6 +16,7 @@ export const EAR_SKILL_INFO: Record<EarSkill, { title: string; description: stri
   chords: { title: 'Acordes', description: 'O tipo do acorde, só pelo som.' },
   progressions: { title: 'Progressões', description: 'Quatro acordes, com o baixo em destaque.' },
   phrases: { title: 'Tirar de ouvido', description: 'Frases curtas, respondidas no instrumento.' },
+  rhythm: { title: 'Ritmo', description: 'Um compasso, montado tempo a tempo.' },
 };
 
 export const EAR_TIMBRES: Record<EarTimbre, string> = {
@@ -46,6 +47,8 @@ export function questionPrompt(question: EarQuestion): string {
       return question.answer.length === 1
         ? 'A primeira nota está marcada. Qual é a segunda?'
         : `A primeira nota está marcada. Quais são as ${question.answer.length} seguintes?`;
+    case 'rhythm':
+      return 'Depois de quatro cliques de contagem, soa um compasso. O que há em cada tempo?';
   }
 }
 
@@ -53,6 +56,7 @@ export function questionPrompt(question: EarQuestion): string {
 export function focusLabel({ skill }: EarQuestion): string | null {
   if (skill === 'degrees') return 'Só a nota';
   if (skill === 'progressions') return 'Só o baixo';
+  if (skill === 'rhythm') return 'Sem a contagem';
   return null;
 }
 
@@ -63,6 +67,7 @@ export function describeAnswer(question: EarQuestion, answer: readonly string[])
     const labels = answer.map((id) => getEarItem(skill, id).label);
     return `${labels.join(' – ')} (${earChordNames(question, answer).join(' – ')})`;
   }
+  if (skill === 'rhythm') return answer.map((id) => getEarItem(skill, id).label).join(' | ');
   const notes = earNoteNames(question, answer);
   if (skill === 'phrases') return notes.join(' → ');
   const { label } = getEarItem(skill, answer[0]);
