@@ -201,7 +201,7 @@ describe('a round', () => {
   });
 
   const earLevelOfAll = (skill: EarSkill) =>
-    ({ intervals: 16, degrees: 10, chords: 7, progressions: 10, phrases: 8 })[skill];
+    ({ intervals: 16, degrees: 10, chords: 7, progressions: 10, phrases: 8, rhythm: 9 })[skill];
 
   it('keeps every answer in a single round', () => {
     const { session, data } = play('chords', EMPTY_EAR, (s, i) =>
@@ -252,7 +252,7 @@ describe('ear training data', () => {
   });
 
   it('skips broken rounds and keeps exercises it does not know', () => {
-    const future = round(3, {}, { skill: 'rhythm' });
+    const future = round(3, {}, { skill: 'later' });
     const data = { version: 1, rounds: { ok: future, bad: { skill: 'chords' }, worse: null } };
     expect(parseEar(data)).toEqual({ version: 1, rounds: { ok: future } });
     expect(parseEar({ version: 2 })).toBeNull();

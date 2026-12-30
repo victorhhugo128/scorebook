@@ -132,7 +132,7 @@ flowchart LR
   Gera eventos determinísticos de bateria (`kick`, `snare`, `rimshot`, `hihat`, `ride`, `click`, `click_accent`) e *comping* harmônico para cada estilo (`metronome_only`, `pop_rock`, `bossa`, `funk`, `jazz_swing`, `ballad`), adaptados à fórmula de compasso (`4/4`, `3/4`, `6/8`, etc.).
 - **`ear/`** (treino de ouvido)
   - `items.ts`: o que cada exercício pergunta (`EAR_STEPS`), na ordem em que entra. Um nível é a quantidade de passos já liberados.
-  - `question.ts`: sorteia a pergunta sobre um item e corrige a resposta (`gradeEarAnswer`), dizendo com o que cada item foi confundido. As progressões vêm de `generateChordProgression`, filtradas pelos acordes que o nível já trouxe. Em uma frase, os itens são os saltos entre as notas; depois da primeira nota errada, as seguintes não contam.
+  - `question.ts`: sorteia a pergunta sobre um item e corrige a resposta (`gradeEarAnswer`), dizendo com o que cada item foi confundido. As progressões vêm de `generateChordProgression`, filtradas pelos acordes que o nível já trouxe. Em uma frase, os itens são os saltos entre as notas; depois da primeira nota errada, as seguintes não contam. No ritmo, cada item é uma figura que enche um tempo (`EAR_RHYTHMS`), e a resposta tem uma por tempo. Cada figura ataca em momentos só dela, porque a duração de uma nota se confunde com uma pausa.
   - `sound.ts`: as notas de qualquer resposta, certa ou errada, a grafia e o lugar delas no instrumento.
 - **`random.ts`**
   `seededRandom`: sorteio que se repete com a mesma semente, usado nas progressões e no treino de ouvido.
@@ -288,7 +288,7 @@ Componentes em `src/components/`:
 | `KeyboardView.tsx` | Teclado de 88 teclas com o acorde/escala atual e as notas de cada mão; substitui o braço no piano. |
 | `StudyChat.tsx` | Painel lateral "Editar com IA": conversa sobre o estudo aberto, com alteração de compassos selecionados e desfazer. |
 | `Neck.tsx` | Desenho do braço vazio (madeira, trastes, cordas) e a posição de cada casa; usado pelo `FretboardView` e pelas respostas do treino de ouvido. |
-| `ear/` | Página Ouvido: `EarHome` (exercícios e níveis), `EarQuestionView` (uma pergunta), `EarSummary` (resultado), `EarProgress` (evolução) e `AnswerInstrument` (braço ou teclado que recebe notas, com mouse ou setas). |
+| `ear/` | Página Ouvido: `EarHome` (exercícios e níveis), `EarQuestionView` (uma pergunta), `EarSummary` (resultado), `EarProgress` (evolução), `RhythmFigure` (as notas de um tempo, desenhadas com o VexFlow, sem pauta) e `AnswerInstrument` (braço ou teclado que recebe notas, com mouse ou setas). |
 | `FretboardView.tsx` | SVG responsivo de 4 a 6 cordas (`0–20` casas) com camada de fundo (mapa harmônico colorido por grau + filtro de região) e camada de frente (nota ativa + dedilhado). |
 | `ScoreView.tsx` | Renderização VexFlow SVG da pauta (clave de fá, de sol ou sistema duplo do piano) + tablatura alinhada, armadura de clave, acidentes por compasso, quiálteras, ligaduras, overlays didáticos. A divisão em linhas fica em `src/score-layout.ts`, e a forma dos arcos e das linhas das técnicas, em `src/score-links.ts`: entre dois compassos, cada um desenha a sua metade, e as duas se encontram na barra. Só quando está ligado ao vizinho um compasso é redesenhado junto com ele; uma técnica que a mão não consegue fazer aparece como letra sobre a nota. |
 | `ChordChart.tsx` | Grade de acordes (*chord chart*) interativa, usada no modo `backing` ou com partitura e tablatura desligadas. |
@@ -333,7 +333,7 @@ flowchart LR
 - **`ear-review.ts`:** revisão espaçada, subida de nível e escolha do próximo item. Repetir um item antes do dia dele não aumenta o intervalo.
 - **`ear-session.ts`:** a rodada, em funções puras. O nível e os itens não mudam no meio dela. Na rodada mista, cada exercício ganha a sua própria rodada nos dados.
 - **`src/hooks/useEar.ts`:** junta rodada, som e gravação. Cada resposta é salva na hora, então sair no meio não perde nada.
-- **`src/audio/ear-player.ts`:** tocador separado do `AudioEngine`, que segue estudos. Espera os timbres por até 4 s e, sem internet, usa um som próprio.
+- **`src/audio/ear-player.ts`:** tocador separado do `AudioEngine`, que segue estudos. Espera os timbres por até 4 s e, sem internet, usa um som próprio. O clique do ritmo vem do `DrumSynth`.
 
 ---
 
@@ -346,7 +346,7 @@ Configuração central em `vitest.config.ts`, apontando o alias `@epart/core` di
 - **`packages/core/src/recording.test.ts`**, **`note-line.test.ts`** e **`song-info.test.ts`:** testam a escrita da tab a partir das notas ouvidas, a edição de notas e os dados da música.
 - **`apps/web/src/audio/`:** testa o transporte, notas seguradas através da barra, a gravação alinhada, a volta única da avaliação e o esticamento sem mudança de afinação.
 - **`apps/web/src/assessment/`:** toca linhas simuladas com erros plantados e confere se cada um é encontrado, e só eles; testa também calibração, resultado e treino.
-- **`apps/web/e2e/`** (`npm run test:e2e`, também no CI): abre o app no Chrome, em um servidor e uma pasta de dados próprios (`EPART_DATA_DIR`), com um baixo simulado no lugar do microfone. Cobre calibração, avaliação, treino, descarte, troca de saída e microfone bloqueado, e, na revisão de notas, marcar uma ligada, trocar por slide, desfazer e juntar notas, conferindo o arquivo salvo.
+- **`apps/web/e2e/`** (`npm run test:e2e`, também no CI): abre o app no Chrome, em um servidor e uma pasta de dados próprios (`EPART_DATA_DIR`), com um baixo simulado no lugar do microfone. Cobre calibração, avaliação, treino, descarte, troca de saída e microfone bloqueado, e, na revisão de notas, marcar uma ligada, trocar por slide, desfazer e juntar notas, conferindo o arquivo salvo. No treino de ouvido, monta um compasso no exercício de ritmo e confere a correção.
 - **`apps/web/src/repertoire.test.ts`:** testa o repertório, os dados da transcrição, a prévia da gravação e a detecção do BPM.
 - **`apps/web/src/pages.test.ts`:** testa rotas, busca e filtros da biblioteca e nomes dos tons.
 - **`apps/web/src/practice.test.ts`:** testa ajustes por estudo, progresso, recarga da lista e rolagem automática.

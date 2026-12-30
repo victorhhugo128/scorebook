@@ -8,7 +8,7 @@ Nada daqui está decidido nem em andamento. Ao implementar uma ideia, tire-a des
 
 ## Treino de ouvido
 
-O maior buraco é o **ritmo**: nenhum exercício o treina, e as frases do **Tirar de ouvido** têm todas as notas com a mesma duração.
+As frases do **Tirar de ouvido** têm todas as notas com a mesma duração, e o **Ritmo** só usa compassos de 4/4, sem notas ligadas de um tempo para o outro.
 
 ### Melhorar os exercícios que existem
 
@@ -20,14 +20,13 @@ O maior buraco é o **ritmo**: nenhum exercício o treina, e as frases do **Tira
 
 ### Exercícios novos
 
-- **Ritmo** (médio): ouvir um compasso com clique e escolher ou montar o que foi tocado, de semínimas até síncopes e tercinas.
 - **Escalas e modos** (pequeno a médio): maior, menor, dórico, mixolídio, pentatônica e blues.
 - **Linhas das suas músicas** (médio): trechos curtos do Repertório, com o som da gravação, para completar as notas que faltam. Só de músicas já revisadas.
 - **Responder tocando** (grande): ouvir a frase e repeti-la no baixo, com o detector de notas da avaliação (`src/assessment/listener.ts`). Depende de a avaliação ser testada com um baixo de verdade.
 
 ### Ordem sugerida
 
-1. Timbre de baixo, treinar o que confundo e ritmo.
+1. Timbre de baixo e treinar o que confundo.
 2. Linhas das suas músicas e acordes invertidos.
 3. Responder tocando.
 

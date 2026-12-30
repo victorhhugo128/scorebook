@@ -2,26 +2,32 @@ import { Note } from 'tonal';
 import { findPositionsForPitch, getInstrument, midiToPitch, suggestChordPositions } from '../instruments.js';
 import type { InstrumentId, StringName } from '../types.js';
 import {
+  BEAT_PARTS,
   getEarChord,
   getEarHarmony,
+  getEarRhythm,
   INTERVAL_NAMES,
   parseDegreeItem,
   parseIntervalItem,
   type EarMode,
 } from './items.js';
-import { phraseRange, type EarQuestion } from './question.js';
+import { phraseRange, RHYTHM_BEATS, type EarQuestion } from './question.js';
 
 /** A note to be heard; times in seconds from the start. */
 export interface EarNote {
   midi: number;
   start: number;
   duration: number;
-  part: 'melody' | 'chord' | 'bass';
+  /** The click is not tuned: its number only says whether it is the first beat. */
+  part: 'melody' | 'chord' | 'bass' | 'click';
 }
+
+/** The wood blocks of General MIDI. */
+export const EAR_CLICK = { first: 76, other: 77 } as const;
 
 /**
  * `focus` leaves only what matters most: the note without the cadence, the bass without the
- * chords.
+ * chords, the measure without the count before it.
  */
 export type EarPlayback = 'normal' | 'slow' | 'focus';
 
@@ -93,12 +99,36 @@ const melody = (midis: readonly number[], start: number, seconds: number): EarNo
     part: 'melody',
   }));
 
+/** A click on each beat of a measure. */
+const clicks = (start: number, beat: number): EarNote[] =>
+  Array.from({ length: RHYTHM_BEATS }, (_, i) => ({
+    midi: i === 0 ? EAR_CLICK.first : EAR_CLICK.other,
+    start: start + i * beat,
+    duration: 0.06,
+    part: 'click',
+  }));
+
+/** The notes of each beat, one item after the other. */
+function strikes(beats: readonly string[], midi: number, start: number, beat: number): EarNote[] {
+  return beats.flatMap((id, i) => {
+    let at = i * BEAT_PARTS;
+    return getEarRhythm(id).figures.flatMap(({ parts, rest }): EarNote[] => {
+      const from = at;
+      at += parts;
+      if (rest) return [];
+      const seconds = (n: number) => (n / BEAT_PARTS) * beat;
+      // Let go a little earlier, so that the next one is heard as a new note
+      return [{ midi, start: start + seconds(from), duration: seconds(parts) * 0.8, part: 'melody' }];
+    });
+  });
+}
+
 /** Degrees up to the fourth sit above the tonic they lead to; the others, below the next one. */
 const LEADS_DOWN = 5;
 
 /**
- * The notes of an answer, right or wrong, from the first to the last one. Progressions have none:
- * they are made of chords.
+ * The notes of an answer, right or wrong, from the first to the last one. Progressions have none,
+ * as they are made of chords, and neither do rhythms, where the note does not matter.
  */
 export function earAnswerNotes(question: EarQuestion, answer: readonly string[]): number[] {
   switch (question.skill) {
@@ -111,6 +141,7 @@ export function earAnswerNotes(question: EarQuestion, answer: readonly string[])
     case 'chords':
       return getEarChord(answer[0]).tones.map((tone) => question.root + tone);
     case 'progressions':
+    case 'rhythm':
       return [];
     case 'phrases':
       return [question.first, ...answer.map(Number)];
@@ -176,6 +207,15 @@ export function earSound(
     }
     case 'phrases':
       return melody(notes, 0, 0.6 * pace);
+    case 'rhythm': {
+      const beat = (60 / question.bpm) * (playback === 'slow' ? 1.5 : 1);
+      const count = playback === 'focus' ? 0 : RHYTHM_BEATS * beat;
+      return [
+        ...(count > 0 ? clicks(0, beat) : []),
+        ...clicks(count, beat),
+        ...strikes(answer, question.midi, count, beat),
+      ];
+    }
   }
 }
 

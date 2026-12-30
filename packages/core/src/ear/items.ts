@@ -3,7 +3,14 @@
  * the easiest to tell apart to the hardest.
  */
 
-export const EAR_SKILLS = ['intervals', 'degrees', 'chords', 'progressions', 'phrases'] as const;
+export const EAR_SKILLS = [
+  'intervals',
+  'degrees',
+  'chords',
+  'progressions',
+  'phrases',
+  'rhythm',
+] as const;
 export type EarSkill = (typeof EAR_SKILLS)[number];
 
 export type EarMode = 'major' | 'minor';
@@ -230,6 +237,17 @@ export const EAR_STEPS: Record<EarSkill, readonly EarStep[]> = {
     melody(5, 9, -9),
     melody(5, 8, -8, 10, -10),
   ],
+  rhythm: [
+    { adds: ['quarter', 'eighths'] },
+    { adds: ['rest'] },
+    { adds: ['sixteenths'] },
+    { adds: ['offbeat'] },
+    { adds: ['long-short-short', 'short-short-long'] },
+    { adds: ['triplet'] },
+    { adds: ['dotted'] },
+    { adds: ['syncopation'] },
+    { adds: ['offbeat-sixteenths', 'swing'] },
+  ],
 };
 
 export function maxEarLevel(skill: EarSkill): number {
@@ -321,6 +339,10 @@ export function getEarItem(skill: EarSkill, id: string): EarItem {
       const label = distanceLabel(Math.abs(semitones));
       if (semitones === 0) return { id, label: 'Nota repetida', name: 'Nota repetida' };
       return { id, label, name: `${label} ${semitones > 0 ? 'subindo' : 'descendo'}` };
+    }
+    case 'rhythm': {
+      const { label } = getEarRhythm(id);
+      return { id, label, name: label };
     }
   }
 }

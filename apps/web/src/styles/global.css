@@ -1952,7 +1952,7 @@ kbd {
 }
 
 .ear-grid {
-  grid-template-columns: repeat(auto-fit, minmax(228px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 330px), 1fr));
 }
 
 .ear-card {
@@ -2128,6 +2128,50 @@ kbd {
 
 .ear-slot.is-current {
   border: 2px solid var(--epart-ui-accent);
+}
+
+/* Tall enough for the stems, and as wide as a triplet */
+.ear-slots.is-rhythm {
+  grid-template-columns: repeat(4, minmax(0, 150px));
+}
+
+.is-rhythm .ear-slot {
+  height: 76px;
+}
+
+.is-rhythm .ear-slot .icon {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+}
+
+/* The figure above its name, so that all of them are drawn in the same size */
+.ear-options.is-rhythm {
+  grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+}
+
+.is-rhythm .ear-option {
+  flex-direction: column;
+  gap: 4px;
+  text-align: center;
+}
+
+.is-rhythm .ear-option kbd {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+}
+
+.rhythm-figure {
+  display: inline-block;
+  flex: 0 1 auto;
+  min-width: 0;
+  line-height: 0;
+  vertical-align: middle;
+}
+
+.rhythm-figure svg {
+  max-width: 100%;
 }
 
 .ear-pick {

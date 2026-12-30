@@ -98,13 +98,14 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
   - **Mixer:** volume + *Mute* independentes para **Instrumento**, **Harmonia** (Rhodes/Violão), **Ritmo** (bateria/metrônomo) e, nas músicas transcritas, **Gravação**.
   - **Ferramentas de treino:** atalho `Espaço` (Play/Pause; `Shift + Espaço` pula a contagem), controle de BPM (40%–150%) e **Loop de compassos** sempre à mão; no painel `Treino`, **Contagem inicial (*count-in*)** de 1 compasso, metade/dobro do tempo, modo de ritmo e **Rampa de BPM** (`+N BPM` automático a cada volta do loop até o alvo).
 - **Treino de ouvido:**
-  - Cinco exercícios: **Intervalos** (subindo, descendo e juntos), **Graus no tom**, **Acordes**, **Progressões** de quatro acordes e **Tirar de ouvido**, em que você responde a uma frase curta no braço ou no teclado.
-  - Cada rodada tem 10 perguntas. Ao errar, você ouve a sua resposta e depois a certa, e vê as duas no instrumento. Clique em qualquer outra opção para comparar o som.
-  - **Rodada do dia** mistura os cinco exercícios e dá preferência ao que está na hora de rever.
+  - Seis exercícios: **Intervalos** (subindo, descendo e juntos), **Graus no tom**, **Acordes**, **Progressões** de quatro acordes, **Tirar de ouvido**, em que você responde a uma frase curta no braço ou no teclado, e **Ritmo**.
+  - Em **Ritmo**, soam quatro cliques de contagem e um compasso de 4/4, com o clique junto. Monte o que ouviu, um tempo de cada vez, escolhendo entre as figuras escritas: de semínimas e colcheias até contratempos, tercinas e síncopes. **Ouvir o que montei** toca a sua resposta antes de confirmar.
+  - Cada rodada tem 10 perguntas. Ao errar, você ouve a sua resposta e depois a certa, e vê as duas no instrumento ou, no ritmo e nas progressões, lado a lado. Clique em qualquer outra opção para comparar o som.
+  - **Rodada do dia** mistura os seis exercícios e dá preferência ao que está na hora de rever.
   - O que você erra volta na mesma rodada e no dia seguinte; o que acerta volta em 1, 3, 7, 14 e 30 dias.
   - Itens novos entram com 85% de acerto nas últimas 20 respostas. Para pular etapas, escolha o nível à mão: ir bem nele também sobe o nível automático.
   - **Evolução** mostra o acerto em cada item, quando ele volta e o que você mais confunde.
-  - Em **Ajustes** ficam o instrumento, o timbre e o jeito de tocar os acordes. Atalhos: `1` a `=` respondem, `R` repete, `D` toca devagar, `F` deixa só a nota ou só o baixo, `Backspace` desfaz e `Enter` segue.
+  - Em **Ajustes** ficam o instrumento, o timbre e o jeito de tocar os acordes. Atalhos: `1` a `=` respondem, `R` repete, `D` toca devagar, `F` deixa só a nota ou só o baixo, ou tira a contagem do ritmo, `Backspace` desfaz e `Enter` segue.
 - **Toque Livre (`LiveLab` — laboratório ao vivo):**
   - Não depende de estudo ou track selecionada: a progressão existe só em memória até você clicar em **Salvar**, que grava em `data/studies/` o que está tocando (acordes, tom, estilo, BPM atual, count-in e viradas), sem sobrescrever arquivos existentes.
   - Presets por categoria (campos, linhas e marchas modulantes, blues, jazz e bossa, grooves), editor livre de cifras, 4 ou 5 cordas, cama harmônica, fórmula de compasso, baixo-guia e cópia do YAML.
@@ -309,4 +310,4 @@ e-partitura/
 - **Fase 2 (Concluída):** Geração de estudos com IA, chat e edição por compasso no navegador, com o validador em loop fechado; guitarra, violão e piano.
 - **Repertório (Concluído):** página de músicas, transcrição de gravações de baixo, revisão das notas e gravação tocando junto da tab.
 - **Avaliação (Concluída):** o app ouve o baixo, mostra o que saiu certo ou errado e treina os compassos fracos.
-- **Treino de ouvido (Concluído):** cinco exercícios com níveis e revisão ao longo dos dias.
+- **Treino de ouvido (Concluído):** seis exercícios com níveis e revisão ao longo dos dias.

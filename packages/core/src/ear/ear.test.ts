@@ -2,7 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { getInstrument } from '../instruments.js';
 import { seededRandom } from '../random.js';
 import type { InstrumentId } from '../types.js';
-import { BEAT_PARTS, EAR_RHYTHMS, EAR_SKILLS, earItemsAt, EAR_STEPS, getEarItem, maxEarLevel, type EarSkill } from './items.js';
+import {
+  BEAT_PARTS,
+  EAR_RHYTHMS,
+  EAR_SKILLS,
+  earItemsAt,
+  EAR_STEPS,
+  getEarItem,
+  maxEarLevel,
+  type EarSkill,
+} from './items.js';
 import { createEarQuestion, gradeEarAnswer, phraseRange, type EarQuestion } from './question.js';
 import {
   earAnswerNotes,
@@ -50,6 +59,7 @@ describe('ear training items', () => {
   });
 
   it('fills exactly one beat with each rhythm, struck at moments of its own', () => {
+    expect(earItemsAt('rhythm', 99).sort()).toEqual(EAR_RHYTHMS.map((r) => r.id).sort());
     const moments = EAR_RHYTHMS.map(({ figures }) => {
       let at = 0;
       const struck: number[] = [];
@@ -119,6 +129,14 @@ describe('ear training questions', () => {
       expect(right).toBe(true);
       expect(outcomes.map((o) => o.item)).toContain(item);
       for (const outcome of outcomes) expect(earItemsAt('phrases', level)).toContain(outcome.item);
+    });
+  });
+
+  it('writes measures that move, with at most one silent beat', () => {
+    everyQuestion('rhythm', 12, (question) => {
+      expect(question.answer).toHaveLength(4);
+      expect(new Set(question.answer).size).toBeGreaterThan(1);
+      expect(question.answer.filter((id) => id === 'rest').length).toBeLessThan(2);
     });
   });
 
@@ -193,6 +211,25 @@ describe('ear training sound', () => {
     });
   });
 
+  it('counts a measure and strikes the rhythm on the beats of the next one', () => {
+    const question: EarQuestion = {
+      skill: 'rhythm',
+      midi: 60,
+      bpm: 60,
+      answer: ['offbeat', 'quarter', 'rest', 'triplet'],
+      options: [],
+    };
+    const starts = (part: string, playback?: 'slow' | 'focus') =>
+      earSound(question, question.answer, playback)
+        .filter((n) => n.part === part)
+        .map((n) => Math.round(n.start * 100) / 100);
+    expect(starts('click')).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
+    expect(starts('melody')).toEqual([4.5, 5, 7, 7.33, 7.67]);
+    expect(starts('click', 'focus')).toEqual([0, 1, 2, 3]);
+    expect(starts('melody', 'focus')).toEqual([0.5, 1, 3, 3.33, 3.67]);
+    expect(starts('melody', 'slow')[0]).toBe(6.75);
+  });
+
   it('walks a degree home', () => {
     const degree = (id: string): EarQuestion => ({
       skill: 'degrees',
@@ -240,7 +277,7 @@ describe('ear training sound', () => {
 
   it('puts every answer on the instrument, at the pitch it says', () => {
     for (const skill of EAR_SKILLS) {
-      if (skill === 'progressions') continue;
+      if (skill === 'progressions' || skill === 'rhythm') continue;
       everyQuestion(skill, 4, (question, _item, _level, instrument) => {
         const wrong = question.options.length > 0 ? [question.options[0]] : question.answer;
         const profile = getInstrument(instrument);

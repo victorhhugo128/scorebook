@@ -21,8 +21,8 @@ export function answerMarks(
   /** Where the notes of a phrase were played. */
   played: readonly PlacedNote[] = [],
 ): InstrumentMark[] {
-  // They are made of chords, compared by their numerals
-  if (question.skill === 'progressions') return [];
+  // Chords are compared by their numerals, and rhythms by how they are written
+  if (question.skill === 'progressions' || question.skill === 'rhythm') return [];
   const [right, wrong] = placeEarNotes(question, [question.answer, given], instrument);
   const rightNames = earNoteNames(question, question.answer);
   const givenNames = earNoteNames(question, given);

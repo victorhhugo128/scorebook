@@ -35,6 +35,8 @@ export type EarQuestion = BaseQuestion &
     | { skill: 'progressions'; mode: EarMode; tonic: number }
     /** `first` is the note given to the player. */
     | { skill: 'phrases'; first: number; preferFlats: boolean }
+    /** One item for each beat, all of them struck on the same note. */
+    | { skill: 'rhythm'; midi: number; bpm: number }
   );
 
 /** How chords are played. */
@@ -159,6 +161,21 @@ function drawPhrase(
   }
 }
 
+/** Beats in each measure of the rhythm exercise. */
+export const RHYTHM_BEATS = 4;
+
+/** Fills a measure around the item. At most one beat is silent, and they are never all the same. */
+function drawRhythm(item: string, items: readonly string[], rng: () => number): string[] {
+  const at = between(0, RHYTHM_BEATS - 1, rng);
+  for (;;) {
+    const beats = Array.from({ length: RHYTHM_BEATS }, (_, i) =>
+      i === at ? item : pickRandom(items, rng),
+    );
+    if (beats.filter((id) => id === 'rest').length > 1) continue;
+    if (new Set(beats).size > 1) return beats;
+  }
+}
+
 /** Draws a question about the given item, using only what the level already brought in. */
 export function createEarQuestion(options: EarQuestionOptions): EarQuestion {
   const { skill, item, rng } = options;
@@ -232,6 +249,14 @@ export function createEarQuestion(options: EarQuestionOptions): EarQuestion {
         options: [],
       };
     }
+    case 'rhythm':
+      return {
+        skill,
+        midi: between(55, 67, rng),
+        bpm: between(76, 92, rng),
+        answer: drawRhythm(item, items, rng),
+        options: items,
+      };
   }
 }
 
