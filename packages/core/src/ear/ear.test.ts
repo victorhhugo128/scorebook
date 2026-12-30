@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { getInstrument } from '../instruments.js';
 import { seededRandom } from '../random.js';
 import type { InstrumentId } from '../types.js';
-import { EAR_SKILLS, earItemsAt, EAR_STEPS, getEarItem, maxEarLevel, type EarSkill } from './items.js';
+import { BEAT_PARTS, EAR_RHYTHMS, EAR_SKILLS, earItemsAt, EAR_STEPS, getEarItem, maxEarLevel, type EarSkill } from './items.js';
 import { createEarQuestion, gradeEarAnswer, phraseRange, type EarQuestion } from './question.js';
 import {
   earAnswerNotes,
@@ -47,6 +47,20 @@ describe('ear training items', () => {
   it('covers the twelve intervals in the three directions and the twelve degrees in both modes', () => {
     expect(earItemsAt('intervals', 99)).toHaveLength(36);
     expect(earItemsAt('degrees', 99)).toHaveLength(24);
+  });
+
+  it('fills exactly one beat with each rhythm, struck at moments of its own', () => {
+    const moments = EAR_RHYTHMS.map(({ figures }) => {
+      let at = 0;
+      const struck: number[] = [];
+      for (const { parts, rest } of figures) {
+        if (!rest) struck.push(at);
+        at += parts;
+      }
+      expect(at).toBe(BEAT_PARTS);
+      return struck.join(' ');
+    });
+    expect(new Set(moments).size).toBe(EAR_RHYTHMS.length);
   });
 });
 

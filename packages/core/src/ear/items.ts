@@ -96,6 +96,59 @@ export const EAR_HARMONIES: readonly EarHarmony[] = [
   { id: 'minor:VII', mode: 'minor', label: 'bVII', root: 10, tones: MAJOR_TRIAD, symbol: 'Bb7' },
 ];
 
+/** Parts a beat is counted in: enough for sixteenths and triplets. */
+export const BEAT_PARTS = 12;
+
+export interface EarRhythm {
+  id: string;
+  label: string;
+  /** Notes and rests that fill the beat, in twelfths of it. */
+  figures: ReadonlyArray<{ parts: number; rest?: true }>;
+}
+
+/**
+ * What may fill a beat. Each one is struck at its own moments, because how long a note rings is
+ * hard to tell from a rest.
+ */
+export const EAR_RHYTHMS: readonly EarRhythm[] = [
+  { id: 'quarter', label: 'Semínima', figures: [{ parts: 12 }] },
+  { id: 'eighths', label: 'Duas colcheias', figures: [{ parts: 6 }, { parts: 6 }] },
+  { id: 'rest', label: 'Pausa', figures: [{ parts: 12, rest: true }] },
+  {
+    id: 'sixteenths',
+    label: 'Quatro semicolcheias',
+    figures: [{ parts: 3 }, { parts: 3 }, { parts: 3 }, { parts: 3 }],
+  },
+  { id: 'offbeat', label: 'Contratempo', figures: [{ parts: 6, rest: true }, { parts: 6 }] },
+  {
+    id: 'long-short-short',
+    label: 'Colcheia e duas semicolcheias',
+    figures: [{ parts: 6 }, { parts: 3 }, { parts: 3 }],
+  },
+  {
+    id: 'short-short-long',
+    label: 'Duas semicolcheias e colcheia',
+    figures: [{ parts: 3 }, { parts: 3 }, { parts: 6 }],
+  },
+  { id: 'triplet', label: 'Tercina', figures: [{ parts: 4 }, { parts: 4 }, { parts: 4 }] },
+  {
+    id: 'dotted',
+    label: 'Colcheia pontuada e semicolcheia',
+    figures: [{ parts: 9 }, { parts: 3 }],
+  },
+  {
+    id: 'syncopation',
+    label: 'Síncope',
+    figures: [{ parts: 3 }, { parts: 6 }, { parts: 3 }],
+  },
+  {
+    id: 'offbeat-sixteenths',
+    label: 'Contratempo em semicolcheias',
+    figures: [{ parts: 6, rest: true }, { parts: 3 }, { parts: 3 }],
+  },
+  { id: 'swing', label: 'Tercina suingada', figures: [{ parts: 8 }, { parts: 4 }] },
+];
+
 export interface EarStep {
   /** Ids of the items that come in. */
   adds: readonly string[];
@@ -222,6 +275,12 @@ export function getEarHarmony(id: string): EarHarmony {
   const harmony = EAR_HARMONIES.find((h) => h.id === id);
   if (!harmony) throw new Error(`Unknown harmony: ${id}`);
   return harmony;
+}
+
+export function getEarRhythm(id: string): EarRhythm {
+  const rhythm = EAR_RHYTHMS.find((r) => r.id === id);
+  if (!rhythm) throw new Error(`Unknown rhythm: ${id}`);
+  return rhythm;
 }
 
 /** "+3" for a minor third up, "-3" for one down. */
