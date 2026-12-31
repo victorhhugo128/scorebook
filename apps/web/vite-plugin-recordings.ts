@@ -180,7 +180,8 @@ export function recordingsPlugin(options: { repertoireDir: string; toolDir: stri
         encoding: 'utf-8',
         flag: 'wx',
       });
-      return { id: REPERTOIRE_PREFIX + name, notes: written.notes, review: written.review };
+      const { notes, review, tooLow, tooHigh } = written;
+      return { id: REPERTOIRE_PREFIX + name, notes, review, tooLow, tooHigh };
     } finally {
       // Windows may take a moment to let go of the file; a leftover must not hide the real error
       await fs.promises

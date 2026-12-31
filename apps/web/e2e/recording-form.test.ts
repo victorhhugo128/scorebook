@@ -1,6 +1,9 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import type { Page } from 'playwright-core';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { openPage, startApp, type TestApp } from './app';
+import { bassStudy } from './player';
 
 let app: TestApp;
 let page: Page;
@@ -87,5 +90,22 @@ describe('choosing a recording', () => {
     await title().fill('O Vento');
     await choose('outra', 6);
     expect(await title().inputValue()).toBe('O Vento');
+  });
+});
+
+describe('a song that was transcribed', () => {
+  it('opens saying which notes were left out, until that is closed', async () => {
+    const song = path.join(app.dataDir, 'repertoire', 'fica.epart.yaml');
+    await page.route('**/api/transcribe?*', (route) => {
+      fs.writeFileSync(song, bassStudy('Fica', 100, ['E1/1@E0']));
+      return route.fulfill({ json: { ok: true, id: 'repertorio/fica', tooLow: 2, tooHigh: 0 } });
+    });
+    await field().setInputFiles(wav('fica', 4));
+    await page.getByLabel('BPM', { exact: true }).fill('100');
+    await page.getByRole('button', { name: 'Transcrever', exact: true }).click();
+    await page.getByRole('heading', { name: 'Fica', exact: true, level: 1 }).waitFor();
+    const notice = page.getByRole('alert').filter({ hasText: '2 notas ficaram de fora' });
+    await notice.getByRole('button', { name: 'Fechar' }).click();
+    await notice.waitFor({ state: 'detached' });
   });
 });

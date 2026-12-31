@@ -62,6 +62,7 @@ export function App() {
   const [aiEffort, setAiEffort] = useAiEffort();
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
+  const [songNotice, setSongNotice] = useState<string | null>(null);
   const [printJob, setPrintJob] = useState<PrintJob | null>(null);
   const practice = usePractice();
   const favorites = useMemo(() => favoriteIds(practice), [practice]);
@@ -244,6 +245,14 @@ export function App() {
             </button>
           </div>
         )}
+        {songNotice && (
+          <div className="status-banner" role="alert">
+            <span>{songNotice}</span>
+            <button type="button" className="btn" onClick={() => setSongNotice(null)}>
+              Fechar
+            </button>
+          </div>
+        )}
 
         <div className="studio-page">
           {/* Stays mounted, to keep its filters and a study the AI may still be writing */}
@@ -284,7 +293,8 @@ export function App() {
             recorder={
               hasLocalServer && (
                 <RecordingForm
-                  onCreated={async (songId) => {
+                  onCreated={async (songId, notice) => {
+                    setSongNotice(notice);
                     await refresh();
                     if (pageRef.current !== 'repertoire') return;
                     setReviewOpen(true);

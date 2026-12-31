@@ -1,9 +1,13 @@
 import fs from 'node:fs';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { isTranscriberReady } from '../vite-plugin-recordings';
+import type { HeardNote } from '@epart/core';
+import { createServer, type ViteDevServer } from 'vite';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { isTranscriberReady, recordingsPlugin } from '../vite-plugin-recordings';
 
 type Run = (command: string, args: string[]) => void;
 
@@ -12,18 +16,11 @@ const isWindows = process.platform === 'win32';
 
 let dir: string;
 
-beforeEach(() => {
-  dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epart-recordings-'));
-});
-
-afterEach(() => {
-  fs.rmSync(dir, { recursive: true, force: true });
-});
-
-function write(...parts: string[]) {
+function write(...parts: string[]): string {
   const file = path.join(dir, '.venv', ...parts);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, '');
+  return file;
 }
 const makePython = () => (isWindows ? write('Scripts', 'python.exe') : write('bin', 'python'));
 const makePackage = () =>
@@ -33,6 +30,11 @@ const makePackage = () =>
   );
 
 describe('the transcriber', () => {
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epart-recordings-'));
+  });
+  afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
   it('is ready once everything is installed, also by a setup from before the mark', () => {
     expect(isTranscriberReady(dir)).toBe(false);
     makePython();
@@ -63,5 +65,91 @@ describe('the transcriber', () => {
     install(dir, run);
     expect(steps).toHaveLength(8);
     expect(isTranscriberReady(dir)).toBe(true);
+  });
+});
+
+/** A WAV as far as the server looks at it. */
+const WAV = Buffer.concat([Buffer.from('RIFF____WAVE'), Buffer.alloc(2000)]);
+
+describe('transcribing', () => {
+  let server: ViteDevServer;
+  let listener: http.Server;
+  let api: string;
+
+  const repertoire = () => path.join(dir, 'repertoire');
+  const songs = () => fs.readdirSync(repertoire()).sort();
+
+  beforeAll(async () => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epart-recordings-'));
+    // Node in place of Python, with a script that tells what it was asked to
+    fs.copyFileSync(process.execPath, makePython());
+    makePackage();
+    server = await createServer({
+      root: dir,
+      configFile: false,
+      cacheDir: path.join(dir, '.vite'),
+      optimizeDeps: { noDiscovery: true },
+      server: { middlewareMode: true, ws: false },
+      logLevel: 'silent',
+      plugins: [recordingsPlugin({ repertoireDir: repertoire(), toolDir: dir })],
+    });
+    listener = http.createServer(server.middlewares);
+    await new Promise<void>((resolve) => listener.listen(0, '127.0.0.1', resolve));
+    api = `http://127.0.0.1:${(listener.address() as AddressInfo).port}/api`;
+  });
+
+  afterAll(async () => {
+    listener.closeAllConnections();
+    await new Promise((resolve) => listener.close(resolve));
+    await server.close();
+    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+  });
+
+  beforeEach(() => {
+    fs.rmSync(repertoire(), { recursive: true, force: true });
+    fs.mkdirSync(repertoire());
+  });
+
+  const useScript = (script: string) => fs.writeFileSync(path.join(dir, 'transcribe.py'), script);
+
+  /** Makes the transcriber hear these pitches, half a second each. */
+  function hear(...pitches: number[]) {
+    const notes = pitches.map(
+      (midi, i): HeardNote => ({
+        start: i / 2,
+        end: i / 2 + 0.5,
+        midi,
+        agreed: true,
+        kind: 'attack',
+        rise: 8,
+        brightness: 8,
+      }),
+    );
+    useScript(`console.log(${JSON.stringify(JSON.stringify({ notes }))})`);
+  }
+
+  async function transcribe(changes: Record<string, string> = {}, body: Buffer = WAV) {
+    const params = new URLSearchParams({
+      title: 'Fica',
+      instrument: 'bass_4_eadg',
+      time: '4/4',
+      bpm: '120',
+      offset: '0',
+      ...changes,
+    });
+    const response = await fetch(`${api}/transcribe?${params}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'audio/wav' },
+      body: new Uint8Array(body),
+    });
+    return { status: response.status, body: (await response.json()) as Record<string, unknown> };
+  }
+
+  it('saves the song and says how many notes the bass does not have', async () => {
+    hear(28, 26, 23, 33);
+    const { status, body } = await transcribe();
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ id: 'repertorio/fica', notes: 2, tooLow: 2, tooHigh: 0 });
+    expect(songs()).toEqual(['fica.epart.yaml', 'fica.wav']);
   });
 });

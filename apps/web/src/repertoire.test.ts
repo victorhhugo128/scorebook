@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { validateEpartYaml } from '@epart/core';
+import { validateEpartYaml, type InstrumentId } from '@epart/core';
 import { readTranscribeRequest, uniqueSongName } from '../vite-plugin-recordings';
 import {
   beatsBetween,
@@ -15,7 +15,7 @@ import {
   zoomView,
 } from './recording-preview';
 import { detectTempo, findAttacks } from './recording-tempo';
-import { countByStatus, filePath, formatDay, isSong, today } from './repertoire';
+import { countByStatus, filePath, formatDay, isSong, leftOutNotice, today } from './repertoire';
 import type { StudyEntry } from './types/studies';
 
 describe('repertoire', () => {
@@ -35,6 +35,19 @@ describe('repertoire', () => {
       }) as StudyEntry;
     const songs = [song('status: ready\n'), song('status: review\n'), song(''), song('status: x\n')];
     expect(countByStatus(songs)).toEqual({ learning: 2, ready: 1, review: 1 });
+  });
+
+  it('tells what was left out of a transcription, and what to do about it', () => {
+    const notice = (tooLow: number, tooHigh: number, instrument: InstrumentId = 'bass_4_eadg') =>
+      leftOutNotice({ title: 'Fica', instrument, tooLow, tooHigh });
+    expect(notice(0, 0)).toBeNull();
+    expect(notice(12, 0)).toBe(
+      '“Fica”: 12 notas ficaram de fora, graves demais para Baixo 4 cordas. ' +
+        'Se você tocou com 5 cordas, transcreva de novo e escolha esse baixo.',
+    );
+    expect(notice(0, 1)).toBe('“Fica”: 1 nota ficou de fora, aguda demais para Baixo 4 cordas.');
+    expect(notice(2, 1)).toContain('3 notas ficaram de fora, graves ou agudas demais');
+    expect(notice(1, 0, 'bass_5_beadg')).not.toContain('transcreva de novo');
   });
 
   it('writes dates in the time zone of the player', () => {

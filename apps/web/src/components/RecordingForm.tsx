@@ -2,12 +2,13 @@ import React, { useEffect, useRef, useState } from 'react';
 import { INSTRUMENT_LIST, parseTimeSignature, type InstrumentId } from '@epart/core';
 import { firstSound, isValidBpm, mixDown } from '../recording-preview';
 import { detectTempo, findAttacks } from '../recording-tempo';
+import { leftOutNotice } from '../repertoire';
 import { Icon } from './Icon';
 import { RecordingPlayer } from './RecordingPlayer';
 
 export interface RecordingFormProps {
-  /** Called with the id of the song once it is in data/repertoire/. */
-  onCreated: (songId: string) => void;
+  /** Called with the id of the song once it is in data/repertoire/, and what to know about it. */
+  onCreated: (songId: string, notice: string | null) => void;
 }
 
 const BASSES = INSTRUMENT_LIST.filter(({ family }) => family === 'bass');
@@ -103,7 +104,13 @@ export const RecordingForm: React.FC<RecordingFormProps> = ({ onCreated }) => {
         body: take.file,
         signal: abort.signal,
       });
-      const data = (await res.json()) as { ok: boolean; id?: string; error?: string };
+      const data = (await res.json()) as {
+        ok: boolean;
+        id?: string;
+        tooLow?: number;
+        tooHigh?: number;
+        error?: string;
+      };
       if (!data.ok || !data.id) {
         setError(data.error ?? 'Não foi possível transcrever a gravação.');
         return;
@@ -112,7 +119,8 @@ export const RecordingForm: React.FC<RecordingFormProps> = ({ onCreated }) => {
       setTypedTitle(null);
       setBpm('');
       setOffset('');
-      onCreated(data.id);
+      const { tooLow = 0, tooHigh = 0 } = data;
+      onCreated(data.id, leftOutNotice({ title: title.trim(), instrument, tooLow, tooHigh }));
     } catch {
       if (!abort.signal.aborted) setError('O servidor local não respondeu.');
     } finally {
