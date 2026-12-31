@@ -221,18 +221,17 @@ export function usePlayback(
         setFillsEnabledState(nextFills);
         engine.setFillsEnabled(nextFills);
       } else {
-        setLoopState((prev) => {
-          const wasFullPiece = prev.startMeasure === 0 && prev.endMeasure === prevMaxIdx;
-          const clamped: LoopConfig = wasFullPiece
-            ? { enabled: prev.enabled, startMeasure: 0, endMeasure: maxIdx }
-            : {
-                enabled: prev.enabled,
-                startMeasure: Math.min(prev.startMeasure, maxIdx),
-                endMeasure: Math.min(Math.max(prev.endMeasure, prev.startMeasure), maxIdx),
-              };
-          engine.setLoop(clamped);
-          return clamped;
-        });
+        // Not inside an update of the state, which may only run after another loop was set
+        const wasFullPiece = loop.startMeasure === 0 && loop.endMeasure === prevMaxIdx;
+        const clamped: LoopConfig = wasFullPiece
+          ? { enabled: loop.enabled, startMeasure: 0, endMeasure: maxIdx }
+          : {
+              enabled: loop.enabled,
+              startMeasure: Math.min(loop.startMeasure, maxIdx),
+              endMeasure: Math.min(Math.max(loop.endMeasure, loop.startMeasure), maxIdx),
+            };
+        setLoopState(clamped);
+        engine.setLoop(clamped);
 
         let effectiveMixer = mixer;
         if (prevComp === 'none' && doc.backing.comp !== 'none' && mixer.muteComp) {

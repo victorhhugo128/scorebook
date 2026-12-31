@@ -247,6 +247,25 @@ describe('Toque Livre', () => {
       await page.getByTitle('Tocar de novo').filter({ hasText: '| F | G | C | F | Dm | G |' }).waitFor();
     });
 
+    it('plays the whole progression again after the comparison', async () => {
+      await bpm(page).fill('240');
+      await compare(3, 'Comparar C com…');
+      await pick(/^Am/).click();
+      await version('B').click();
+      await expectChords(swapped);
+      // The chords change at the same time as the loop
+      await button('Fechar a comparação').click();
+      await expectChords(original);
+      await expectPosition(page, /^6 \/ 6/);
+
+      await compare(3, 'Comparar C com…');
+      await pick(/^Am/).click();
+      await expectPosition(page, /^2 \/ 6/);
+      await pick('Ficar com Am').click();
+      await expectChords(swapped);
+      await expectPosition(page, /^6 \/ 6/);
+    });
+
     it('plays the same chord in another position, leaving the bass to the player', async () => {
       await compare(3, 'Comparar C com…');
       await pick('1ª inversão').click();
