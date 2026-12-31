@@ -105,8 +105,8 @@ flowchart LR
   Implementa o lexer/parser da gramática compacta:
   `[PITCH | @STRING+FRET][/DUR[.]][@STRING+FRET][:FINGER][[TECH]][_]`
   Mantém estado de *carry-over* de duração dentro do compasso, suporta tercinas (`t`), pontuações (`.`), pausas (`r`), *ghost notes* (`x`) e ligaduras (`_`). Acordes unem notas com `+`: a primeira é o próprio evento e as demais ficam em `chordNotes`.
-- **`chord-position.ts`**, **`chord-swap.ts`** e **`chord-substitutes.ts`**
-  - Posição dos acordes da cama (fundamental e inversões, com `backing.voicing`), troca de um acorde sem mudar os outros (`comparedTo` leva o original ao baixo-guia) e sugestões de substitutos no tom.
+- **`chord-position.ts`**, **`chord-swap.ts`**, **`chord-substitutes.ts`** e **`chord-change.ts`**
+  - Posição dos acordes da cama (fundamental e inversões, com `backing.voicing`), troca de um acorde sem mudar os outros (`comparedTo` leva o original ao baixo-guia) sugestões de substitutos (outros graus, outra cor e outro baixo) e as notas que mudam de um acorde para o outro.
 - **`harmony.ts`**
   Integra a biblioteca `tonal` para:
   - `parseChordSpecs` / `resolveChord` / `resolveScale` (incluindo múltiplos acordes com duração explícita por compasso como `"Dm7(2) G7(2)"`).

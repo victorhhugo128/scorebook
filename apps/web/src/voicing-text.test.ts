@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { voiceInPosition } from '@epart/core';
-import { bassLabel, positionLabel, voicingNotes } from './voicing-text';
+import { chordChange, resolveChord, voiceInPosition, type ChordPosition } from '@epart/core';
+import { bassLabel, changeText, positionLabel, voicingNotes } from './voicing-text';
 
 const chord = (symbol: string, midis: Array<[string, number]>) => ({
   symbol,
@@ -24,7 +24,23 @@ describe('text of the voicings', () => {
     expect(positionLabel(chord('C', []))).toBeNull();
   });
 
-  it('tells what is at the bass', () => {
+  it('tells what changes from a chord to another', () => {
+    const played = (symbol: string, position: ChordPosition = 'root') => ({
+      symbol,
+      root: resolveChord(symbol).root,
+      voicing: voiceInPosition(symbol, position),
+    });
+    const change = (from: string, to: string, hasComping = true) =>
+      changeText(chordChange(played(from), played(to)), hasComping);
+    expect(change('C', 'Am')).toBe('Baixo: Dó → Lá. Cama: Sol → Lá; ficam Dó e Mi.');
+    expect(change('C', 'C/E')).toBe('Baixo: Dó → Mi. Cama: igual.');
+    expect(change('C', 'C7')).toBe('Baixo: o mesmo. Cama: entra Si♭; ficam Dó, Mi e Sol.');
+    expect(change('Cmaj7', 'C')).toBe('Baixo: o mesmo. Cama: sai Si; ficam Dó, Mi e Sol.');
+    expect(change('C', 'Db')).toBe('Baixo: Dó → Ré♭. Cama: Dó → Ré♭, Mi → Fá, Sol → Lá♭.');
+    expect(change('C', 'Am', false)).toBe('Baixo: Dó → Lá.');
+    expect(changeText(chordChange(played('C'), played('C', 'first')), true)).toBe(
+      'Baixo: o mesmo. Cama: as mesmas notas, em outra ordem.',
+    );
     expect(['1P', '3m', '5d', '7M'].map(bassLabel)).toEqual([
       'tônica no baixo',
       '3ª no baixo',

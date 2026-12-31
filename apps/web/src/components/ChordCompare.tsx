@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  chordChange,
   describeVoicing,
   isChordSymbol,
   suggestSubstitutes,
@@ -10,7 +11,7 @@ import {
   type SubstituteGroup,
 } from '@epart/core';
 import type { LabComparison, LabSwap } from '../live-lab';
-import { bassLabel, POSITION_LABELS, positionLabel, voicingNotes } from '../voicing-text';
+import { bassLabel, changeText, POSITION_LABELS, positionLabel, voicingNotes } from '../voicing-text';
 import { Icon } from './Icon';
 
 export interface ChordCompareProps {
@@ -137,6 +138,7 @@ export const ChordCompare: React.FC<ChordCompareProps> = ({
             {version('a', chord)}
             {version('b', other)}
           </div>
+          <p className="compare-change">{changeText(chordChange(chord, other), hasComping)}</p>
           <div className="compare-controls">
             <label className="settings-inline">
               <input

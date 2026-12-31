@@ -1991,6 +1991,10 @@ kbd {
   font-weight: 600;
 }
 
+.compare-change {
+  margin: 0;
+}
+
 .compare-controls,
 .compare-group {
   display: flex;

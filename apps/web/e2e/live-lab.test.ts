@@ -266,18 +266,22 @@ describe('Toque Livre', () => {
       await expectPosition(page, /^6 \/ 6/);
     });
 
-    it('hears another bass and another color', async () => {
+    it('hears another bass and another color, and tells what changes', async () => {
+      const change = () => panel().locator('.compare-change').textContent();
       const played = chart().locator('[data-measure="2"] .backing-voicing');
       await compare(3, 'Comparar C com…');
       const before = await played.textContent();
       await pick('C/E 3ª no baixo').click();
       await version('B').click();
       await expectChords(['F', 'G', 'C/E', 'F', 'Dm', 'G']);
+      expect(await change()).toBe('Baixo: Dó → Mi. Cama: igual.');
       expect(await played.textContent()).toBe(before);
       expect(await guideBass().inputValue()).toBe('roots');
 
       await pick(/^Csus4/).click();
-      await expectChords(['F', 'G', 'Csus4', 'F', 'Dm', 'G']);
+      await expect.poll(change).toBe('Baixo: o mesmo. Cama: Mi → Fá; ficam Sol e Dó.');
+      await pick(/^Am VIm/).click();
+      await expect.poll(change).toBe('Baixo: Dó → Lá. Cama: Sol → Lá; ficam Dó e Mi.');
     });
 
     it('gives back the guide bass, unless the player picked another', async () => {
