@@ -9,15 +9,11 @@ import {
   MAX_REQUEST_CHARS,
   StudyGenerationError,
 } from './ai/study-generator';
-import {
-  buildEditSystemPrompt,
-  editStudy,
-  sanitizeHistory,
-  type MeasureRange,
-} from './ai/study-editor';
+import { buildEditSystemPrompt, editStudy, sanitizeHistory } from './ai/study-editor';
 import { isAiEffort, type AiEffort } from './ai/effort';
 import type { ProviderEnv } from './ai/provider';
 import { BadRequestError, isJson, readJsonBody, sendJson } from './server/http';
+import type { MeasureRange } from './src/parts';
 
 /** The shared DSL guide followed by the ones written for the instrument's family. */
 export function loadGuides(knowledgeDir: string, instrument: InstrumentId): string[] {
