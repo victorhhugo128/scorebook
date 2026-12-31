@@ -61,6 +61,7 @@ beforeAll(async () => {
       BEAMS.map(([time, measures]) => [beamsId(time), study({ time }, measures)]),
     ),
     nomes: study({ time: '3/8' }, ['G2/8@D5 D2@A5 B1@A2']),
+    tecnicas: study({}, ['E1/4@E0[S] E2@D2[P] G1@E3[.] A1@E5[h]']),
     simples: study({}, times(5, QUARTERS)),
     cheios: study({ key: 'E' }, [
       ...times(3, CHROMATIC),
@@ -143,6 +144,20 @@ describe('note names', () => {
     // The beam goes down from the first note, so its box begins there
     const BEAM_WIDTH = 5;
     expect(name).toBeGreaterThanOrEqual(beam + BEAM_WIDTH);
+  });
+});
+
+describe('without the staff', () => {
+  it('writes slap, pop and staccato over the tab', async () => {
+    await open('tecnicas');
+    const written = () => measure(1).locator('.vf-annotation').allTextContents();
+    const before = await written();
+    expect(before).toEqual(expect.arrayContaining(['S', 'Pop']));
+    await page.getByRole('button', { name: 'Partitura', exact: true }).click();
+    await measure(1).locator('.vf-stavenote').first().waitFor({ state: 'detached' });
+    expect(await written()).toEqual(before);
+    const dots = (note: number) => measure(1).locator('.vf-tabnote').nth(note).locator('> path');
+    expect([await dots(1).count(), await dots(2).count()]).toEqual([0, 1]);
   });
 });
 

@@ -495,7 +495,9 @@ function createParts(
     main: createPart(staves.main, measure.events, time, (ev, idx) =>
       createStaveNote(ev, plan.mainClef, Boolean(links[idx])),
     ),
-    tab: createPart(staves.tab, measure.events, time, (ev) => createTabNote(plan, ev)),
+    tab: createPart(staves.tab, measure.events, time, (ev, idx) =>
+      createTabNote(plan, ev, Boolean(links[idx])),
+    ),
   };
 }
 
@@ -556,6 +558,24 @@ function annotate(
     .setVerticalJustification(verticalPos);
   annotation.setStyle({ fillStyle: color, strokeStyle: color });
   note.addModifier(annotation, 0);
+}
+
+/** How the note is struck. */
+function annotateAttack(
+  { theme }: Plan,
+  note: DrawnNote,
+  ev: ResolvedNoteEvent,
+  isLinked: boolean,
+): void {
+  if (ev.techniques.includes('.')) {
+    const staccato = new Articulation('a.').setPosition(3);
+    staccato.setStyle({ fillStyle: theme.score.noteFill, strokeStyle: theme.score.noteFill });
+    note.addModifier(staccato, 0);
+  }
+  const technique = formatTechniqueLabel(ev.techniques, isLinked);
+  if (technique) {
+    annotate(note, technique, theme.score.chordText, Annotation.VerticalJustify.TOP, 9, '700');
+  }
 }
 
 /** Degree, note name and finger; chords list theirs from the lowest note up. */
@@ -622,16 +642,7 @@ function staveNoteMaker(plan: Plan) {
       note.addModifier(accidental, keyIdx);
     });
 
-    if (ev.techniques.includes('.')) {
-      const staccato = new Articulation('a.').setPosition(3);
-      staccato.setStyle({ fillStyle: theme.score.noteFill, strokeStyle: theme.score.noteFill });
-      note.addModifier(staccato, 0);
-    }
-
-    const technique = formatTechniqueLabel(ev.techniques, isLinked);
-    if (technique) {
-      annotate(note, technique, theme.score.chordText, Annotation.VerticalJustify.TOP, 9, '700');
-    }
+    annotateAttack(plan, note, ev, isLinked);
     annotateLayers(plan, note, ev);
     return note;
   };
@@ -643,7 +654,7 @@ function lineOfString({ strings }: InstrumentProfile, name: string | undefined):
   return index < 0 ? undefined : strings.length - index;
 }
 
-function createTabNote(plan: Plan, ev: ResolvedNoteEvent): TabNote {
+function createTabNote(plan: Plan, ev: ResolvedNoteEvent, isLinked: boolean): TabNote {
   const { instrument, theme } = plan;
   const isRest = ev.kind === 'rest';
 
@@ -670,7 +681,11 @@ function createTabNote(plan: Plan, ev: ResolvedNoteEvent): TabNote {
       ? theme.score.noteFill
       : roleColor(plan, ev.role);
   note.setStyle({ fillStyle: color, strokeStyle: color });
-  if (!plan.layers.showScore) annotateLayers(plan, note, ev);
+  // With the staff, all of this is written there
+  if (!plan.layers.showScore) {
+    annotateAttack(plan, note, ev, isLinked);
+    annotateLayers(plan, note, ev);
+  }
   return note;
 }
 
