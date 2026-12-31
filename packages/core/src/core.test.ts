@@ -24,6 +24,7 @@ import {
   MUSICAL_KEYS,
   parseChordProgression,
   parseChordSpecs,
+  parseKeyCenter,
   parseNoteTokens,
   pitchToMidi,
   PROGRESSION_PRESETS,
@@ -622,6 +623,13 @@ describe('importers: chords', () => {
 });
 
 describe('harmonic function analysis', () => {
+  it('reads M as major and m as minor in the name of a key', () => {
+    const isMinor = (key: string) => parseKeyCenter(key)?.isMinor;
+    expect(['C', 'CM', 'F#M', 'C maj', 'C Major'].map(isMinor)).toEqual(Array(5).fill(false));
+    expect(['Cm', 'C min', 'c minor', 'C Minor'].map(isMinor)).toEqual(Array(4).fill(true));
+    expect(analyzeChordFunction('CM7', 'CM')).toMatchObject({ roman: 'Imaj7', category: 'tonic' });
+  });
+
   it('identifies diatonic, secondary dominant, modal interchange, tritone sub, and blues roles', () => {
     expect(analyzeChordFunction('Cmaj7', 'C', 'Dm7')).toMatchObject({
       roman: 'Imaj7',

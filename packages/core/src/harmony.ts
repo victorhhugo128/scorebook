@@ -439,8 +439,8 @@ export function parseKeyCenter(key?: string): ParsedKeyCenter | null {
   const tonic = match[1][0].toUpperCase() + match[1].slice(1);
   const chroma = Note.chroma(tonic);
   if (chroma === undefined) return null;
-  const qual = (match[2] ?? '').toLowerCase();
-  const isMinor = qual === 'm' || qual === 'min' || qual === 'minor';
+  // "CM" is major: only the letter alone depends on its case
+  const isMinor = /^(m|min|minor)$/.test(match[2] === 'M' ? 'maj' : (match[2] ?? '').toLowerCase());
   return { tonic, chroma, isMinor };
 }
 
