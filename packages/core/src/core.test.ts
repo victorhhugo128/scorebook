@@ -446,6 +446,30 @@ measures:
     expect(validateEpartYaml(shared).document?.measures[1].tip).toBe('x');
   });
 
+  it('names the notes written by position as the key does', () => {
+    // Every note of the octave, on the A string
+    const names = (key: string, chord = '') =>
+      validateEpartYaml(
+        `title: T\ninstrument: bass_4_eadg\nkey: ${key}\nmeasures:\n  - ${chord && `chord: ${chord}\n    `}` +
+          `notes: "${Array.from({ length: 12 }, (_, fret) => `@A${fret + 1}/8t`).join(' ')}"\n`,
+      ).document!.measures[0].events.map((ev) => ev.pitch!.replace(/\d/, ''));
+    const altered = (key: string, chord?: string) =>
+      names(key, chord).filter((name) => name.length > 1).join(' ');
+
+    for (const key of ['C', 'Am', 'G', 'D', 'F#', 'Em', 'Bm', 'F#m', 'C#m', 'G#m', 'E minor']) {
+      expect(altered(key), key).toBe('A# C# D# F# G#');
+    }
+    for (const key of ['F', 'Bb', 'Gb', 'Cm', 'Fm', 'Bbm', 'Ebm', 'C minor']) {
+      expect(altered(key), key).toBe('Bb Db Eb Gb Ab');
+    }
+    // The raised 7th of the minor keys is a sharp even among flats
+    expect(altered('Dm')).toBe('Bb C# Eb Gb Ab');
+    expect(altered('Gm')).toBe('Bb Db Eb F# Ab');
+    // ...but not in a chord named with a flat
+    expect(altered('Dm', 'Eb7')).toBe('Bb Db Eb Gb Ab');
+    expect(altered('C', 'Db7')).toBe('Bb Db Eb Gb Ab');
+  });
+
   it('detects pitch <-> fret mismatch and suggests corrections', () => {
     const yaml = `
 title: "Erro Pitch Fret"

@@ -459,6 +459,23 @@ export function parseKeyCenter(key?: string): ParsedKeyCenter | null {
   return { tonic, chroma, isMinor };
 }
 
+/** Whether a key is written with flats: a minor one has the signature of its relative major. */
+export function keyPrefersFlats(key?: string): boolean {
+  const tonic = /^[A-G][#b]?/i.exec(key?.trim() ?? '')?.[0];
+  if (!tonic) return false;
+  const major = parseKeyCenter(key)?.isMinor ? Note.transpose(tonic, '3m') : tonic;
+  return major.toUpperCase() === 'F' || major.slice(1).includes('b');
+}
+
+/** Names a note with the accidentals of the key, or with the flats of a chord such as Eb7. */
+export function midiToKeyPitch(midi: number, key?: string, chordRoot?: string): string {
+  if (chordRoot?.includes('b')) return midiToPitch(midi, true);
+  const center = parseKeyCenter(key);
+  // The raised 7th of a minor key is a sharp even among flats: C# in D minor
+  const isLeadingTone = center?.isMinor && (midi - center.chroma + 12) % 12 === 11;
+  return midiToPitch(midi, !isLeadingTone && keyPrefersFlats(key));
+}
+
 export type ChordQualityKind =
   | 'maj7'
   | 'maj'

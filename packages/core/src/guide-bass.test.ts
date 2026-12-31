@@ -33,6 +33,12 @@ describe('guide bass', () => {
     expect(pitches('arpeggio', ['Dm7/G'])).toEqual(['D2', 'F2', 'A2', 'C3']);
   });
 
+  it('names the notes as the key does', () => {
+    expect(pitches('arpeggio', ['Cm7'], { key: 'Cm' })).toEqual(['C2', 'Eb2', 'G2', 'Bb2']);
+    expect(pitches('arpeggio', ['A7'], { key: 'Dm' })).toEqual(['A1', 'C#2', 'E2', 'G2']);
+    expect(pitches('arpeggio', ['B7'], { key: 'Em' })).toEqual(['B1', 'D#2', 'F#2', 'A2']);
+  });
+
   it('plays only notes of the chord, whatever its size and wherever its root falls', () => {
     expect(pitches('arpeggio', ['C', 'F'])).toEqual(['C2', 'E2', 'G2', 'C3', 'F2', 'A2', 'C3', 'A2']);
     expect(pitches('arpeggio', ['Fmaj7'])).toEqual(['F2', 'A2', 'C3', 'E2']);

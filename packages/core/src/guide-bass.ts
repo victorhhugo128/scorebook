@@ -1,6 +1,11 @@
 import { Interval, Note } from 'tonal';
-import { classifyNoteRole, resolveChord, resolveChordOverRoot } from './harmony.js';
-import { midiToPitch, suggestPosition, toDisplayPitch } from './instruments.js';
+import {
+  classifyNoteRole,
+  midiToKeyPitch,
+  resolveChord,
+  resolveChordOverRoot,
+} from './harmony.js';
+import { suggestPosition, toDisplayPitch } from './instruments.js';
 import type {
   ChordSegment,
   DurationDenom,
@@ -86,7 +91,6 @@ export function generateGuideBassEvents(
   const minBassMidi = Math.max(lowestOpen, 26 + shift); // Stay punchy above D1/E1 (still uses B-string frets 3-8 nicely)
   const maxRootMidi = (profile.family === 'guitar' ? 51 : 44 + shift); // Always an octave of roots
   const maxBassMidi = 50 + shift + (profile.family === 'guitar' ? 5 : 0); // D3
-  const preferFlatsKey = Boolean(doc.key && doc.key.includes('b')) || doc.key === 'F';
 
   let anchorFret = 5;
   let lastMidi = 36 + shift; // C2 comfortable bass anchor
@@ -99,8 +103,7 @@ export function generateGuideBassEvents(
     startBeat: number,
     durationBeats: number,
   ): ResolvedNoteEvent => {
-    const preferFlats = preferFlatsKey || seg.root.includes('b');
-    const pitch = midiToPitch(midi, preferFlats);
+    const pitch = midiToKeyPitch(midi, doc.key, seg.root);
     const pos = suggestPosition(profile, midi, anchorFret);
     if (pos && pos.fret > 0) {
       anchorFret = pos.fret;

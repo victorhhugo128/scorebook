@@ -6,6 +6,7 @@ import {
   buildFretboardMap,
   classifyNoteRole,
   generateCompVoicing,
+  midiToKeyPitch,
   parseChordSpecs,
   resolveChord,
   resolveScale,
@@ -273,7 +274,6 @@ export function parseEpartYaml(yamlText: string): InternalParseOutcome {
     ...(raw.tempo.ramp_bpm !== undefined ? { ramp_bpm: raw.tempo.ramp_bpm } : {}),
   };
 
-  const preferFlatsKey = Boolean(raw.key && raw.key.includes('b')) || raw.key === 'F';
   let anchorFret = 5;
   let lastVoicing: VoicingNote[] | undefined;
 
@@ -393,17 +393,14 @@ export function parseEpartYaml(yamlText: string): InternalParseOutcome {
 
       const tones = [tok, ...tok.chordNotes].map((note): ResolvedTone => {
         const position = checkPosition(note.position);
-        const preferFlats =
-          preferFlatsKey ||
-          Boolean(note.pitch?.includes('b')) ||
-          Boolean(activeChord?.root.includes('b'));
+        const nameOf = (midi: number) => midiToKeyPitch(midi, raw.key, activeChord?.root);
         const tone: ResolvedTone = { pitch: note.pitch, position, finger: note.finger };
 
         if (!note.pitch) {
           // Position-first mode: derive concert pitch automatically
           if (position) {
             tone.midi = fretToMidi(instrumentProfile, position.string, position.fret);
-            tone.pitch = midiToPitch(tone.midi, preferFlats);
+            tone.pitch = nameOf(tone.midi);
           }
           return tone;
         }
@@ -421,7 +418,9 @@ export function parseEpartYaml(yamlText: string): InternalParseOutcome {
           const fretMidi = fretToMidi(instrumentProfile, position.string, position.fret);
           if (pitchMidi !== fretMidi) {
             const at = `@${position.string}${position.fret}`;
-            const actualPitchAtFret = midiToPitch(fretMidi, preferFlats);
+            const actualPitchAtFret = note.pitch.includes('b')
+              ? midiToPitch(fretMidi, true)
+              : nameOf(fretMidi);
             const posSuggestions = findPositionsForPitch(instrumentProfile, pitchMidi)
               .map((p) => `${note.pitch}@${p.string}${p.fret}`)
               .join(' / ');

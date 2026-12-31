@@ -1,5 +1,6 @@
 import { Note } from 'tonal';
 import { getBackingStyleInfo } from '../backing-styles.js';
+import { keyPrefersFlats } from '../harmony.js';
 import type { BackingStyle, CompInstrument, InstrumentId } from '../types.js';
 import { buildBackingYamlFromChords } from './chords.js';
 
@@ -350,7 +351,6 @@ export const PROGRESSION_PRESETS: readonly ProgressionPresetInfo[] = [
   },
 ] as const;
 
-const FLAT_KEYS = new Set(['F', 'Bb', 'Eb', 'Ab', 'Db', 'Gb']);
 const SHARP_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const FLAT_NAMES = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
 
@@ -378,7 +378,7 @@ function buildMarch(
     // C#, F# and G# are the usual names of these minor keys; all the others prefer flats
     const preferFlats = isMinor
       ? !['Db', 'E', 'Gb', 'Ab', 'A', 'B'].includes(tonic)
-      : FLAT_KEYS.has(tonic) || tonic === 'C';
+      : keyPrefersFlats(tonic) || tonic === 'C';
     return pattern((semitones, suffix) => transposeClean(tonic, semitones, preferFlats) + suffix);
   });
   return formatSectionedChart([{ bars: sections.flat() }]);
@@ -404,8 +404,8 @@ function formatSectionedChart(sections: Array<{ label?: string; bars: string[] }
  * long forms) for a given preset and key.
  */
 export function buildPresetProgression(presetId: ProgressionPresetId, key: string): string {
-  const preferFlats = FLAT_KEYS.has(key);
-  const preferFlatsMinor = preferFlats || key === 'C' || key === 'D' || key === 'G';
+  const preferFlats = keyPrefersFlats(key);
+  const preferFlatsMinor = keyPrefersFlats(`${key}m`);
 
   const M = (semitones: number, suffix: string) =>
     `${transposeClean(key, semitones, preferFlats)}${suffix}`;

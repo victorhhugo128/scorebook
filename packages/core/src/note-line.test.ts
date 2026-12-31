@@ -738,6 +738,19 @@ describe('note edits', () => {
     });
   });
 
+  it('writes a changed note with the accidentals of the key', () => {
+    const raised = (key: string) => {
+      const line = song(['  - { notes: "D2/2@A5 F2/2@A8" }']).replace('time:', `key: ${key}\ntime:`);
+      return notesOf(editAll(line, [0, 2], { type: 'pitch', semitones: 1 }).yaml)[0];
+    };
+    for (const key of ['Gm', 'Cm', 'Fm']) {
+      expect(raised(key), key).toBe(
+        key === 'Gm' ? 'Eb2/2@A6 F#2@A9' : 'Eb2/2@A6 Gb2@A9',
+      );
+    }
+    for (const key of ['C', 'Em', 'Bm', 'F#m']) expect(raised(key), key).toBe('D#2/2@A6 F#2@A9');
+  });
+
   it('makes a dead note and gives it back the pitch of its fret', () => {
     const line = song([
       '  - { notes: "D2/8@A5:1[S] E2@A7[h][.] F#2@A9[h] r D2/4@A5_ D2/16@A5 r/8.", review: [0.5] }',
