@@ -118,6 +118,13 @@ describe('assessment', () => {
     expect(bpms).toEqual([140, 155, 170, 185, 200]);
     expect(await loopEnd().inputValue()).toBe('1');
     expect(progressFile().settings.baixo.value.loop.range).toEqual([0, 1]);
+
+    // What comes next is a take like any other, and not one more pass
+    await playAfter('Avaliar de novo', 'right');
+    await page.getByText('Ouvindo: compassos 1 a 2').waitFor();
+    await button('Parar').waitFor();
+    await score().waitFor();
+    expect(await score().textContent()).toBe('100%');
   });
 
   it('does not play between the passes of a training, but can be stopped in one', async () => {

@@ -540,6 +540,11 @@ export function useAssessment(
     }
   };
 
+  const start = () => {
+    setTraining(null);
+    beginTake(playback.loop, playback.bpm, false);
+  };
+
   const startTraining = () => {
     const plan = report && planTraining(report, playback.bpm);
     if (!plan) return;
@@ -607,7 +612,7 @@ export function useAssessment(
       }),
       [],
     ),
-    start: () => beginTake(playback.loop, playback.bpm, false),
+    start,
     stop,
     verdicts,
     live,
