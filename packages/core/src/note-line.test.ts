@@ -64,6 +64,22 @@ describe('note line', () => {
     expect(readNoteLine(read(song(written)))).toEqual(line);
   });
 
+  it('writes a dead note with a single attack, whatever its length', () => {
+    for (const notes of [
+      'D2/8.@A5 x/8@A5 D2/16@A5 E2/8@A7 r r/4.',
+      'D2/8@A5 x/4.@A5 E2/2@A7',
+      'D2/8@A5 x/8.@A5 r/16 r/8 E2/2@A7',
+      'x/8@A5 x x_ x r/2',
+    ]) {
+      const doc = read(song([`  - notes: "${notes}"`]));
+      const written = read(song([`  - notes: "${writeMeasureNotes(readNoteLine(doc), 0, doc.time)}"`]));
+      const attacks = (from: EpartDocument) =>
+        from.measures[0].events.filter((e) => e.kind !== 'rest').map((e) => [e.kind, e.startBeat]);
+      expect(attacks(written)).toEqual(attacks(doc));
+      expect(readNoteLine(written)).toEqual(readNoteLine(doc));
+    }
+  });
+
   it('prefers the figures that are easier to read', () => {
     const figures = (at: number, length: number, time = FOUR) =>
       splitInFigures(at * SIXTEENTH, length * SIXTEENTH, time)?.map((f) => f.figure);
@@ -694,6 +710,19 @@ describe('note edits', () => {
     expect(notesOf(ghost(dead, [0, 0.5], true).yaml)[0]).toMatch(/^x\/8@A5:1\[S\] x@A7\[\.\]/);
     const chord = song(['  - { notes: "D2/4@A5+D3@G7 r/2." }']);
     expect(() => ghost(chord, [0], true)).toThrow('sozinha');
+  });
+
+  it('strikes a dead note once when it gets longer than a figure', () => {
+    const line = song(['  - { notes: "x/4@A5 D2/8@A5 r r/2" }', '  - { notes: "r/2. x/4@A5" }', '  - { notes: "E2/1@A7" }']);
+    expect(notesOf(edit(line, 0, { type: 'end', steps: 1 }).yaml)[0]).toBe('x/4@A5 r/16 D2@A5 r/8 r/2');
+    expect(notesOf(edit(line, 1, { type: 'join' }).yaml)[0]).toBe('x/4.@A5 r/8 r/2');
+    // Over the barline there is only silence
+    expect(notesOf(edit(line, 8, { type: 'join' }).yaml).slice(1)).toEqual(['r/2. x/4@A5', 'r/1']);
+    // Another note of the measure changes, and it stays as it was
+    const other = song(['  - { notes: "D2/8.@A5 x/8@A5 D2/16@A5 E2/8@A7 r r/4." }']);
+    expect(notesOf(edit(other, 0, { type: 'pitch', semitones: 1 }).yaml)[0]).toBe(
+      'D#2/8.@A6 x/8@A5 D2/16@A5 E2/8@A7 r/2',
+    );
   });
 
   it('tells which events are linked, and by which tones', () => {
