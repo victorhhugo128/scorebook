@@ -100,7 +100,7 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
 - **Treino de ouvido:**
   - Seis exercícios: **Intervalos** (subindo, descendo e juntos), **Graus no tom**, **Acordes**, **Progressões** de quatro acordes, **Tirar de ouvido**, em que você responde a uma frase curta no braço ou no teclado, e **Ritmo**.
   - Em **Ritmo**, soam quatro cliques de contagem e um compasso de 4/4, com o clique junto. Monte o que ouviu, um tempo de cada vez, escolhendo entre as figuras escritas: de semínimas e colcheias até contratempos, tercinas e síncopes. **Ouvir o que montei** toca a sua resposta antes de confirmar.
-  - Cada rodada tem 10 perguntas. Ao errar, você ouve a sua resposta e depois a certa, e vê as duas no instrumento ou, no ritmo e nas progressões, lado a lado. Clique em qualquer outra opção para comparar o som.
+  - Cada rodada tem 10 perguntas. Ao errar, você ouve a sua resposta e depois a certa, e vê as duas no instrumento ou, no ritmo e nas progressões, lado a lado. Se errou uma frase, o número em cada nota diz a ordem dela. Clique em qualquer outra opção para comparar o som.
   - **Rodada do dia** mistura os seis exercícios e dá preferência ao que está na hora de rever.
   - O que você erra volta na mesma rodada e no dia seguinte; o que acerta volta em 1, 3, 7, 14 e 30 dias.
   - Itens novos entram com 85% de acerto nas últimas 20 respostas. Para pular etapas, escolha o nível à mão: ir bem nele também sobe o nível automático.

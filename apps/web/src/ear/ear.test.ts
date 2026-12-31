@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { EAR_SKILLS, earItemsAt, seededRandom, type EarSkill } from '@epart/core';
+import { EAR_SKILLS, earItemsAt, seededRandom, type EarQuestion, type EarSkill } from '@epart/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readEarFile, saveEar } from '../../vite-plugin-practice';
 import { EMPTY_EAR, earNews, mergeEar, parseEar, type EarData, type EarRound } from './ear-data';
@@ -27,6 +27,7 @@ import {
   type EarSession,
   type EarSessionMode,
 } from './ear-session';
+import { answerMarks } from './ear-marks';
 import { createEarStore } from './ear-store';
 import { levelHint } from './ear-text';
 
@@ -270,6 +271,54 @@ describe('a round', () => {
     expect(due({ chords: 3 })).toBe(earItemsAt('chords', 3).length);
     expect(due({ chords: 7 })).toBe(earItemsAt('chords', 5).length);
     expect(due({ chords: 7 }, at(1))).toBe(0);
+  });
+});
+
+describe('the answers on the instrument', () => {
+  /** E2 and then the notes asked, against the ones played. */
+  function marks(asked: number[], played: number[]) {
+    const question: EarQuestion = {
+      skill: 'phrases',
+      first: 40,
+      answer: asked.map(String),
+      options: [],
+      preferFlats: false,
+    };
+    return answerMarks(question, played.map(String), 'bass_4_eadg').map(({ label, tone, turns }) =>
+      [label, tone, ...(turns ?? [])].join(' '),
+    );
+  }
+
+  it('shows as wrong the notes of a phrase played in another order', () => {
+    expect(marks([43, 45], [43, 45])).toEqual(['E given', 'G right', 'A right']);
+    expect(marks([43, 45], [45, 43]).sort()).toEqual(
+      ['E given 1', 'A wrong 2', 'G wrong 3', 'G right 2', 'A right 3'].sort(),
+    );
+  });
+
+  it('marks once a note that comes back, with all its turns', () => {
+    expect(marks([43, 45, 43], [45, 45, 45]).sort()).toEqual(
+      ['E given 1', 'A wrong 2 4', 'G right 2 4', 'A right 3'].sort(),
+    );
+    // The note given may be asked as well
+    expect(marks([40, 43], [43, 40]).sort()).toEqual(
+      ['E right 1 2', 'G wrong 2', 'E wrong 3', 'G right 3'].sort(),
+    );
+  });
+
+  it('does not number chords and intervals, which are heard as a whole', () => {
+    const chord: EarQuestion = {
+      skill: 'chords',
+      root: 40,
+      broken: false,
+      answer: ['maj'],
+      options: ['maj', 'min'],
+    };
+    const shown = answerMarks(chord, ['min'], 'bass_4_eadg');
+    expect(shown.map(({ label, tone }) => `${label} ${tone}`)).toEqual([
+      'G wrong', 'E right', 'G# right', 'B right',
+    ]);
+    expect(shown.some(({ turns }) => turns)).toBe(false);
   });
 });
 
