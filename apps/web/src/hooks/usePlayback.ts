@@ -9,7 +9,7 @@ import {
   AudioEngine,
   type LoopConfig,
   type MixerState,
-  type PlaybackSnapshot,
+  type PlaybackStatus,
   type PlayOptions,
   type RampConfig,
 } from '../audio/AudioEngine';
@@ -48,7 +48,8 @@ export interface UsePlaybackOptions {
 export interface UsePlaybackReturn {
   /** Where the music is, for each component to follow only what it shows. */
   store: PlaybackStore;
-  snapshot: PlaybackSnapshot;
+  /** Changes only when the music starts, pauses or stops, never on every frame. */
+  status: PlaybackStatus;
   bpm: number;
   setBpm: (bpm: number) => void;
   timeScale: TimeScaleMultiplier;
@@ -148,7 +149,7 @@ export function usePlayback(
     storeRef.current = store;
   }
   const store = storeRef.current;
-  const snapshot = usePlaybackValue(store, (current) => current);
+  const status = usePlaybackValue(store, (now) => now.status);
 
   const lastStudyKeyRef = useRef<string>('');
 
@@ -366,7 +367,7 @@ export function usePlayback(
 
   return {
     store,
-    snapshot,
+    status,
     bpm,
     setBpm,
     timeScale,

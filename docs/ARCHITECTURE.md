@@ -242,8 +242,8 @@ flowchart LR
     DrumBus --> Master
     CountInBus --> Master
 
-    Spans --> RAF["requestAnimationFrame (60fps) -> getSnapshot()"]
-    RAF --> Visuals["ScoreView (cursor/nota ativa) & FretboardView (casa/acorde ativo)"]
+    Spans --> Store["playback-store.ts: getSnapshot() a cada quadro (60fps)"]
+    Store -- "usePlaybackValue: só o que mudou" --> Visuals["Cursor, compasso atual, braço, teclado, partes e posição"]
 ```
 
 Detalhes-chave do `AudioEngine.ts`:
@@ -257,6 +257,7 @@ Detalhes-chave do `AudioEngine.ts`:
 - **Técnicas:** `linkInto` (core) diz se uma nota sai da anterior. Se sai, ela entra mais suave, e a anterior soa até ela chegar. No *slide*, as casas do caminho soam por até 30 ms cada, antes da chegada, porque o `smplr` não desliza a afinação. Onde o loop começa, a nota ligada é tocada normalmente. *Slap* e *pop* usam o timbre `slap_bass_1`, carregado só pelas músicas que têm um dos dois; sem internet, o sintetizador faz um ataque mais brilhante, com o estalo da corda.
 - **Gravação:** cada compasso agenda o seu pedaço do WAV, localizado por `recording.offset` e `recording.bpm`. O WAV é carregado ao abrir a música; se o play vier antes, ele entra no meio do compasso, já alinhado. Em outro andamento, `time-stretch.ts` (WSOLA) muda a duração sem mudar a afinação. O volume é ajustado pelo pico do WAV (`boostFor`), para uma gravação baixa não sumir atrás dos outros canais.
 - **Sincronização visual:** `getSnapshot()` consulta `ctx.currentTime` contra o array `spans[]`, determinando em tempo real `currentMeasureIndex`, `currentBeat`, `activeEventId`, `activeEvent` e `activeChord` sem sofrer com *jitter* de timers JS.
+- **Um quadro não redesenha a página:** o resultado de `getSnapshot()` muda 60 vezes por segundo e por isso não fica no estado do React. Ele fica em `src/playback-store.ts`, que `usePlayback` cria e atualiza a cada quadro e a cada comando. Cada componente recebe o `PlaybackStore` e assina com `usePlaybackValue(store, seletor)` só a parte que mostra. O seletor tem de devolver um valor primitivo ou um objeto que já existe no documento: um objeto novo a cada leitura redesenharia o componente em todos os quadros. O `App` assina só `status` (tocando, pausado ou parado). Quem responde a cliques e teclas lê o momento com `store.get()`, porque o último desenho pode ser antigo.
 
 ### 5.4. Páginas e Componentes de Interface
 
@@ -356,6 +357,7 @@ Configuração central em `vitest.config.ts`, apontando o alias `@epart/core` di
 - **`apps/web/src/assessment/`:** toca linhas simuladas com erros plantados e confere se cada um é encontrado, e só eles; testa também calibração, resultado e treino.
 - **`apps/web/e2e/`** (`npm run test:e2e`, também no CI): abre o app no Chrome, em um servidor e uma pasta de dados próprios (`EPART_DATA_DIR`), com um baixo simulado no lugar do microfone. Cobre calibração, avaliação, treino, descarte, troca de saída e microfone bloqueado, e, na revisão de notas, marcar uma ligada, trocar por slide, desfazer e juntar notas, conferindo o arquivo salvo. No treino de ouvido, monta um compasso no exercício de ritmo e confere a correção.
 - **`apps/web/src/repertoire.test.ts`:** testa o repertório, os dados da transcrição, a prévia da gravação e a detecção do BPM.
+- **`apps/web/src/playback-store.test.ts`:** testa o laço de quadros e o que cada componente segue da música.
 - **`apps/web/src/pages.test.ts`:** testa rotas, busca e filtros da biblioteca e nomes dos tons.
 - **`apps/web/src/practice.test.ts`:** testa ajustes por estudo, progresso, recarga da lista e rolagem automática.
 - **`packages/core/src/ear/ear.test.ts`:** percorre todos os itens de todos os níveis e confere que há uma só resposta certa, que as notas cabem no instrumento e que nada soa grave demais.

@@ -494,7 +494,7 @@ export function useAssessment(
   latestRef.current = { playPass, finishTake };
 
   // The music ended, or the player stopped it
-  const { status } = playback.snapshot;
+  const { status } = playback;
   useEffect(() => {
     const take = takeRef.current;
     if (phase !== 'playing' || status === 'playing' || !take || !doc) return;

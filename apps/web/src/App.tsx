@@ -211,7 +211,9 @@ export function App() {
       : reviewOpen || selectedIsSong,
     rememberSettings: !isLabMode,
   });
-  const isPlaying = playback.snapshot.status === 'playing';
+  const isPlaying = playback.status === 'playing';
+  /** For event handlers: how it is when they run, not when the page was drawn. */
+  const isPlayingNow = () => playback.store.get().status === 'playing';
   const progress = useProgress();
 
   const isAssessable = useMemo(
@@ -237,12 +239,12 @@ export function App() {
 
   const handleLabGenerate = () => {
     const latest = lab.queued && !lab.queued.auto ? lab.queued.progression : lab.current;
-    setLab(submitProgression(lab, rollProgression(lab, latest.text), isPlaying));
+    setLab(submitProgression(lab, rollProgression(lab, latest.text), isPlayingNow()));
   };
 
   const handleLabEnterNow = () => {
     if (!lab.queued) return;
-    labRestartRef.current = isPlaying;
+    labRestartRef.current = isPlayingNow();
     setLab(enterProgression(lab, lab.queued.progression));
   };
 
@@ -340,8 +342,8 @@ export function App() {
       if (e.code === 'Space') {
         e.preventDefault();
         // Between the passes of a training there is nothing to pause, and playing would mix them up
-        if (assessment.isBusy && !isPlaying) return;
-        if (e.shiftKey && !isPlaying) playback.play(undefined, { skipCountIn: true });
+        if (assessment.isBusy && !isPlayingNow()) return;
+        if (e.shiftKey && !isPlayingNow()) playback.play(undefined, { skipCountIn: true });
         else playback.togglePlayPause();
       } else if (isLabMode && !e.repeat && (e.key === 'g' || e.key === 'G')) {
         e.preventDefault();
@@ -488,7 +490,7 @@ export function App() {
     if (!activeDocument) return;
     review.select(tick);
     const index = Math.floor(tick / measureTicks(activeDocument.time));
-    if (!isPlaying) seekNote(tick);
+    if (!isPlayingNow()) seekNote(tick);
     scrollToMeasure(index);
   };
 
