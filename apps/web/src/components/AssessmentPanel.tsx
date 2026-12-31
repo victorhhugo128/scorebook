@@ -15,6 +15,7 @@ import { noteName } from '../library';
 import { useLiveValue } from '../live-value';
 import { formatPrecision } from '../progress';
 import { Icon } from './Icon';
+import { NumberField } from './NumberField';
 import { Popover } from './Popover';
 
 export interface AssessmentPanelProps {
@@ -136,17 +137,13 @@ const Settings: React.FC<{ assessment: Assessment }> = ({ assessment }) => {
           <small>{assessment.isCalibrated ? 'Medido com a saída de som atual' : 'Estimado, calibre para medir'}</small>
         </span>
         <span>
-          <input
-            type="number"
-            className="field number-field"
+          <NumberField
             min={-100}
             max={450}
+            whole
             value={toMs(delay)}
             disabled={off}
-            onChange={(e) => {
-              const ms = Number(e.target.value);
-              if (e.target.value !== '' && ms >= -100 && ms <= 450) assessment.setDelay(ms / 1000);
-            }}
+            onChange={(ms) => assessment.setDelay(ms / 1000)}
             aria-label="Atraso do som em milissegundos"
           />{' '}
           ms

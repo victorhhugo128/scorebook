@@ -271,6 +271,24 @@ describe('assessment', () => {
     expect(await field('Atraso do som em milissegundos').inputValue()).toBe('80');
   });
 
+  it('lets the delay be typed, also a negative one', async () => {
+    await openAssessment();
+    await page.getByTitle('Entrada, atraso e tolerância').click();
+    const delay = field('Atraso do som em milissegundos');
+    await delay.fill('80');
+    await delay.press('End');
+    for (const left of ['8', '']) {
+      await delay.press('Backspace');
+      expect(await delay.inputValue()).toBe(left);
+    }
+    await delay.pressSequentially('-20');
+    expect(await delay.inputValue()).toBe('-20');
+    await delay.press('Enter');
+    expect(await delay.inputValue()).toBe('-20');
+    const saved = await page.evaluate(() => window.localStorage.getItem('epart-assessment-v1'));
+    expect(Object.values(JSON.parse(saved!).delays)).toContain(-0.02);
+  });
+
   it('tells how to allow the microphone, and works once it is allowed', async () => {
     await openStudy('baixo');
     await page.evaluate(() => {
