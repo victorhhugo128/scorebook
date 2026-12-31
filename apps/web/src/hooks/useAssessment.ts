@@ -19,6 +19,7 @@ import {
   type TrainingStep,
 } from '../assessment/training';
 import type { LoopConfig, ScheduledMeasure } from '../audio/AudioEngine';
+import { soundingBpm } from '../audio/tempo';
 import { createLiveValue, type LiveValue } from '../live-value';
 import { discardTake, newId, recordTake } from '../practice-data';
 import { practiceStore } from '../practice-store';
@@ -429,7 +430,7 @@ export function useAssessment(
       heard: [],
       from: loop.enabled ? loop.startMeasure : 0,
       to: loop.enabled ? Math.min(loop.endMeasure, last) : last,
-      bpm: Math.round(bpm * playback.timeScale),
+      bpm: Math.round(soundingBpm(bpm, playback.timeScale)),
       isTraining,
       stoppedAt: null,
       judgedWith: null,

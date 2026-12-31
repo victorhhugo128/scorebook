@@ -10,6 +10,7 @@ import type {
   PlaybackSnapshot,
   RampConfig,
 } from '../audio/AudioEngine';
+import { soundingBpm } from '../audio/tempo';
 import { usePlaybackValue } from '../hooks/usePlaybackValue';
 import type { PlaybackStore } from '../playback-store';
 import { Icon } from './Icon';
@@ -136,7 +137,7 @@ export const TransportBar: React.FC<TransportBarProps> = ({
   const defaultBpm = document?.tempo.default ?? 80;
   const minBpm = Math.max(30, Math.round(defaultBpm * 0.4));
   const maxBpm = Math.min(260, Math.max(document?.tempo.max ?? 160, Math.round(defaultBpm * 1.5)));
-  const effectiveBpm = Math.round(bpm * timeScale);
+  const effectiveBpm = Math.round(soundingBpm(bpm, timeScale));
   const status = usePlaybackValue(playback, (now) => now.status);
   const isPlaying = status === 'playing';
 

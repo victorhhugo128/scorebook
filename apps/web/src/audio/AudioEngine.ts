@@ -23,6 +23,7 @@ import {
 } from './playback-snapshot';
 import { RecordingTrack } from './RecordingTrack';
 import { isSlapped, StudyInstruments } from './StudyInstruments';
+import { soundingBpm } from './tempo';
 
 export type { LoopConfig, PlaybackSnapshot, PlaybackStatus };
 
@@ -326,7 +327,7 @@ export class AudioEngine {
   }
 
   private getEffectiveBpm(): number {
-    return Math.max(20, Math.min(360, this.bpm * this.timeScale));
+    return soundingBpm(this.bpm, this.timeScale);
   }
 
   private ensureContext(): AudioContext {

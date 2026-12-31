@@ -65,6 +65,18 @@ describe('field of the BPM', () => {
     expect(await bpm(page).inputValue()).toBe('30');
   });
 
+  it('tells the tempo that is heard at half or double, which has limits too', async () => {
+    const expectHeard = (tempo: string) => page.getByText(tempo, { exact: true }).waitFor();
+    await type(bpm(page), '200');
+    await leaveField();
+    await page.keyboard.press('d');
+    await expectHeard('soa a 360');
+    await type(bpm(page), '30');
+    await leaveField();
+    await page.keyboard.press('h');
+    await expectHeard('soa a 20');
+  });
+
   it('follows the changes made elsewhere, even while in focus', async () => {
     await type(bpm(page), '110');
     await page.getByTitle('Voltar para 100 BPM').click();
