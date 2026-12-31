@@ -21,6 +21,7 @@ import {
   suggestPosition,
   toDisplayPitch,
 } from './instruments.js';
+import type { ParsedChordSpec } from './harmony.js';
 import { parseNoteTokens } from './token-parser.js';
 import { INSTRUMENT_IDS, SONG_STATUSES, STUDY_LEVELS } from './types.js';
 import type {
@@ -512,133 +513,74 @@ export function parseEpartYaml(yamlText: string): InternalParseOutcome {
         ? mRaw.scale.split('|').map((s) => s.trim()).filter(Boolean)
         : [];
 
-      const hasExplicitBeats = specs.some((s) => s.explicitBeats !== null);
-      let cursorBeat = 0;
+      const durations = chordDurations(specs, timeSig);
+      const specifiedTotal = specs.reduce((acc, s) => acc + (s.explicitBeats ?? 0), 0);
+      if (
+        specs.every((s) => s.explicitBeats !== null) &&
+        Math.abs(specifiedTotal - timeSig.numerator) > EPSILON
+      ) {
+        errors.push({
+          severity: 'error',
+          code: 'CHORD_DURATION_MISMATCH',
+          measure: measureNumber,
+          line,
+          message: `Measure ${measureNumber}: chord beats sum to ${specifiedTotal}, expected ${timeSig.numerator} for ${timeSig.raw}.`,
+        });
+      }
 
-      if (hasExplicitBeats) {
-        const specifiedTotal = specs.reduce((acc, s) => acc + (s.explicitBeats ?? 0), 0);
-        const unspecifiedCount = specs.filter((s) => s.explicitBeats === null).length;
-        if (unspecifiedCount === 0 && Math.abs(specifiedTotal - timeSig.numerator) > EPSILON) {
+      let cursorBeat = 0;
+      for (let cIdx = 0; cIdx < specs.length; cIdx++) {
+        const spec = specs[cIdx];
+        const durationQuarter = durations[cIdx];
+        const chordRes = resolveChord(spec.symbol);
+        if (!chordRes.valid) {
           errors.push({
             severity: 'error',
-            code: 'CHORD_DURATION_MISMATCH',
+            code: 'UNKNOWN_CHORD',
             measure: measureNumber,
             line,
-            message: `Measure ${measureNumber}: chord beats sum to ${specifiedTotal}, expected ${timeSig.numerator} for ${timeSig.raw}.`,
-          });
-        }
-        const remainingPerUnspec =
-          unspecifiedCount > 0 ? Math.max(0, timeSig.numerator - specifiedTotal) / unspecifiedCount : 0;
-
-        for (let cIdx = 0; cIdx < specs.length; cIdx++) {
-          const spec = specs[cIdx];
-          const tsBeats = spec.explicitBeats ?? remainingPerUnspec;
-          const durationQuarter = tsBeats * timeSig.beatUnitQuarter;
-          const chordRes = resolveChord(spec.symbol);
-
-          if (!chordRes.valid) {
-            errors.push({
-              severity: 'error',
-              code: 'UNKNOWN_CHORD',
-              measure: measureNumber,
-              line,
-              token: spec.symbol,
-              message: `Measure ${measureNumber}: unrecognized chord symbol "${spec.symbol}".`,
-            });
-            cursorBeat += durationQuarter;
-            continue;
-          }
-
-          const explicitScaleName = explicitScales[cIdx] ?? (specs.length === 1 ? explicitScales[0] : undefined);
-          const scaleName = explicitScaleName ?? inferredScales[firstChord + cIdx];
-          const scaleRes = scaleName ? resolveScale(scaleName) : undefined;
-          if (explicitScaleName && scaleRes && !scaleRes.valid) {
-            errors.push({
-              severity: 'error',
-              code: 'UNKNOWN_SCALE',
-              measure: measureNumber,
-              line,
-              token: explicitScaleName,
-              message: `Measure ${measureNumber}: unrecognized scale "${explicitScaleName}".`,
-            });
-          }
-
-          const voicing = generateCompVoicing(chordRes, lastVoicing);
-          if (voicing.length > 0) lastVoicing = voicing;
-
-          const fretboardMap = buildFretboardMap(
-            instrumentProfile,
-            chordRes,
-            scaleRes?.valid ? scaleRes : undefined,
-          );
-
-          chords.push({
-            symbol: spec.symbol,
-            scale: scaleRes?.valid ? scaleName : undefined,
-            startBeat: cursorBeat,
-            durationBeats: durationQuarter,
-            root: chordRes.root,
-            chordNotes: chordRes.notes,
-            scaleNotes: scaleRes?.valid ? scaleRes.notes : [],
-            voicing,
-            fretboardMap,
+            token: spec.symbol,
+            message: `Measure ${measureNumber}: unrecognized chord symbol "${spec.symbol}".`,
           });
           cursorBeat += durationQuarter;
+          continue;
         }
-      } else {
-        const durationQuarter = timeSig.quarterBeats / specs.length;
-        for (let cIdx = 0; cIdx < specs.length; cIdx++) {
-          const spec = specs[cIdx];
-          const chordRes = resolveChord(spec.symbol);
-          if (!chordRes.valid) {
-            errors.push({
-              severity: 'error',
-              code: 'UNKNOWN_CHORD',
-              measure: measureNumber,
-              line,
-              token: spec.symbol,
-              message: `Measure ${measureNumber}: unrecognized chord symbol "${spec.symbol}".`,
-            });
-            cursorBeat += durationQuarter;
-            continue;
-          }
 
-          const explicitScaleName = explicitScales[cIdx] ?? (specs.length === 1 ? explicitScales[0] : undefined);
-          const scaleName = explicitScaleName ?? inferredScales[firstChord + cIdx];
-          const scaleRes = scaleName ? resolveScale(scaleName) : undefined;
-          if (explicitScaleName && scaleRes && !scaleRes.valid) {
-            errors.push({
-              severity: 'error',
-              code: 'UNKNOWN_SCALE',
-              measure: measureNumber,
-              line,
-              token: explicitScaleName,
-              message: `Measure ${measureNumber}: unrecognized scale "${explicitScaleName}".`,
-            });
-          }
-
-          const voicing = generateCompVoicing(chordRes, lastVoicing);
-          if (voicing.length > 0) lastVoicing = voicing;
-
-          const fretboardMap = buildFretboardMap(
-            instrumentProfile,
-            chordRes,
-            scaleRes?.valid ? scaleRes : undefined,
-          );
-
-          chords.push({
-            symbol: spec.symbol,
-            scale: scaleRes?.valid ? scaleName : undefined,
-            startBeat: cursorBeat,
-            durationBeats: durationQuarter,
-            root: chordRes.root,
-            chordNotes: chordRes.notes,
-            scaleNotes: scaleRes?.valid ? scaleRes.notes : [],
-            voicing,
-            fretboardMap,
+        const explicitScaleName = explicitScales[cIdx] ?? (specs.length === 1 ? explicitScales[0] : undefined);
+        const scaleName = explicitScaleName ?? inferredScales[firstChord + cIdx];
+        const scaleRes = scaleName ? resolveScale(scaleName) : undefined;
+        if (explicitScaleName && scaleRes && !scaleRes.valid) {
+          errors.push({
+            severity: 'error',
+            code: 'UNKNOWN_SCALE',
+            measure: measureNumber,
+            line,
+            token: explicitScaleName,
+            message: `Measure ${measureNumber}: unrecognized scale "${explicitScaleName}".`,
           });
-          cursorBeat += durationQuarter;
         }
+
+        const voicing = generateCompVoicing(chordRes, lastVoicing);
+        if (voicing.length > 0) lastVoicing = voicing;
+
+        const fretboardMap = buildFretboardMap(
+          instrumentProfile,
+          chordRes,
+          scaleRes?.valid ? scaleRes : undefined,
+        );
+
+        chords.push({
+          symbol: spec.symbol,
+          scale: scaleRes?.valid ? scaleName : undefined,
+          startBeat: cursorBeat,
+          durationBeats: durationQuarter,
+          root: chordRes.root,
+          chordNotes: chordRes.notes,
+          scaleNotes: scaleRes?.valid ? scaleRes.notes : [],
+          voicing,
+          fretboardMap,
+        });
+        cursorBeat += durationQuarter;
       }
     } else if (mRaw.scale && mRaw.scale.trim()) {
       const scaleRes = resolveScale(mRaw.scale);
@@ -740,6 +682,20 @@ export function parseEpartYaml(yamlText: string): InternalParseOutcome {
   };
 
   return { document, errors };
+}
+
+/**
+ * How long each chord of a measure lasts, in quarter beats. Written beats follow the time
+ * signature, as in "Dm7(2) G7(2)"; chords without them share what is left of the measure.
+ */
+function chordDurations(specs: ParsedChordSpec[], timeSig: TimeSignature): number[] {
+  if (specs.every((s) => s.explicitBeats === null)) {
+    return specs.map(() => timeSig.quarterBeats / specs.length);
+  }
+  const written = specs.reduce((acc, s) => acc + (s.explicitBeats ?? 0), 0);
+  const unwritten = specs.filter((s) => s.explicitBeats === null).length;
+  const share = unwritten > 0 ? Math.max(0, timeSig.numerator - written) / unwritten : 0;
+  return specs.map((s) => (s.explicitBeats ?? share) * timeSig.beatUnitQuarter);
 }
 
 function findActiveChordSegment(

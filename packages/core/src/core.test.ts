@@ -421,6 +421,30 @@ measures:
     expect(codes).toContain('MEASURE_DURATION_MISMATCH');
   });
 
+  it('shares the measure among chords, with or without written beats', () => {
+    const chordsOf = (chord: string, time = '4/4') => {
+      const { document, errors } = validateEpartYaml(
+        `title: Acordes\nmode: backing\ntime: ${time}\nmeasures:\n  - chord: "${chord}"\n`,
+      );
+      return {
+        chords: document!.measures[0].chords.map((c) => [c.symbol, c.startBeat, c.durationBeats]),
+        codes: errors.map((e) => e.code),
+      };
+    };
+    expect(chordsOf('Dm7 G7')).toEqual({ chords: [['Dm7', 0, 2], ['G7', 2, 2]], codes: [] });
+    expect(chordsOf('Dm7(2) G7 C')).toEqual({
+      chords: [['Dm7', 0, 2], ['G7', 2, 1], ['C', 3, 1]],
+      codes: [],
+    });
+    // Beats are those of the time signature: eighths in 6/8
+    expect(chordsOf('Dm7(4) G7(2)', '6/8').chords).toEqual([['Dm7', 0, 2], ['G7', 2, 1]]);
+    // An unknown chord still takes its place, and the total is checked first
+    expect(chordsOf('Dm7(1) Xyz(1) G7(1)')).toEqual({
+      chords: [['Dm7', 0, 1], ['G7', 2, 1]],
+      codes: ['CHORD_DURATION_MISMATCH', 'UNKNOWN_CHORD'],
+    });
+  });
+
   it('emits ergonomic warnings for wide stretch, 16th jump without slide, and bad fingering', () => {
     const yaml = `
 title: "Ergonomia"
