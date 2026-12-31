@@ -229,23 +229,28 @@ describe('keyboard shortcuts', () => {
     await expectSettings({ bpm: '125' });
   });
 
-  it('change the notes under review', async () => {
-    const saved = () =>
-      [...fs.readFileSync(file(), 'utf-8').matchAll(/notes: "([^"]*)"/g)].map((match) => match[1]);
-    /** Each key waits for the last change to be saved, as the keys do nothing until then. */
-    const pressAndExpect = async (key: string, first: string) => {
-      await button('Apagar').click({ trial: true });
-      await press(key);
-      await expect.poll(saved, { timeout: 10_000 }).toEqual([first, ...NOTES.slice(1)]);
-    };
-    await button('Revisar notas').click();
-    const { x, y } = await page.locator('.score-card [data-measure="0"]').evaluate((el) => {
-      const head = el.querySelectorAll('.vf-notehead')[1].getBoundingClientRect();
+  const saved = () =>
+    [...fs.readFileSync(file(), 'utf-8').matchAll(/notes: "([^"]*)"/g)].map((match) => match[1]);
+  /** Each key waits for the last change to be saved, as the keys do nothing until then. */
+  const pressAndExpect = async (key: string, first: string) => {
+    await button('Apagar').click({ trial: true });
+    await press(key);
+    await expect.poll(saved, { timeout: 10_000 }).toEqual([first, ...NOTES.slice(1)]);
+  };
+  /** Clicks a note, or a rest, of the first measure. */
+  async function pick(index: number, label: string | RegExp): Promise<void> {
+    const { x, y } = await page.locator('.score-card [data-measure="0"]').evaluate((el, i) => {
+      const head = el.querySelectorAll('.vf-stavenote')[i].getBoundingClientRect();
       const area = el.getBoundingClientRect();
       return { x: head.x + head.width / 2, y: area.y + area.height * 0.45 };
-    });
+    }, index);
     await page.mouse.click(x, y);
-    await page.getByText('Mi · compasso 1').waitFor();
+    await page.getByText(label).waitFor();
+  }
+
+  it('change the notes under review', async () => {
+    await button('Revisar notas').click();
+    await pick(1, 'Mi · compasso 1');
 
     await pressAndExpect('ArrowUp', 'D2/4@A5 F2@A8 D2@A5 A1@E5');
     await pressAndExpect('ArrowDown', NOTES[0]);
@@ -256,5 +261,43 @@ describe('keyboard shortcuts', () => {
     // Not even with the review open do the others stop working
     await press('m');
     await expectSettings({ mixer: 'MixerMudo: Baixo' });
+  });
+
+  it('confirm, move, copy and take out the notes under review', async () => {
+    await button('Revisar notas').click();
+    await pick(1, 'Mi · compasso 1');
+    await pressAndExpect('ArrowRight', 'D2/4@A5 r/16 E2/8.@A7_ E2/16@A7 D2/8.@A5 A1/4@E5');
+    await pressAndExpect('Control+z', NOTES[0]);
+    await pressAndExpect('ArrowLeft', 'D2/8.@A5 E2/16@A7_ E2/8.@A7 r/16 D2/4@A5 A1@E5');
+    await pressAndExpect('Control+z', NOTES[0]);
+
+    await press('Control+c');
+    // C alone is the count-in, which stays as it was
+    await expectSettings({});
+    await pick(3, 'Lá · compasso 1');
+    await pressAndExpect('Control+v', 'D2/4@A5 E2@A7 D2@A5 E2@A7');
+
+    await pick(1, 'Mi · compasso 1');
+    await pressAndExpect('Delete', 'D2/4@A5 r D2@A5 E2@A7');
+    await pick(1, /^Pausa de .* · compasso 1$/);
+    await pressAndExpect('Enter', 'D2/4@A5 D2/16@A5 r/8. D2/4@A5 E2@A7');
+    await button('Apagar').click({ trial: true });
+    await press('Shift+Delete');
+    await expect.poll(saved, { timeout: 10_000 }).toEqual(NOTES.slice(1));
+    await expectStopped(page);
+  });
+
+  it('confirm the notes to be checked, one after the other', async () => {
+    fs.writeFileSync(file(), STUDY.replace(`"${NOTES[0]}"`, `"${NOTES[0]}", review: [0, 2]`));
+    await page.reload();
+    await button('Revisar notas').click();
+    await button('Ir para a dúvida').click();
+    await page.getByText('Ré · compasso 1').waitFor();
+    await page.getByRole('heading', { name: 'Teste' }).click();
+    await press('Enter');
+    await expect.poll(() => fs.readFileSync(file(), 'utf-8')).toMatch(/review: \[ ?2 ?\]/);
+    await button('Apagar').click({ trial: true });
+    await press('Enter');
+    await expect.poll(() => fs.readFileSync(file(), 'utf-8')).not.toContain('review');
   });
 });
