@@ -27,6 +27,7 @@ import {
   type EarSessionMode,
 } from './ear-session';
 import { createEarStore } from './ear-store';
+import { levelHint } from './ear-text';
 
 const at = (day: number, hour = 12) => new Date(2026, 4, day, hour).getTime();
 
@@ -128,6 +129,20 @@ describe('levels', () => {
   it('needs every new item to be got right at least once', () => {
     const partial = round(1, { up4: [10, 10], up7: [10, 10] });
     expect(earLevelProgress('intervals', [partial])).toMatchObject({ level: 1, missing: ['up12'] });
+  });
+
+  it('says what is missing at the level that was played, even if chosen by hand', () => {
+    const hard = round(1, { up4: [9, 9], up8: [1, 1], up9: [0, 1] }, { level: 5 });
+    const progress = earLevelProgress('intervals', [hard, hard]);
+    expect(progress).toMatchObject({ level: 1, asked: 22, right: 20, missing: ['up9'] });
+    expect(levelHint('intervals', progress)).toBe('Falta acertar: 6ª maior subindo.');
+  });
+
+  it('does not round up to the goal what is still below it', () => {
+    const close = round(1, { up4: [11, 13], up7: [11, 13], up12: [11, 13] });
+    expect(levelHint('intervals', earLevelProgress('intervals', [close]))).toBe(
+      '84% de acerto nas últimas respostas. Sobe com 85%.',
+    );
   });
 
   it('skips the levels in between after doing well at a higher one', () => {
