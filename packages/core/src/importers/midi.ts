@@ -431,7 +431,8 @@ export function inspectMidiBuffer(
       quarterBeats,
     },
     ppq,
-    durationSeconds: Math.round(midi.duration * 100) / 100,
+    // Without notes, the library says it is minus infinity
+    durationSeconds: Math.round(Math.max(0, midi.duration) * 100) / 100,
     totalMeasures,
     tracks,
     selectedBassTrackIndex,

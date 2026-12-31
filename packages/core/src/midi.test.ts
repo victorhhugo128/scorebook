@@ -227,3 +227,11 @@ describe('what the report of a MIDI file cannot show', () => {
     expect(warning).not.toContain('125 BPM');
   });
 });
+
+describe('a MIDI file without notes', () => {
+  it('lasts no time at all', () => {
+    const report = inspectMidiBuffer(makeMidi([]).toArray());
+    expect(report).toMatchObject({ durationSeconds: 0, totalMeasures: 1 });
+    expect(formatMidiInspectionSummary(report)).toContain('**Duration:** 0s');
+  });
+});
