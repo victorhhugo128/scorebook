@@ -153,16 +153,26 @@ interface SingleMeasureSvgProps {
 const NOTHING: readonly Span[] = [];
 const NOWHERE: readonly number[] = [];
 
-/** The figures of a measure and its last barline, by when they are played. */
+/** From where the notes may start to the middle of the first one. */
+const FIRST_NOTE_PX = 18;
+
+/**
+ * The figures of a measure and its last barline, by when they are played. With nothing written, the
+ * measure is a rest from beginning to end.
+ */
 function placesOf(
   measure: ResolvedMeasure,
   time: EpartDocument['time'],
-  meta: Pick<MeasureRenderMeta, 'eventPositions' | 'noteEndX'>,
+  meta: DrawnNotes,
 ): PlacedTick[] {
-  return [
-    ...measure.events.map((ev) => ({ tick: toTicks(ev.startBeat), x: meta.eventPositions[ev.id] })),
-    { tick: measureTicks(time), x: meta.noteEndX },
-  ];
+  const figures =
+    measure.events.length > 0
+      ? measure.events.map((ev) => ({
+          tick: toTicks(ev.startBeat),
+          x: meta.eventPositions[ev.id],
+        }))
+      : [{ tick: 0, x: meta.noteStartX + FIRST_NOTE_PX }];
+  return [...figures, { tick: measureTicks(time), x: meta.noteEndX }];
 }
 
 /** The color alone would not tell everyone what happened. */
@@ -375,6 +385,7 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
       if (!onNoteClick || !meta) return onMeasureClick?.(measure.index, e.shiftKey);
       const box = containerRef.current?.getBoundingClientRect();
       const pick = e.shiftKey ? 'range' : e.ctrlKey || e.metaKey ? 'toggle' : 'only';
+      if (measure.events.length === 0) return onNoteClick(firstTick, pick);
       // A rest is only picked by itself, to put a note there
       const events = measure.events.filter((ev) => pick === 'only' || ev.kind !== 'rest');
       if (!box || events.length === 0) return;
@@ -387,18 +398,19 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
 
     const noteMarks =
       onNoteClick && meta
-        ? measure.events.flatMap((ev) => {
-            const tick = tickOf(ev);
+        ? // Without the barline
+          places.slice(0, -1).flatMap((place) => {
+            const tick = firstTick + place.tick;
             const selected =
               selectedSpans.some((s) => tick >= s.start && tick < s.start + s.length);
-            const doubtful = measure.review?.some((beat) => toTicks(beat) === tick - firstTick);
+            const doubtful = measure.review?.some((beat) => toTicks(beat) === place.tick);
             if (!selected && !doubtful) return [];
             const kind = `${selected ? ' is-selected' : ''}${doubtful ? ' is-doubtful' : ''}`;
             return [
               <span
-                key={ev.id}
+                key={place.tick}
                 className={`note-mark${kind}`}
-                style={{ left: meta.eventPositions[ev.id] }}
+                style={{ left: place.x }}
               />,
             ];
           })

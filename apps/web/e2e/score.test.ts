@@ -71,6 +71,7 @@ beforeAll(async () => {
     ]),
     ligaduras: study({}, ['D2/4@A5_ E2@A7 D2@A5_ r', 'D2/2@A5_ D2@A5']),
     longa: study({ bpm: 40 }, ['D2/1@A5', 'E2/1@A7']),
+    base: study({}, [QUARTERS, 'chord: C']).replace('mode: study', 'mode: backing'),
     simples: study({}, times(5, QUARTERS)),
     cheios: study({ key: 'E' }, [
       ...times(3, CHROMATIC),
@@ -173,6 +174,17 @@ describe('ties', () => {
 });
 
 describe('while the notes are reviewed', () => {
+  it('puts a note in a measure with nothing written', async () => {
+    await open('base');
+    await page.getByRole('button', { name: 'Revisar notas', exact: true }).click();
+    await measure(2).locator('.score-measure-svg-host').click();
+    await expect.poll(() => measure(2).locator('.note-mark.is-selected').count()).toBe(1);
+    await page.keyboard.press('Enter');
+    await expect
+      .poll(() => measure(2).locator('.vf-tabnote text').allTextContents())
+      .toContain('7');
+  });
+
   it('does not ask for another click to complete the loop', async () => {
     await open('simples');
     await page.getByRole('button', { name: 'Revisar notas', exact: true }).click();
