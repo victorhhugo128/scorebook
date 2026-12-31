@@ -83,21 +83,20 @@ export interface MidiInspectOptions {
   maxMeasures?: number;
 }
 
-function isTrackLikelyBass(
-  name: string,
-  instrumentName: string,
-  instrumentFamily: string,
-  program: number,
-  avgMidi: number | null,
-  isPercussion: boolean,
-): boolean {
-  if (isPercussion) return false;
-  const combined = `${name} ${instrumentName} ${instrumentFamily}`.toLowerCase();
-  if (combined.includes('bass')) return true;
+type TrackSigns = Omit<MidiTrackSummary, 'isLikelyBass'>;
+
+/** Whether the track says it is a bass, by its name or by its sound. */
+function isNamedBass({ name, instrumentName, instrumentFamily, program }: TrackSigns): boolean {
+  const text = `${name} ${instrumentName} ${instrumentFamily}`.toLowerCase();
+  if (/drum|kick/.test(text)) return false;
   // GM Bass programs are 32..39
-  if (program >= 32 && program <= 39) return true;
-  if (avgMidi !== null && avgMidi >= 23 && avgMidi <= 52) return true;
-  return false;
+  return /bass|baixo/.test(text) || (program >= 32 && program <= 39);
+}
+
+function isTrackLikelyBass(track: TrackSigns): boolean {
+  if (track.isPercussion) return false;
+  const { avgMidi } = track;
+  return isNamedBass(track) || (avgMidi !== null && avgMidi >= 23 && avgMidi <= 52);
 }
 
 /** A note on the grid, in the ticks of `note-line.ts`. */
@@ -234,7 +233,7 @@ export function inspectMidiBuffer(
     const instrumentFamily = track.instrument?.family ?? 'unknown';
     const program = track.instrument?.number ?? 0;
 
-    return {
+    const summary: TrackSigns = {
       index,
       name: track.name || `Track ${index}`,
       channel: track.channel,
@@ -248,15 +247,8 @@ export function inspectMidiBuffer(
       maxPitch: maxMidi !== null ? midiToPitch(maxMidi) : null,
       avgMidi,
       isPercussion,
-      isLikelyBass: isTrackLikelyBass(
-        track.name || '',
-        instrumentName,
-        instrumentFamily,
-        program,
-        avgMidi,
-        isPercussion,
-      ),
     };
+    return { ...summary, isLikelyBass: isTrackLikelyBass(summary) };
   });
 
   // Select bass track
@@ -268,9 +260,13 @@ export function inspectMidiBuffer(
   ) {
     selectedBassTrackIndex = options.trackIndex;
   } else {
+    // What only sounds low may be a kick or the left hand of a piano
     const bassCandidates = tracks
       .filter((t) => t.isLikelyBass && t.noteCount > 0)
-      .sort((a, b) => (a.avgMidi ?? 999) - (b.avgMidi ?? 999));
+      .sort(
+        (a, b) =>
+          Number(isNamedBass(b)) - Number(isNamedBass(a)) || (a.avgMidi ?? 999) - (b.avgMidi ?? 999),
+      );
     if (bassCandidates.length > 0) {
       selectedBassTrackIndex = bassCandidates[0].index;
     } else {

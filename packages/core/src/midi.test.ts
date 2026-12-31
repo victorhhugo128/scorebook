@@ -114,3 +114,34 @@ describe('MIDI notes and barlines', () => {
     ).toEqual(['E1/2 A1']);
   });
 });
+
+describe('the bass track of a MIDI file', () => {
+  const line: Note[] = [[0, 1, 40], [1, 1, 43], [2, 1, 45], [3, 1, 47]];
+  const low: Note[] = [[0, 0.1, 36], [1, 0.1, 36], [2, 0.1, 36], [3, 0.1, 36]];
+  const chosen = (...tracks: Track[]) => {
+    const { selectedBassTrackIndex, tracks: found } = inspect(tracks).report;
+    return found[selectedBassTrackIndex!].name;
+  };
+
+  it('is the one that says so, even when another goes lower', () => {
+    const bass = { name: 'Bass', program: BASS, notes: line };
+    expect(chosen(bass, { name: 'Kick', notes: low })).toBe('Bass');
+    expect(chosen({ name: 'Piano LH', notes: low }, bass)).toBe('Bass');
+    expect(chosen({ name: 'Bass Drum', notes: low }, bass)).toBe('Bass');
+    expect(chosen({ name: 'Piano LH', notes: low }, { name: 'Baixo', notes: line })).toBe('Baixo');
+    expect(chosen({ name: 'Kick', notes: low }, { name: 'Faixa 2', program: BASS, notes: line })).toBe(
+      'Faixa 2',
+    );
+  });
+
+  it('is the lowest one when none says so, or when several do', () => {
+    const high = chord(0, 4, C);
+    expect(chosen({ name: 'Keys', notes: high }, { name: 'Left', notes: line })).toBe('Left');
+    expect(
+      chosen(
+        { name: 'Bass solo', program: BASS, notes: high },
+        { name: 'Bass', program: BASS, notes: line },
+      ),
+    ).toBe('Bass');
+  });
+});
