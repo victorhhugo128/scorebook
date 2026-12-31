@@ -355,6 +355,28 @@ export function buildFretboardMap(
 
 const VOICING_MIN_MIDI = 48; // C3
 const VOICING_MAX_MIDI = 67; // G4
+const VOICING_MAX_NOTES = 4;
+
+/**
+ * Up to four notes that tell what a chord is: when there are more, the bass is left with the
+ * written bass and the root, and the 3rd, the 7th and the tensions stay.
+ */
+function selectVoicingChromas(chord: ChordResolution): number[] {
+  const chromasOf = (notes: string[]) => [
+    ...new Set(notes.map((note) => Note.chroma(note)).filter((c): c is number => c !== undefined)),
+  ];
+  const all = chromasOf(chord.notes);
+  if (all.length <= VOICING_MAX_NOTES) return all;
+
+  const { notes, intervals } = resolveChordOverRoot(chord.symbol);
+  // The root would clash with a b9, and then it goes before the 5th
+  const expendable = intervals.includes('9m') ? ['1P', '5P', '9M'] : ['5P', '1P', '9M'];
+  let kept = notes.map((note, idx) => ({ note, interval: intervals[idx] }));
+  for (const extra of expendable) {
+    if (kept.length > VOICING_MAX_NOTES) kept = kept.filter(({ interval }) => interval !== extra);
+  }
+  return chromasOf(kept.map(({ note }) => note)).slice(0, VOICING_MAX_NOTES);
+}
 
 /**
  * Generates a comping voicing confined strictly to the middle register (C3–G4, MIDI 48–67)
@@ -369,15 +391,7 @@ export function generateCompVoicing(
 
   const preferFlats = chord.root.includes('b') || chord.notes.some((n) => n.includes('b'));
 
-  // Select up to 4 most important chord tones (prefer root, 3rd, 7th, 5th/extensions)
-  const uniqueChromas: number[] = [];
-  for (const note of chord.notes) {
-    const chroma = Note.chroma(note);
-    if (chroma !== undefined && !uniqueChromas.includes(chroma)) {
-      uniqueChromas.push(chroma);
-    }
-  }
-  const selectedChromas = uniqueChromas.slice(0, 4);
+  const selectedChromas = selectVoicingChromas(chord);
 
   // Target center in MIDI (defaults around F3-C4 = 57, or previous voicing centroid)
   const targetCenter =

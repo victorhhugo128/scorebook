@@ -172,6 +172,29 @@ describe('harmony & voicings', () => {
     expect(Math.abs(avg(g7) - avg(dm7))).toBeLessThan(6);
     expect(Math.abs(avg(cmaj7) - avg(g7))).toBeLessThan(6);
   });
+
+  it('keeps the 3rd, the 7th and the written tensions in the comp voicing', () => {
+    const chroma = (note: string) => pitchToMidi(`${note.replace(/\d+$/, '')}4`)! % 12;
+    const voiced = (symbol: string) =>
+      generateCompVoicing(resolveChord(symbol)).map((note) => chroma(note.pitch)).sort((a, b) => a - b);
+    const chromas = (notes: string) => notes.split(' ').map(chroma).sort((a, b) => a - b);
+
+    expect(voiced('G7(b9/b13)')).toEqual(chromas('B F Ab Eb'));
+    expect(voiced('G13')).toEqual(chromas('B F A E'));
+    expect(voiced('C7(#11)')).toEqual(chromas('C E Bb F#'));
+    expect(voiced('C9')).toEqual(chromas('C E Bb D'));
+    expect(voiced('C11')).toEqual(chromas('C Bb D F'));
+    expect(voiced('Cmaj13#11')).toEqual(chromas('E B F# A'));
+    // The root would clash with the b9
+    expect(voiced('C7(b9)')).toEqual(chromas('E G Bb Db'));
+    // A written bass is left to the bass
+    expect(voiced('Dm7/G')).toEqual(chromas('D F A C'));
+    expect(voiced('G7(9)/B')).toEqual(chromas('G B F A'));
+    // Up to four notes, everything sounds
+    expect(voiced('C')).toEqual(chromas('C E G'));
+    expect(voiced('C7')).toEqual(chromas('C E G Bb'));
+    expect(voiced('C/D')).toEqual(chromas('D C E G'));
+  });
 });
 
 describe('chord notation used in Brazil', () => {
