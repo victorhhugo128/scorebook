@@ -2,12 +2,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { PROGRESSION_PRESETS, validateEpartYaml } from '@epart/core';
+import { buildPresetProgression, PROGRESSION_PRESETS, validateEpartYaml } from '@epart/core';
 import { findNextPlayableNoteEvent } from './audio/playback-snapshot';
 import {
   advanceOnLoop,
   buildLabDocument,
   cancelQueued,
+  changeLabKey,
   createInitialLiveLabState,
   rollProgression,
   presetProgression,
@@ -15,6 +16,7 @@ import {
   transposeProgression,
   uniqueTitle,
   updateLabSettings,
+  writtenProgression,
 } from './live-lab';
 import {
   getHarmonicFunctionColor,
@@ -305,6 +307,45 @@ describe('Toque Livre (live lab)', () => {
     }
   });
 
+  it('writes chords in the mode of what is playing, until the player picks another harmony', () => {
+    const start = createInitialLiveLabState();
+    const preset = presetProgression(
+      PROGRESSION_PRESETS.find((p) => p.id === 'minor_natural')!,
+      'C',
+      true,
+    );
+    const text = '| Cm7 | Fm7 |';
+    expect(writtenProgression(start, text)).toMatchObject({ key: 'C', isMinor: false });
+
+    // A minor preset, also while it waits for the loop to close, and after another key
+    for (const isPlaying of [false, true]) {
+      let lab = submitProgression(start, preset, isPlaying);
+      expect(writtenProgression(lab, text)).toEqual({
+        text,
+        title: 'Cifra livre em Cm',
+        key: 'C',
+        isMinor: true,
+      });
+      lab = changeLabKey(lab, 'D', isPlaying);
+      expect(writtenProgression(lab, text).title).toBe('Cifra livre em Dm');
+    }
+
+    // Played again from the history
+    const major = submitProgression(submitProgression(start, preset, false), start.current, false);
+    expect(writtenProgression(major, text).isMinor).toBe(false);
+    const minor = submitProgression(major, major.history[0], false);
+    expect(writtenProgression(minor, text).isMinor).toBe(true);
+
+    // The harmony picked afterwards decides, also in another key and after the loop closes
+    let lab = updateLabSettings(minor, { mode: 'major', evolution: 'semitone', every: 1 });
+    expect(writtenProgression(lab, text).title).toBe('Cifra livre em C');
+    lab = changeLabKey(lab, 'G', false);
+    expect(writtenProgression(lab, text).title).toBe('Cifra livre em G');
+    expect(writtenProgression(advanceOnLoop(lab), text).title).toBe('Cifra livre em Ab');
+    lab = submitProgression(lab, preset, false);
+    expect(writtenProgression(lab, text).title).toBe('Cifra livre em Cm');
+  });
+
   it('transposes chords and title, and cancelling restores the current key', () => {
     const lab = createInitialLiveLabState();
     const base = {
@@ -316,6 +357,19 @@ describe('Toque Livre (live lab)', () => {
     const moved = transposeProgression(base, 'Eb');
     expect(moved.text).toBe('[A] | Fm7 | Bb7 | Ebmaj7 |');
     expect(moved.title).toBe('Progressão Maior em Eb (4c)');
+
+    // Minor keys have the accidentals of their relative major
+    const minor = presetProgression(
+      PROGRESSION_PRESETS.find((p) => p.id === 'minor_natural')!,
+      'A',
+      false,
+    );
+    for (const key of ['C', 'D', 'G', 'F', 'E', 'B', 'F#', 'Bb', 'Eb'] as const) {
+      const transposed = transposeProgression(minor, key);
+      expect(transposed.text, `${key}m`).toBe(buildPresetProgression('minor_natural', key));
+      expect(transposed.title).toBe(`${minor.title.replace('Am', `${key}m`)}`);
+    }
+    expect(transposeProgression(minor, 'D').text).toContain('Bbmaj7');
 
     const queued = submitProgression({ ...lab, current: base }, moved, true);
     expect(queued.key).toBe('Eb');

@@ -175,6 +175,7 @@ describe('going to another page and back', () => {
     await expectPosition(page, '1 / 2');
     const played = page.getByTitle('Tocar de novo');
     expect(await played.count()).toBe(1);
+    await bpm(page).fill('77');
     await playButton(page).click();
     await pauseButton(page).waitFor();
     await button('F').click();
@@ -185,6 +186,13 @@ describe('going to another page and back', () => {
     expect(await played.count()).toBe(1);
     // Paused, not stopped: this page and the last one that played are the same
     await playButton(page).waitFor();
+    expect(await bpm(page).inputValue()).toBe('77');
+
+    // The study in between has a tempo of its own
+    await goTo('Praticar');
+    expect(await bpm(page).inputValue()).toBe('120');
+    await goTo('Toque Livre');
+    expect(await bpm(page).inputValue()).toBe('77');
   });
 });
 

@@ -4,7 +4,7 @@ import {
   generateChordProgression,
   getBackingStyleInfo,
   MUSICAL_KEYS,
-  transposeChordProgressionText,
+  transposeProgressionToKey,
   validateEpartYaml,
   type BackingStyle,
   type CompInstrument,
@@ -46,6 +46,8 @@ export interface LiveLabState {
   sound: LabSound;
   key: MusicalKey;
   mode: GeneratorMode;
+  /** The mode was picked after the progression, so chords written now follow it. */
+  modePicked: boolean;
   bars: GeneratorBarCount;
   complexity: GeneratorComplexity;
   evolution: LabEvolution;
@@ -63,15 +65,10 @@ export type LabSettings = Pick<LiveLabState, 'mode' | 'bars' | 'complexity' | 'e
 
 const HISTORY_LIMIT = 8;
 const MAX_REROLLS = 12;
-const FLAT_KEYS = new Set<MusicalKey>(['F', 'Bb', 'Eb', 'Ab', 'Db']);
 
 export function shiftMusicalKey(current: MusicalKey, semitones: number): MusicalKey {
   const idx = Math.max(0, MUSICAL_KEYS.indexOf(current));
   return MUSICAL_KEYS[(((idx + semitones) % 12) + 12) % 12];
-}
-
-export function prefersFlats(key: MusicalKey): boolean {
-  return FLAT_KEYS.has(key);
 }
 
 export function labKeyLabel(progression: Pick<LabProgression, 'key' | 'isMinor'>): string {
@@ -107,12 +104,10 @@ export function transposeProgression(
   progression: LabProgression,
   nextKey: MusicalKey,
 ): LabProgression {
-  const semitones =
-    (MUSICAL_KEYS.indexOf(nextKey) - MUSICAL_KEYS.indexOf(progression.key) + 12) % 12;
   const next = { ...progression, key: nextKey };
   return {
     ...next,
-    text: transposeChordProgressionText(progression.text, semitones, prefersFlats(nextKey)),
+    text: transposeProgressionToKey(progression.text, labKeyLabel(progression), labKeyLabel(next)),
     title: progression.title.replace(/\bem [A-G][#b]?m?(?=\s|$)/, `em ${labKeyLabel(next)}`),
   };
 }
@@ -178,8 +173,30 @@ export function submitProgression(
   progression: LabProgression,
   isPlaying: boolean,
 ): LiveLabState {
-  if (!isPlaying) return enterProgression(state, progression);
-  return { ...state, key: progression.key, queued: { progression, auto: false } };
+  const next = { ...state, modePicked: false };
+  if (!isPlaying) return enterProgression(next, progression);
+  return { ...next, key: progression.key, queued: { progression, auto: false } };
+}
+
+/** The progression the controls act on: the one the player asked for, or what is playing. */
+const chosenProgression = ({ queued, current }: LiveLabState): LabProgression =>
+  queued && !queued.auto ? queued.progression : current;
+
+/** Takes the progression to another key. */
+export function changeLabKey(
+  state: LiveLabState,
+  key: MusicalKey,
+  isPlaying: boolean,
+): LiveLabState {
+  const moved = transposeProgression(chosenProgression(state), key);
+  return { ...submitProgression(state, moved, isPlaying), modePicked: state.modePicked };
+}
+
+/** The progression of chords written by the player, in the key and the mode in use. */
+export function writtenProgression(state: LiveLabState, text: string): LabProgression {
+  const { key } = state;
+  const isMinor = state.modePicked ? isMinorMode(state.mode) : chosenProgression(state).isMinor;
+  return { text, title: `Cifra livre em ${labKeyLabel({ key, isMinor })}`, key, isMinor };
 }
 
 /** Called each time the loop closes. */
@@ -200,7 +217,7 @@ export function updateLabSettings(
   state: LiveLabState,
   patch: Partial<LabSettings>,
 ): LiveLabState {
-  const next = { ...state, ...patch };
+  const next = { ...state, ...patch, modePicked: state.modePicked || patch.mode !== undefined };
   const keepsQueue = Object.keys(patch).every((k) => k === 'every');
   return keepsQueue ? next : withAutoQueue(next);
 }
@@ -248,6 +265,7 @@ export function createInitialLiveLabState(): LiveLabState {
       time: info.defaultTime,
       tempo: info.defaultTempo,
     },
+    modePicked: false,
     evolution: 'repeat',
     every: 2,
     current: rollProgression({ ...settings, sound: { style: info.id } }),

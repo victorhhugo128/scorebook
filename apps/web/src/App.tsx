@@ -128,6 +128,7 @@ export function App() {
       ? !lab.restartsRef.current
       : reviewOpen || selectedIsSong,
     rememberSettings: !isLabMode,
+    onSettingsChange: isLabMode ? lab.noteSettings : undefined,
   });
   const isPlaying = playback.status === 'playing';
   const progress = useProgress();

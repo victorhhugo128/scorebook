@@ -1,6 +1,11 @@
-import { Note } from 'tonal';
-import { classifyNoteRole, resolveChord } from './harmony.js';
-import { midiToPitch, suggestPosition, toDisplayPitch } from './instruments.js';
+import { Interval, Note } from 'tonal';
+import {
+  classifyNoteRole,
+  midiToKeyPitch,
+  resolveChord,
+  resolveChordOverRoot,
+} from './harmony.js';
+import { suggestPosition, toDisplayPitch } from './instruments.js';
 import type {
   ChordSegment,
   DurationDenom,
@@ -86,7 +91,6 @@ export function generateGuideBassEvents(
   const minBassMidi = Math.max(lowestOpen, 26 + shift); // Stay punchy above D1/E1 (still uses B-string frets 3-8 nicely)
   const maxRootMidi = (profile.family === 'guitar' ? 51 : 44 + shift); // Always an octave of roots
   const maxBassMidi = 50 + shift + (profile.family === 'guitar' ? 5 : 0); // D3
-  const preferFlatsKey = Boolean(doc.key && doc.key.includes('b')) || doc.key === 'F';
 
   let anchorFret = 5;
   let lastMidi = 36 + shift; // C2 comfortable bass anchor
@@ -99,8 +103,7 @@ export function generateGuideBassEvents(
     startBeat: number,
     durationBeats: number,
   ): ResolvedNoteEvent => {
-    const preferFlats = preferFlatsKey || seg.root.includes('b');
-    const pitch = midiToPitch(midi, preferFlats);
+    const pitch = midiToKeyPitch(midi, doc.key, seg.root);
     const pos = suggestPosition(profile, midi, anchorFret);
     if (pos && pos.fret > 0) {
       anchorFret = pos.fret;
@@ -152,17 +155,19 @@ export function generateGuideBassEvents(
           Math.min(41 + shift, lastMidi),
         ) ?? 36 + shift;
 
-      // Resolve chord tone MIDI targets above root
-      const chordToneMidis: number[] = [rootMidi];
-      for (const noteName of seg.chordNotes.slice(1)) {
-        const tone = pickBassMidiForPitchClass(noteName, rootMidi + 1, Math.min(maxBassMidi, rootMidi + 12), rootMidi + 5);
-        if (tone !== null && !chordToneMidis.includes(tone)) {
-          chordToneMidis.push(tone);
-        }
-      }
-      const thirdMidi = chordToneMidis[1] ?? rootMidi + 4;
-      const fifthMidi = chordToneMidis[2] ?? rootMidi + 7;
-      const seventhMidi = chordToneMidis[3] ?? rootMidi + 10;
+      // Degrees are found by their interval, because the notes may begin with a written bass
+      const chord = resolveChordOverRoot(seg.symbol);
+      const toneMidi = (degree: RegExp) => {
+        const interval = chord.intervals.find((name) => degree.test(name));
+        if (!interval) return undefined;
+        const midi = rootMidi + (Interval.semitones(interval) % 12);
+        return midi > maxBassMidi ? midi - 12 : midi;
+      };
+      const octaveMidi = rootMidi + 12 > maxBassMidi ? undefined : rootMidi + 12;
+      const fifthMidi = toneMidi(/^5/) ?? octaveMidi ?? rootMidi;
+      // A suspended chord has a 4th or a 2nd in the place of the 3rd
+      const thirdMidi = toneMidi(/^3/) ?? toneMidi(/^(2|4|11)/) ?? fifthMidi;
+      const seventhMidi = toneMidi(/^[67]/) ?? octaveMidi ?? thirdMidi;
 
       const dur = seg.durationBeats;
       const start = seg.startBeat;
@@ -182,7 +187,8 @@ export function generateGuideBassEvents(
         }
       } else if (mode === 'root_fifth') {
         // Choose 5th either above or below (within comfortable range)
-        const lowFifth = fifthMidi - 12 >= lowestOpen + 1 ? fifthMidi - 12 : fifthMidi;
+        const below = fifthMidi > rootMidi ? fifthMidi - 12 : fifthMidi;
+        const lowFifth = below >= lowestOpen + 1 ? below : fifthMidi;
         const chosenFifth = rootMidi >= 40 + shift ? lowFifth : fifthMidi;
         if (dur >= 3.5) {
           if (doc.backing.style === 'bossa' || doc.backing.style === 'samba') {

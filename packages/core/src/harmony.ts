@@ -76,6 +76,8 @@ export function normalizeChordSymbol(symbol: string): string {
   const [, root, rawQuality, bass = ''] = parts;
 
   const plain = rawQuality
+    // The triangle alone already means the major 7th; another number takes the place of the 7
+    .replace(/Δ7?(?!\d)/g, 'maj7')
     .replace(/Δ/g, 'maj')
     .replace(/ø7?/g, 'm7b5')
     .replace(/[°º]7?/g, 'dim7')
@@ -129,6 +131,11 @@ export function resolveChord(symbol: string): ChordResolution {
     notes: chord.notes,
     intervals: chord.intervals,
   };
+}
+
+/** The chord without the bass written after the slash, which tonal puts first in its notes. */
+export function resolveChordOverRoot(symbol: string): ChordResolution {
+  return resolveChord(normalizeChordSymbol(symbol).replace(/\/[A-G][#b]?$/, ''));
 }
 
 /**
@@ -310,18 +317,19 @@ export function buildFretboardMap(
   const fretLimit = Math.min(maxFret ?? profile.frets, profile.frets);
   const scaleNotes = scale && scale.valid ? scale.notes : [];
 
-  const preferFlats =
-    chord.root.includes('b') ||
-    chord.notes.some((n) => n.includes('b')) ||
-    scaleNotes.some((n) => n.includes('b'));
+  // Named by the chord and the scale, because the A7 of D minor has both C# and Bb. Simplified,
+  // so that no name belongs to another octave (Cb) or has two accidentals
+  const names = new Map(
+    [...scaleNotes, ...chord.notes].map((note) => [Note.chroma(note), Note.simplify(note)]),
+  );
 
   const highlights: FretboardHighlight[] = [];
 
   for (const s of profile.strings) {
     for (let fret = 0; fret <= fretLimit; fret++) {
       const midi = s.openMidi + fret;
-      const pitch = midiToPitch(midi, preferFlats);
-      const pitchClass = Note.pitchClass(pitch);
+      const plain = midiToPitch(midi);
+      const pitchClass = names.get(midi % 12) ?? Note.pitchClass(plain);
       const { degree, role } = classifyNoteRole(
         pitchClass,
         chord.root,
@@ -334,7 +342,7 @@ export function buildFretboardMap(
           string: s.name,
           fret,
           midi,
-          pitch,
+          pitch: plain.replace(/^\D+(?=-?\d)/, pitchClass),
           pitchClass,
           degree,
           role,
@@ -348,6 +356,28 @@ export function buildFretboardMap(
 
 const VOICING_MIN_MIDI = 48; // C3
 const VOICING_MAX_MIDI = 67; // G4
+const VOICING_MAX_NOTES = 4;
+
+/**
+ * Up to four notes that tell what a chord is: when there are more, the bass is left with the
+ * written bass and the root, and the 3rd, the 7th and the tensions stay.
+ */
+function selectVoicingChromas(chord: ChordResolution): number[] {
+  const chromasOf = (notes: string[]) => [
+    ...new Set(notes.map((note) => Note.chroma(note)).filter((c): c is number => c !== undefined)),
+  ];
+  const all = chromasOf(chord.notes);
+  if (all.length <= VOICING_MAX_NOTES) return all;
+
+  const { notes, intervals } = resolveChordOverRoot(chord.symbol);
+  // The root would clash with a b9, and then it goes before the 5th
+  const expendable = intervals.includes('9m') ? ['1P', '5P', '9M'] : ['5P', '1P', '9M'];
+  let kept = notes.map((note, idx) => ({ note, interval: intervals[idx] }));
+  for (const extra of expendable) {
+    if (kept.length > VOICING_MAX_NOTES) kept = kept.filter(({ interval }) => interval !== extra);
+  }
+  return chromasOf(kept.map(({ note }) => note)).slice(0, VOICING_MAX_NOTES);
+}
 
 /**
  * Generates a comping voicing confined strictly to the middle register (C3–G4, MIDI 48–67)
@@ -362,15 +392,7 @@ export function generateCompVoicing(
 
   const preferFlats = chord.root.includes('b') || chord.notes.some((n) => n.includes('b'));
 
-  // Select up to 4 most important chord tones (prefer root, 3rd, 7th, 5th/extensions)
-  const uniqueChromas: number[] = [];
-  for (const note of chord.notes) {
-    const chroma = Note.chroma(note);
-    if (chroma !== undefined && !uniqueChromas.includes(chroma)) {
-      uniqueChromas.push(chroma);
-    }
-  }
-  const selectedChromas = uniqueChromas.slice(0, 4);
+  const selectedChromas = selectVoicingChromas(chord);
 
   // Target center in MIDI (defaults around F3-C4 = 57, or previous voicing centroid)
   const targetCenter =
@@ -432,9 +454,26 @@ export function parseKeyCenter(key?: string): ParsedKeyCenter | null {
   const tonic = match[1][0].toUpperCase() + match[1].slice(1);
   const chroma = Note.chroma(tonic);
   if (chroma === undefined) return null;
-  const qual = (match[2] ?? '').toLowerCase();
-  const isMinor = qual === 'm' || qual === 'min' || qual === 'minor';
+  // "CM" is major: only the letter alone depends on its case
+  const isMinor = /^(m|min|minor)$/.test(match[2] === 'M' ? 'maj' : (match[2] ?? '').toLowerCase());
   return { tonic, chroma, isMinor };
+}
+
+/** Whether a key is written with flats: a minor one has the signature of its relative major. */
+export function keyPrefersFlats(key?: string): boolean {
+  const tonic = /^[A-G][#b]?/i.exec(key?.trim() ?? '')?.[0];
+  if (!tonic) return false;
+  const major = parseKeyCenter(key)?.isMinor ? Note.transpose(tonic, '3m') : tonic;
+  return major.toUpperCase() === 'F' || major.slice(1).includes('b');
+}
+
+/** Names a note with the accidentals of the key, or with the flats of a chord such as Eb7. */
+export function midiToKeyPitch(midi: number, key?: string, chordRoot?: string): string {
+  if (chordRoot?.includes('b')) return midiToPitch(midi, true);
+  const center = parseKeyCenter(key);
+  // The raised 7th of a minor key is a sharp even among flats: C# in D minor
+  const isLeadingTone = center?.isMinor && (midi - center.chroma + 12) % 12 === 11;
+  return midiToPitch(midi, !isLeadingTone && keyPrefersFlats(key));
 }
 
 export type ChordQualityKind =
@@ -446,28 +485,31 @@ export type ChordQualityKind =
   | 'm7b5'
   | 'dim'
   | 'aug'
-  | 'sus';
+  | 'sus'
+  /** Only the root and the 5th. */
+  | 'power';
 
-export function classifyChordQuality(
-  symbol: string,
-  root: string,
-): { kind: ChordQualityKind; suffix: string } {
-  const normalized = normalizeChordSymbol(symbol);
-  const suffix = normalized.slice(root.length);
+/** Reads the quality from the intervals, so that every way to write a chord gives the same one. */
+export function classifyChordQuality(symbol: string): ChordQualityKind {
+  const { intervals } = resolveChordOverRoot(symbol);
+  const has = (...names: string[]) => names.some((name) => intervals.includes(name));
 
-  if (/^(m|min)7\(?b5/.test(suffix)) return { kind: 'm7b5', suffix };
-  if (/^(dim|o)/.test(suffix)) return { kind: 'dim', suffix };
-  if (/^(aug|\+)/.test(suffix)) return { kind: 'aug', suffix };
-  if (/^(m|min)(?!aj)/.test(suffix)) {
-    return { kind: /(7|9|11|13)/.test(suffix) ? 'min7' : 'min', suffix };
+  if (has('3m')) {
+    if (has('5d')) return has('7m') ? 'm7b5' : 'dim';
+    return has('7m', '7M') ? 'min7' : 'min';
   }
-  if (/^(maj|M)/.test(suffix)) {
-    return { kind: /(7|9|13)/.test(suffix) ? 'maj7' : 'maj', suffix };
-  }
-  if (/^(sus|7sus)/.test(suffix)) return { kind: 'sus', suffix };
-  if (/^(7|9|11|13)/.test(suffix)) return { kind: 'dom7', suffix };
-  return { kind: 'maj', suffix };
+  if (has('7M')) return 'maj7';
+  if (!has('3M') && has('2M', '4P')) return 'sus';
+  if (has('7m')) return 'dom7';
+  if (has('5A')) return 'aug';
+  return intervals.length === 0 || has('3M') ? 'maj' : 'power';
 }
+
+/** Whether a chord with a minor 3rd has the major 7th of the melodic minor. */
+const isMinorMajor = (symbol: string) => {
+  const { intervals } = resolveChordOverRoot(symbol);
+  return intervals.includes('3m') && intervals.includes('7M');
+};
 
 const CHROMATIC_ROMAN_UPPER = ['I', 'bII', 'II', 'bIII', 'III', 'IV', '#IV', 'V', 'bVI', 'VI', 'bVII', 'VII'];
 const MAJOR_DIATONIC_TARGETS: Record<number, string> = {
@@ -502,7 +544,13 @@ interface KeyChord {
   semitones: number;
   bass: number;
   kind: ChordQualityKind;
+  /** A power chord: `kind` is then the quality its degree has in the key. */
+  isPower: boolean;
 }
+
+/** Quality of the triad of a degree; borrowed degrees are major. */
+const triadOfDegree = (semitones: number, { isMinor }: ParsedKeyCenter): ChordQualityKind =>
+  (isMinor ? [0, 5, 7] : [2, 4, 9]).includes(semitones) ? 'min' : 'maj';
 
 function placeInKey(symbol: string | undefined, center: ParsedKeyCenter): KeyChord | undefined {
   const chord = symbol ? resolveChord(symbol) : undefined;
@@ -510,11 +558,14 @@ function placeInKey(symbol: string | undefined, center: ParsedKeyCenter): KeyCho
   const fromTonic = (note: string) => ((Note.chroma(note) ?? 0) - center.chroma + 12) % 12;
   const semitones = fromTonic(chord.root);
   const slash = /\/([A-G][#b]?)$/.exec(symbol.trim());
+  const kind = classifyChordQuality(symbol);
+  const isPower = kind === 'power';
   return {
     symbol,
     semitones,
     bass: slash ? fromTonic(slash[1]) : semitones,
-    kind: classifyChordQuality(symbol, chord.root).kind,
+    kind: isPower ? triadOfDegree(semitones, center) : kind,
+    isPower,
   };
 }
 
@@ -755,7 +806,8 @@ function analyzeDeceptiveFive(
   if (isDelayed || isBlues || next.kind === 'dim' || afterNext?.semitones === 7) return undefined;
 
   return {
-    roman: chord.kind === 'dom7' ? 'V7' : chord.kind === 'sus' ? 'V7sus' : 'V',
+    roman:
+      chord.kind === 'dom7' ? 'V7' : chord.kind === 'sus' ? 'V7sus' : chord.isPower ? 'V5' : 'V',
     category: 'dominant',
     label: 'Dominante (Deceptiva)',
     description: `Pedia ${expectedChord(0, center)}, mas segue para ${next.symbol}: resolução deceptiva, com efeito de surpresa.`,
@@ -774,7 +826,7 @@ export function analyzeChordFunction(
 ): HarmonicFunctionInfo | undefined {
   const center = parseKeyCenter(key);
   if (!center) return undefined;
-  const chord = placeInKey(symbol, center);
+  let chord = placeInKey(symbol, center);
   if (!chord) return undefined;
 
   let next = placeInKey(nextSymbol, center);
@@ -785,6 +837,7 @@ export function analyzeChordFunction(
     isDominantKind(chord.kind) &&
     isDominantKind(next.kind)
   ) {
+    if (chord.semitones !== 7 && next.kind === 'dom7') chord = { ...chord, kind: 'dom7' };
     next = afterNext;
     afterNext = undefined;
   }
@@ -912,9 +965,8 @@ export function analyzeProgression(
     const info = analyzeChordFunction(symbol, key, next, afterNext);
     if (!info) return info;
     if (!localTonics[index]) return prepareLocalTonic(index, info);
-    const isMinorMajor = /m\(?(maj7|M7)/.test(normalizeChordSymbol(symbol));
     return {
-      roman: isMinorMajor ? info.roman.replace(/m7$/, 'm(maj7)') : info.roman,
+      roman: isMinorMajor(symbol) ? info.roman.replace(/m7$/, 'm(maj7)') : info.roman,
       category: 'tonic',
       label: 'Tônica Passageira',
       description: `Preparado pela própria dominante, ${symbol} soa como um novo centro por um momento.`,
@@ -922,8 +974,30 @@ export function analyzeProgression(
   });
 }
 
-/** Reads the chord from its degree alone. */
+/** Reads the chord from its degree alone; without a 3rd, as the triad the key has there. */
 function analyzeDegree(
+  chord: KeyChord,
+  next: KeyChord | undefined,
+  center: ParsedKeyCenter,
+): HarmonicFunctionInfo {
+  // The V has names of its own for a suspended dominant
+  const isSuspended = chord.kind === 'sus' && chord.semitones !== 7;
+  if (!isSuspended && !chord.isPower) return analyzeFullChord(chord, next, center);
+
+  const kind = triadOfDegree(chord.semitones, center);
+  const info = analyzeFullChord({ ...chord, kind }, next, center);
+  const hasSeventh = resolveChordOverRoot(chord.symbol).intervals.includes('7m');
+  const suffix = chord.isPower ? '5' : hasSeventh ? '7sus' : 'sus';
+  return {
+    ...info,
+    roman: `${info.roman.replace(/m$/, '')}${suffix}`,
+    description: `${info.description} ${
+      chord.isPower ? 'Sem a 3ª, não soa maior nem menor.' : 'A 3ª está suspensa.'
+    }`,
+  };
+}
+
+function analyzeFullChord(
   { symbol, semitones, kind }: KeyChord,
   next: KeyChord | undefined,
   center: ParsedKeyCenter,
@@ -1123,11 +1197,11 @@ function analyzeDegree(
       case 0:
         if (kind === 'min' || kind === 'min7') {
           return {
-            roman: /maj7|M7/.test(normalizeChordSymbol(symbol))
+            roman: isMinorMajor(symbol)
               ? 'Im(maj7)'
               : kind === 'min7'
                 ? 'Im7'
-                : /m6/.test(symbol)
+                : resolveChordOverRoot(symbol).intervals.includes('6M')
                   ? 'Im6'
                   : 'Im',
             category: 'tonic',
@@ -1276,73 +1350,81 @@ function analyzeDegree(
   };
 }
 
-const SHARP_PITCH_CLASSES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 const FLAT_PITCH_CLASSES = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
 
-/**
- * Transposes a single chord symbol by `semitones` (preserving bass slash chord if present).
- */
-export function transposeChordSymbol(
-  symbol: string,
-  semitones: number,
-  preferFlats = false,
+/** Changes the chords of a chart, preserving barlines, `%`, and `[Section]` tags. */
+function mapChords(
+  progressionText: string,
+  change: (chord: string, next: string | undefined) => string,
 ): string {
-  const trimmed = symbol.trim();
-  if (!trimmed || semitones % 12 === 0) return trimmed;
-
-  const beatMatch = /^(.+?)(\(\d+(?:\.\d+)?\))$/.exec(trimmed);
-  const core = beatMatch ? beatMatch[1] : trimmed;
-  const beatSuffix = beatMatch ? beatMatch[2] : '';
-
-  // Only a note name is a bass: the slash in "C7/9" or "C7(b9/b13)" belongs to the chord
-  const slash = /^(.*)\/([A-G][#b]?)$/.exec(core);
-  const [mainPart, bassPart] = slash ? [slash[1], slash[2]] : [core, undefined];
-  const rootMatch = /^([A-G][#b]?)(.*)$/.exec(mainPart);
-  if (!rootMatch) return trimmed;
-
-  const rootChroma = Note.chroma(rootMatch[1]);
-  if (rootChroma === undefined) return trimmed;
-
-  const table = preferFlats ? FLAT_PITCH_CLASSES : SHARP_PITCH_CLASSES;
-  const newRoot = table[((rootChroma + semitones) % 12 + 12) % 12];
-  let result = `${newRoot}${rootMatch[2]}`;
-
-  if (bassPart) {
-    const bassChroma = Note.chroma(bassPart);
-    if (bassChroma !== undefined) {
-      const newBass = table[((bassChroma + semitones) % 12 + 12) % 12];
-      result += `/${newBass}`;
-    } else {
-      result += `/${bassPart}`;
-    }
-  }
-
-  return `${result}${beatSuffix}`;
+  const chunks = progressionText.split(/(\s+|\|+|\[[^\]]+\])/);
+  const withoutBeats = (chunk: string) => chunk.replace(/\(\d+(?:\.\d+)?\)$/, '');
+  const isChord = (chunk: string) =>
+    /^[A-G]/.test(chunk) && resolveChord(withoutBeats(chunk)).valid;
+  return chunks
+    .map((chunk, idx) => {
+      if (!isChord(chunk)) return chunk;
+      const next = chunks.slice(idx + 1).find(isChord);
+      return change(chunk, next && withoutBeats(next));
+    })
+    .join('');
 }
 
+/** Intervals from the tonic; a degree outside the major scale is either raised or lowered. */
+const DEGREE_INTERVALS: ReadonlyArray<readonly [raised: string, lowered?: string]> = [
+  ['1P'],
+  ['1A', '2m'],
+  ['2M'],
+  ['2A', '3m'],
+  ['3M'],
+  ['4P'],
+  ['4A', '5d'],
+  ['5P'],
+  ['5A', '6m'],
+  ['6M'],
+  ['6A', '7m'],
+  ['7M'],
+];
+
+const CHORD_TO_TRANSPOSE = /^([A-G][#b]?)(.*?)(?:\/([A-G][#b]?))?(\(\d+(?:\.\d+)?\))?$/;
+
+/** A note at an interval, without names such as Cb, E# or F##. */
+const nameAbove = (note: string, interval: string) =>
+  Note.simplify(Note.transpose(note, interval));
+
 /**
- * Transposes an entire chord chart progression string (preserving barlines, `%`, and `[Section]` tags).
+ * Takes a chord chart from a key to another (e.g. "Am" to "Dm"). Chords are spelled by their
+ * degree: the subV7 is a bII in every key, as Db7 in C and Eb7 in D.
  */
-export function transposeChordProgressionText(
+export function transposeProgressionToKey(
   progressionText: string,
-  semitones: number,
-  preferFlats = false,
+  fromKey: string,
+  toKey: string,
 ): string {
-  if (semitones % 12 === 0) return progressionText;
-  return progressionText
-    .split(/\r?\n/)
-    .map((line) =>
-      line
-        .split(/(\s+|\|+|\[[^\]]+\])/)
-        .map((chunk) => {
-          if (!chunk || /^\s+$/.test(chunk) || /^\|+$/.test(chunk) || /^\[[^\]]+\]$/.test(chunk) || chunk === '%' || chunk === '/') {
-            return chunk;
-          }
-          const core = chunk.replace(/\(\d+(?:\.\d+)?\)$/, '');
-          if (!resolveChord(core).valid) return chunk;
-          return transposeChordSymbol(chunk, semitones, preferFlats);
-        })
-        .join(''),
-    )
-    .join('\n');
+  const from = parseKeyCenter(fromKey)?.tonic;
+  const to = parseKeyCenter(toKey)?.tonic;
+  if (!from || !to || from === to) return progressionText;
+  const above = (low: string, high: string) =>
+    ((Note.chroma(high) ?? 0) - (Note.chroma(low) ?? 0) + 12) % 12;
+
+  const move = (note: string, isRaisedByDefault: boolean) => {
+    const [raised, lowered] = DEGREE_INTERVALS[above(from, note)];
+    if (!lowered) return nameAbove(to, raised);
+    // As it was written, unless both names became the same: in Db, E is the #II and the bIII
+    const isRaised = nameAbove(from, raised) === note;
+    const isLowered = nameAbove(from, lowered) === note;
+    return nameAbove(to, (isRaised === isLowered ? isRaisedByDefault : isRaised) ? raised : lowered);
+  };
+
+  return mapChords(progressionText, (symbol, next) => {
+    const [, root, quality, bass, beats = ''] = CHORD_TO_TRANSPOSE.exec(symbol)!;
+    const chord = resolveChord(`${root}${quality}`);
+    // Diminished chords rise to the next one, except when it is a semitone below
+    const falls = next !== undefined && above(resolveChord(next).root, root) === 1;
+    const isDiminished = ['dim', 'm7b5'].includes(classifyChordQuality(chord.symbol));
+    const newRoot = move(root, isDiminished && !falls);
+    if (!bass) return `${newRoot}${quality}${beats}`;
+    const tone = chord.intervals[chord.notes.findIndex((note) => above(note, bass) === 0)];
+    return `${newRoot}${quality}/${tone ? nameAbove(newRoot, tone) : move(bass, false)}${beats}`;
+  });
 }

@@ -103,6 +103,23 @@ describe('Toque Livre', () => {
     await expectChords(['Em7', 'A7', 'Dmaj7']);
   });
 
+  it('keeps the minor key of a preset when its chords are edited', async () => {
+    await button(/^Presets/).click();
+    await button(/Campo Harmônico Menor/).click();
+    await expect.poll(() => title().textContent()).toMatch(/em Cm$/);
+    await write('| Cm7 | Fm7 | G7 |');
+    await expectChords(['Cm7', 'Fm7', 'G7']);
+    expect(await title().textContent()).toBe('Cifra livre em Cm');
+    await page.getByText(/^Dó menor · /).waitFor();
+
+    // The harmony picked afterwards is what counts
+    await button('Gerador').click();
+    await button('Maior').click();
+    await write('| C | F | G7 |');
+    await expectChords(['C', 'F', 'G7']);
+    await page.getByText(/^Dó maior · /).waitFor();
+  });
+
   it('keeps the next progression waiting while the music plays', async () => {
     await write('| Dm7 | G7 |');
     await button('Tocar').click();

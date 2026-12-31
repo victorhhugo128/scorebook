@@ -110,9 +110,10 @@ flowchart LR
   - `parseChordSpecs` / `resolveChord` / `resolveScale` (incluindo múltiplos acordes com duração explícita por compasso como `"Dm7(2) G7(2)"`).
   - `classifyNoteRole` — classifica cada nota executada em `root | third | fifth | seventh | scale | outside` e retorna o rótulo de intervalo (`R`, `b3`, `3`, `5`, `b7`, `7`, etc.).
   - `buildFretboardMap` — gera o conjunto de `FretboardHighlight` sobre todas as cordas e casas do instrumento ativo para o acorde/escala vigente.
-  - `generateCompVoicing` — calcula *voicings* polifônicos de acompanhamento dentro da região `C3–G4` (`MIDI 48–67`) com *voice leading* mínimo em relação ao acorde anterior, evitando mascaramento de frequências graves do baixo.
+  - `generateCompVoicing` — calcula *voicings* polifônicos de acompanhamento dentro da região `C3–G4` (`MIDI 48–67`) com *voice leading* mínimo em relação ao acorde anterior, evitando mascaramento de frequências graves do baixo. São até quatro notas: nos acordes maiores saem a 5ª justa e a tônica, para que a 3ª, a 7ª e as tensões escritas soem.
   - `analyzeProgression` dá a função de cada acorde olhando os dois seguintes: II cadencial secundário, dominantes secundárias, auxiliares, estendidas e deceptivas, substitutos tritonais e tipos de diminuto.
   - `findLocalTonics` marca os acordes de fora do tom que chegam pelo próprio II–V e soam como tônica passageira.
+  - `transposeProgressionToKey` leva uma cifra a outro tom e escreve cada acorde pelo grau: o subV7 é bII em todos eles.
   - `normalizeChordSymbol` aceita também a cifra brasileira (`C7M`, `Cº`, `C7/4`, `G7(b9/b13)`).
 - **`chord-scales.ts`**
   - `inferProgressionScales` escolhe a escala de cada acorde pelo tom, pelas tensões escritas e, nas dominantes, pelo acorde em que resolvem.

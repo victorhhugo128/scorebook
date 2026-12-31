@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import type { UseLiveLabReturn } from '../hooks/useLiveLab';
 import type { UsePlaybackReturn } from '../hooks/usePlayback';
 import { usePlayerShortcuts } from '../hooks/usePlayerShortcuts';
@@ -24,7 +24,8 @@ export interface LiveLabPageProps {
 
 /** Page of the Toque Livre: the controls of the progression around the instrument and the score. */
 export const LiveLabPage: React.FC<LiveLabPageProps> = ({ lab, playback, scaffolding, onSave }) => {
-  const { state, document } = lab;
+  const { state, document, leave } = lab;
+  useEffect(() => leave, [leave]);
   const { current, sound } = state;
   const { bpm, countIn, fillsEnabled } = playback;
   const measures = measureActions(document, playback, false);

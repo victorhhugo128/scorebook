@@ -24,6 +24,7 @@ import {
   MUSICAL_KEYS,
   parseChordProgression,
   parseChordSpecs,
+  parseKeyCenter,
   parseNoteTokens,
   pitchToMidi,
   PROGRESSION_PRESETS,
@@ -31,7 +32,7 @@ import {
   resolveScale,
   suggestPosition,
   toDisplayPitch,
-  transposeChordProgressionText,
+  transposeProgressionToKey,
   validateEpartYaml,
 } from './index.js';
 import {
@@ -154,6 +155,25 @@ describe('harmony & voicings', () => {
     expect(e2AtA7).toMatchObject({ degree: '2', role: 'scale' });
   });
 
+  it('names the notes of the neck as the chord and the scale do', () => {
+    const namesOf = (chord: string, scale?: string) => {
+      const map = buildFretboardMap(
+        'bass_5_beadg',
+        resolveChord(chord),
+        scale ? resolveScale(scale) : undefined,
+      );
+      // The name and the place always agree
+      for (const { pitch, midi } of map) expect(pitchToMidi(pitch), pitch).toBe(midi);
+      return [...new Set(map.map((h) => h.pitchClass))].sort();
+    };
+    expect(namesOf('A7', 'A phrygian dominant')).toEqual(['A', 'Bb', 'C#', 'D', 'E', 'F', 'G']);
+    expect(namesOf('D7', 'D phrygian dominant')).toEqual(['A', 'Bb', 'C', 'D', 'Eb', 'F#', 'G']);
+    expect(namesOf('C7(#9)')).toEqual(['Bb', 'C', 'D#', 'E', 'G']);
+    // Names like Cb and E#, or with two accidentals, are avoided in the whole app
+    expect(namesOf('Db7', 'Db mixolydian')).toEqual(['Ab', 'B', 'Bb', 'Db', 'Eb', 'F', 'Gb']);
+    expect(namesOf('Cdim7')).toEqual(['A', 'C', 'Eb', 'Gb']);
+  });
+
   it('generates comp voicings strictly within C3-G4 (MIDI 48-67) with smooth voice leading', () => {
     const dm7 = generateCompVoicing(resolveChord('Dm7'));
     const g7 = generateCompVoicing(resolveChord('G7'), dm7);
@@ -171,6 +191,29 @@ describe('harmony & voicings', () => {
     expect(Math.abs(avg(g7) - avg(dm7))).toBeLessThan(6);
     expect(Math.abs(avg(cmaj7) - avg(g7))).toBeLessThan(6);
   });
+
+  it('keeps the 3rd, the 7th and the written tensions in the comp voicing', () => {
+    const chroma = (note: string) => pitchToMidi(`${note.replace(/\d+$/, '')}4`)! % 12;
+    const voiced = (symbol: string) =>
+      generateCompVoicing(resolveChord(symbol)).map((note) => chroma(note.pitch)).sort((a, b) => a - b);
+    const chromas = (notes: string) => notes.split(' ').map(chroma).sort((a, b) => a - b);
+
+    expect(voiced('G7(b9/b13)')).toEqual(chromas('B F Ab Eb'));
+    expect(voiced('G13')).toEqual(chromas('B F A E'));
+    expect(voiced('C7(#11)')).toEqual(chromas('C E Bb F#'));
+    expect(voiced('C9')).toEqual(chromas('C E Bb D'));
+    expect(voiced('C11')).toEqual(chromas('C Bb D F'));
+    expect(voiced('Cmaj13#11')).toEqual(chromas('E B F# A'));
+    // The root would clash with the b9
+    expect(voiced('C7(b9)')).toEqual(chromas('E G Bb Db'));
+    // A written bass is left to the bass
+    expect(voiced('Dm7/G')).toEqual(chromas('D F A C'));
+    expect(voiced('G7(9)/B')).toEqual(chromas('G B F A'));
+    // Up to four notes, everything sounds
+    expect(voiced('C')).toEqual(chromas('C E G'));
+    expect(voiced('C7')).toEqual(chromas('C E G Bb'));
+    expect(voiced('C/D')).toEqual(chromas('D C E G'));
+  });
 });
 
 describe('chord notation used in Brazil', () => {
@@ -180,6 +223,11 @@ describe('chord notation used in Brazil', () => {
     ['C7M/9', 'Cmaj9'],
     ['C7M(#5)', 'Cmaj7#5'],
     ['F#7M/A#', 'F#maj7/A#'],
+    ['CΔ', 'Cmaj7'],
+    ['CΔ7', 'Cmaj7'],
+    ['CΔ9', 'Cmaj9'],
+    ['CΔ(9)/E', 'Cmaj9/E'],
+    ['CmΔ', 'CmM7'],
     ['Cm(7M)', 'CmM7'],
     ['Cm7M', 'CmM7'],
     ['Cm7(b5)', 'Cm7b5'],
@@ -219,7 +267,7 @@ describe('chord notation used in Brazil', () => {
 
   it('transposes, analyzes and saves these symbols', () => {
     const chart = '| Dm7(9)(2) G7(b9/b13)(2) | C7M/E | C7/9/13 |';
-    expect(transposeChordProgressionText(chart, 2)).toBe(
+    expect(transposeProgressionToKey(chart, 'C', 'D')).toBe(
       '| Em7(9)(2) A7(b9/b13)(2) | D7M/F# | D7/9/13 |',
     );
     expect(analyzeChordFunction('C7M', 'C')).toMatchObject({ roman: 'Imaj7', category: 'tonic' });
@@ -398,6 +446,30 @@ measures:
     expect(validateEpartYaml(shared).document?.measures[1].tip).toBe('x');
   });
 
+  it('names the notes written by position as the key does', () => {
+    // Every note of the octave, on the A string
+    const names = (key: string, chord = '') =>
+      validateEpartYaml(
+        `title: T\ninstrument: bass_4_eadg\nkey: ${key}\nmeasures:\n  - ${chord && `chord: ${chord}\n    `}` +
+          `notes: "${Array.from({ length: 12 }, (_, fret) => `@A${fret + 1}/8t`).join(' ')}"\n`,
+      ).document!.measures[0].events.map((ev) => ev.pitch!.replace(/\d/, ''));
+    const altered = (key: string, chord?: string) =>
+      names(key, chord).filter((name) => name.length > 1).join(' ');
+
+    for (const key of ['C', 'Am', 'G', 'D', 'F#', 'Em', 'Bm', 'F#m', 'C#m', 'G#m', 'E minor']) {
+      expect(altered(key), key).toBe('A# C# D# F# G#');
+    }
+    for (const key of ['F', 'Bb', 'Gb', 'Cm', 'Fm', 'Bbm', 'Ebm', 'C minor']) {
+      expect(altered(key), key).toBe('Bb Db Eb Gb Ab');
+    }
+    // The raised 7th of the minor keys is a sharp even among flats
+    expect(altered('Dm')).toBe('Bb C# Eb Gb Ab');
+    expect(altered('Gm')).toBe('Bb Db Eb F# Ab');
+    // ...but not in a chord named with a flat
+    expect(altered('Dm', 'Eb7')).toBe('Bb Db Eb Gb Ab');
+    expect(altered('C', 'Db7')).toBe('Bb Db Eb Gb Ab');
+  });
+
   it('detects pitch <-> fret mismatch and suggests corrections', () => {
     const yaml = `
 title: "Erro Pitch Fret"
@@ -450,11 +522,39 @@ measures:
     });
     // Beats are those of the time signature: eighths in 6/8
     expect(chordsOf('Dm7(4) G7(2)', '6/8').chords).toEqual([['Dm7', 0, 2], ['G7', 2, 1]]);
+    // Written beats must leave room for the chords without them
+    for (const chord of ['Dm7(4) G7', 'Dm7(6) G7', 'Dm7(2) G7(2) C']) {
+      expect(chordsOf(chord).codes, chord).toEqual(['CHORD_DURATION_MISMATCH']);
+    }
+    expect(chordsOf('Dm7(3) G7', '3/4').codes).toEqual(['CHORD_DURATION_MISMATCH']);
+    expect(chordsOf('Dm7(3) G7')).toMatchObject({ chords: [['Dm7', 0, 3], ['G7', 3, 1]], codes: [] });
+    const { errors } = validateEpartYaml(
+      'title: T\nmode: backing\nmeasures:\n  - chord: C\n  - chord: "Dm7(4) G7 C"\n',
+    );
+    expect(errors[0]).toMatchObject({
+      measure: 2,
+      message: 'Measure 2: the written chord beats sum to 4, which leaves none of 4/4 for G7, C.',
+      suggestion: 'Write fewer beats, or the beats of every chord, so that they sum to 4.',
+    });
     // An unknown chord still takes its place, and the total is checked first
     expect(chordsOf('Dm7(1) Xyz(1) G7(1)')).toEqual({
       chords: [['Dm7', 0, 1], ['G7', 2, 1]],
       codes: ['CHORD_DURATION_MISMATCH', 'UNKNOWN_CHORD'],
     });
+  });
+
+  it('keeps the default tempo between the limits it works out', () => {
+    const tempoOf = (tempo: string) =>
+      validateEpartYaml(`title: T\nmode: backing\ntempo: ${tempo}\nmeasures:\n  - chord: C\n`).document!
+        .tempo;
+    for (const bpm of [20, 25, 250, 290, 300]) {
+      const { min, max } = tempoOf(`{ default: ${bpm} }`);
+      expect(min, `${bpm}`).toBeLessThanOrEqual(bpm);
+      expect(max, `${bpm}`).toBeGreaterThanOrEqual(bpm);
+    }
+    expect(tempoOf('{ default: 100 }')).toEqual({ default: 100, min: 60, max: 160 });
+    expect(tempoOf('{ default: 40 }')).toEqual({ default: 40, min: 30, max: 64 });
+    expect(tempoOf('{ default: 200 }')).toEqual({ default: 200, min: 120, max: 240 });
   });
 
   it('emits ergonomic warnings for wide stretch, 16th jump without slide, and bad fingering', () => {
@@ -544,6 +644,39 @@ describe('importers: chords', () => {
     expect(validation.document?.backing.count_in).toBe(false);
   });
 
+  it('ends a measure at the end of each line', () => {
+    const chordsOf = (chart: string) => parseChordProgression(chart, 'C').measures.map((m) => m.chord);
+    expect(chordsOf('Dm7 | G7\nCmaj7 | A7')).toEqual(['Dm7', 'G7', 'Cmaj7', 'A7']);
+    expect(chordsOf('| Dm7 | G7 |\r\nCmaj7 A7')).toEqual(['Dm7', 'G7', 'Cmaj7', 'A7']);
+    expect(chordsOf('Intro: C | G\nVerso 1: Am | F')).toEqual(['C', 'G', 'Am', 'F']);
+    // Sections and repeats still reach the next line
+    const { measures } = parseChordProgression('[A]\n| Dm7 G7 |\n| % |\n[B] C\n%');
+    expect(measures.map((m) => [m.section, m.chord])).toEqual([
+      ['A', 'Dm7 G7'],
+      [undefined, 'Dm7 G7'],
+      ['B', 'C'],
+      [undefined, 'C'],
+    ]);
+  });
+
+  it('repeats the last chord where a measure with others begins with a repeat sign', () => {
+    const chordsOf = (chart: string) => parseChordProgression(chart, 'C').measures.map((m) => m.chord);
+    expect(chordsOf('| Dm7 | % G7 |')).toEqual(['Dm7', 'Dm7 G7']);
+    expect(chordsOf('| Dm7(3) G7(1) | %(2) C(2) |')).toEqual(['Dm7(3) G7(1)', 'G7(2) C(2)']);
+    expect(chordsOf('| F7(13)(4) | / C |')).toEqual(['F7(13)(4)', 'F7(13) C']);
+    expect(chordsOf('| Dm7 | % % |')).toEqual(['Dm7', 'Dm7 Dm7']);
+    expect(chordsOf('| Dm7 % | G7(2) % |')).toEqual(['Dm7 Dm7', 'G7(2) G7(2)']);
+    expect(chordsOf('| % G7 |')).toEqual(['G7']);
+  });
+
+  it('spells the tritone substitute of the bossa preset as a bII', () => {
+    const substitute = (key: string) =>
+      buildPresetProgression('bossa_classic_16', key).split('|').map((bar) => bar.trim())[9];
+    expect(['C', 'D', 'G', 'A', 'E', 'F', 'Bb'].map(substitute)).toEqual([
+      'Db7', 'Eb7', 'Ab7', 'Bb7', 'F7', 'Gb7', 'B7',
+    ]);
+  });
+
   it('moves the marches through other keys, spelled in each one', () => {
     expect(buildPresetProgression('march_two_five_12', 'C')).toBe(
       '| Dm7 G7 | Cmaj7 | Cm7 F7 | Bbmaj7 |\n' +
@@ -592,6 +725,13 @@ describe('importers: chords', () => {
 });
 
 describe('harmonic function analysis', () => {
+  it('reads M as major and m as minor in the name of a key', () => {
+    const isMinor = (key: string) => parseKeyCenter(key)?.isMinor;
+    expect(['C', 'CM', 'F#M', 'C maj', 'C Major'].map(isMinor)).toEqual(Array(5).fill(false));
+    expect(['Cm', 'C min', 'c minor', 'C Minor'].map(isMinor)).toEqual(Array(4).fill(true));
+    expect(analyzeChordFunction('CM7', 'CM')).toMatchObject({ roman: 'Imaj7', category: 'tonic' });
+  });
+
   it('identifies diatonic, secondary dominant, modal interchange, tritone sub, and blues roles', () => {
     expect(analyzeChordFunction('Cmaj7', 'C', 'Dm7')).toMatchObject({
       roman: 'Imaj7',
@@ -634,6 +774,77 @@ describe('harmonic function analysis', () => {
   /** Reads "Roman: label" for each chord of a chart written with spaces. */
   const read = (key: string, chart: string) =>
     analyzeProgression(chart.split(' '), key).map((fn) => `${fn?.roman}: ${fn?.label}`);
+
+  it('reads the same chord the same way, however it is written', () => {
+    expect(read('C', 'D-7 G7 Cma7 A-7')).toEqual(read('C', 'Dm7 G7 Cmaj7 Am7'));
+    expect(read('Am', 'A-7')).toEqual(['Im7: Tônica Menor']);
+    const spellings = [
+      ['m7', '-7', 'min7', 'mi7'],
+      ['maj7', 'ma7', '^7', '7M', 'Δ', 'Maj7'],
+      ['m6', '-6'],
+      ['m(maj7)', '-ma7', 'mM7', 'mΔ'],
+      ['m7b5', 'ø', '-7b5', 'm7(b5)', 'h7'],
+      ['dim', 'o'],
+      ['aug', '+', '5+'],
+      ['7#5', '+7', 'aug7', '7(#5)'],
+    ];
+    for (const key of ['C', 'Cm', undefined]) {
+      for (const [usual, ...others] of spellings) {
+        for (const other of others) {
+          for (const root of ['C', 'D', 'F', 'G', 'A', 'B']) {
+            const both = [usual, other].map((quality) => ({
+              fn: analyzeChordFunction(`${root}${quality}`, key, 'Fm7'),
+              scale: inferScaleForChord(`${root}${quality}`, key, { next: 'Fm7' }),
+            }));
+            expect(both[1], `${root}${other} in ${key}`).toEqual(both[0]);
+          }
+        }
+      }
+    }
+
+    // A 9 next to the 6 is not a 7th
+    for (const sixth of ['Am6', 'Am6(9)', 'Am6/9']) {
+      expect(analyzeChordFunction(sixth, 'Am')).toMatchObject({ roman: 'Im6' });
+      expect(inferScaleForChord(sixth, 'Am')).toBe('A melodic minor');
+    }
+    expect(analyzeChordFunction('AmM9', 'Am')).toMatchObject({ roman: 'Im(maj7)' });
+    expect([inferScaleForChord('C-7'), inferScaleForChord('Cma7')]).toEqual(['C dorian', 'C ionian']);
+  });
+
+  it('reads chords without a 3rd from their degree', () => {
+    expect(read('C', 'Csus4 Dsus4 Fsus2 Asus4')).toEqual([
+      'Isus: Tônica',
+      'IIsus: Subdominante',
+      'IVsus: Subdominante',
+      'VIsus: Tônica (Relativo Menor)',
+    ]);
+    expect(read('C', 'C5 A5 F5 G5')).toEqual([
+      'I5: Tônica',
+      'VI5: Tônica (Relativo Menor)',
+      'IV5: Subdominante',
+      'V5: Dominante',
+    ]);
+    expect(read('Am', 'A5 E5 Asus2')).toEqual([
+      'I5: Tônica Menor',
+      'V5: Dominante Modal',
+      'Isus: Tônica Menor',
+    ]);
+    // Borrowed ones keep the color of their degree, and what has no degree is still foreign
+    expect(read('C', 'C5 Bb5 F#5')).toEqual([
+      'I5: Tônica',
+      'bVII5: Empréstimo Modal (Backdoor)',
+      '#IV5: Passagem / Cromático',
+    ]);
+    expect(analyzeChordFunction('A5', 'Am')!.description).toContain('Sem a 3ª');
+    // A suspension of a dominant belongs to it
+    expect(read('C', 'C7M A7/4 A7 Dm7').slice(1, 3)).toEqual([
+      'V7/ii: Dominante Secundária',
+      'V7/ii: Dominante Secundária',
+    ]);
+    expect(read('C', 'C7M A7 A7/4 Dm7')[1]).toBe('V7/ii: Dominante Secundária');
+    expect(read('C', 'Dm7 G7/4 C7M')[1]).toBe('V7sus: Dominante');
+    expect(inferScaleForChord('E7', 'Am', { next: 'A5' })).toBe('E phrygian dominant');
+  });
 
   it('tells rising, falling, auxiliary and passing diminished chords apart', () => {
     expect(read('C', 'C7M C#° Dm7 G7')[1]).toBe('#I°: Diminuto Ascendente');
@@ -746,8 +957,56 @@ describe('harmonic function analysis', () => {
     ]);
   });
 
+  it('spells transposed chords by their degree in the new key', () => {
+    const minor = '| Am7 | Bm7b5 E7/G# | Cmaj7 | Dm7 G7 | Fmaj7 | % |';
+    const to = (key: string) => transposeProgressionToKey(minor, 'Am', key);
+    expect(to('Dm')).toBe('| Dm7 | Em7b5 A7/C# | Fmaj7 | Gm7 C7 | Bbmaj7 | % |');
+    expect(to('Gm')).toBe('| Gm7 | Am7b5 D7/F# | Bbmaj7 | Cm7 F7 | Ebmaj7 | % |');
+    expect(to('Cm')).toBe('| Cm7 | Dm7b5 G7/B | Ebmaj7 | Fm7 Bb7 | Abmaj7 | % |');
+    expect(to('Fm')).toBe('| Fm7 | Gm7b5 C7/E | Abmaj7 | Bbm7 Eb7 | Dbmaj7 | % |');
+    expect(to('Em')).toBe('| Em7 | F#m7b5 B7/D# | Gmaj7 | Am7 D7 | Cmaj7 | % |');
+    expect(to('Bm')).toBe('| Bm7 | C#m7b5 F#7/A# | Dmaj7 | Em7 A7 | Gmaj7 | % |');
+    expect(to('F#m')).toBe('| F#m7 | G#m7b5 C#7/F | Amaj7 | Bm7 E7 | Dmaj7 | % |');
+    expect(to('G#m')).toBe('| G#m7 | A#m7b5 D#7/G | Bmaj7 | C#m7 F#7 | Emaj7 | % |');
+    // Borrowed chords and substitutes are flat degrees, and rising diminished ones are sharp
+    const major = '[A] | Cmaj7 C#dim | Db7(9)(2) Abmaj7(2) | F#m7b5 Bb7 |';
+    expect(transposeProgressionToKey(major, 'C', 'D')).toBe(
+      '[A] | Dmaj7 D#dim | Eb7(9)(2) Bbmaj7(2) | G#m7b5 C7 |',
+    );
+    expect(transposeProgressionToKey(major, 'C', 'Eb')).toBe(
+      '[A] | Ebmaj7 Edim | E7(9)(2) Bmaj7(2) | Am7b5 Db7 |',
+    );
+  });
+
+  it('tells rising and falling diminished chords apart in keys that write both the same', () => {
+    const viaDb = (chart: string) =>
+      transposeProgressionToKey(transposeProgressionToKey(chart, 'C', 'Db'), 'Db', 'C');
+    for (const chart of ['| Em7(2) Ebdim(2) | Dm7(2) G7(2) |', '| Dm7 D#dim | Em7 Ebdim | Dm7 |']) {
+      expect(viaDb(chart)).toBe(chart);
+    }
+  });
+
+  it('comes back to the same names after going through every key', () => {
+    for (const { id, isMinor } of PROGRESSION_PRESETS) {
+      // These go through several keys by themselves, each with its own accidentals
+      if (id.startsWith('march_')) continue;
+      for (const step of [1, 5, 7, 11]) {
+        const mode = isMinor ? 'm' : '';
+        const first = buildPresetProgression(id, 'C');
+        let [text, at] = [first, 0];
+        for (let i = 0; i < 12; i++) {
+          const next = (at + step) % 12;
+          text = transposeProgressionToKey(text, MUSICAL_KEYS[at] + mode, MUSICAL_KEYS[next] + mode);
+          at = next;
+          expect(text, `${id} in ${MUSICAL_KEYS[at]}`).not.toMatch(/Cb|Fb|E#|B#|##|bb/);
+        }
+        expect(text, `${id}, ${step} semitones at a time`).toBe(first);
+      }
+    }
+  });
+
   it('transposes progression text while preserving section headers and barlines', () => {
-    const transposed = transposeChordProgressionText('[A] | Dm7 | G7 | Cmaj7 | % |', 2, false);
+    const transposed = transposeProgressionToKey('[A] | Dm7 | G7 | Cmaj7 | % |', 'C', 'D');
     expect(transposed).toBe('[A] | Em7 | A7 | Dmaj7 | % |');
   });
 });

@@ -6,6 +6,7 @@ import {
   buildFretboardMap,
   classifyNoteRole,
   generateCompVoicing,
+  midiToKeyPitch,
   parseChordSpecs,
   resolveChord,
   resolveScale,
@@ -266,14 +267,14 @@ export function parseEpartYaml(yamlText: string): InternalParseOutcome {
     drums: raw.backing?.mix?.drums ?? 0.65,
   };
 
+  const bpm = raw.tempo.default;
   const tempo = {
-    default: raw.tempo.default,
-    min: raw.tempo.min ?? Math.max(30, Math.round(raw.tempo.default * 0.6)),
-    max: raw.tempo.max ?? Math.min(240, Math.round(raw.tempo.default * 1.6)),
+    default: bpm,
+    min: raw.tempo.min ?? Math.min(bpm, Math.max(30, Math.round(bpm * 0.6))),
+    max: raw.tempo.max ?? Math.max(bpm, Math.min(240, Math.round(bpm * 1.6))),
     ...(raw.tempo.ramp_bpm !== undefined ? { ramp_bpm: raw.tempo.ramp_bpm } : {}),
   };
 
-  const preferFlatsKey = Boolean(raw.key && raw.key.includes('b')) || raw.key === 'F';
   let anchorFret = 5;
   let lastVoicing: VoicingNote[] | undefined;
 
@@ -393,17 +394,14 @@ export function parseEpartYaml(yamlText: string): InternalParseOutcome {
 
       const tones = [tok, ...tok.chordNotes].map((note): ResolvedTone => {
         const position = checkPosition(note.position);
-        const preferFlats =
-          preferFlatsKey ||
-          Boolean(note.pitch?.includes('b')) ||
-          Boolean(activeChord?.root.includes('b'));
+        const nameOf = (midi: number) => midiToKeyPitch(midi, raw.key, activeChord?.root);
         const tone: ResolvedTone = { pitch: note.pitch, position, finger: note.finger };
 
         if (!note.pitch) {
           // Position-first mode: derive concert pitch automatically
           if (position) {
             tone.midi = fretToMidi(instrumentProfile, position.string, position.fret);
-            tone.pitch = midiToPitch(tone.midi, preferFlats);
+            tone.pitch = nameOf(tone.midi);
           }
           return tone;
         }
@@ -421,7 +419,9 @@ export function parseEpartYaml(yamlText: string): InternalParseOutcome {
           const fretMidi = fretToMidi(instrumentProfile, position.string, position.fret);
           if (pitchMidi !== fretMidi) {
             const at = `@${position.string}${position.fret}`;
-            const actualPitchAtFret = midiToPitch(fretMidi, preferFlats);
+            const actualPitchAtFret = note.pitch.includes('b')
+              ? midiToPitch(fretMidi, true)
+              : nameOf(fretMidi);
             const posSuggestions = findPositionsForPitch(instrumentProfile, pitchMidi)
               .map((p) => `${note.pitch}@${p.string}${p.fret}`)
               .join(' / ');
@@ -556,6 +556,17 @@ export function parseEpartYaml(yamlText: string): InternalParseOutcome {
           measure: measureNumber,
           line,
           message: `Measure ${measureNumber}: chord beats sum to ${specifiedTotal}, expected ${timeSig.numerator} for ${timeSig.raw}.`,
+        });
+      }
+      const withoutBeats = specs.filter((s) => s.explicitBeats === null).map((s) => s.symbol);
+      if (withoutBeats.length > 0 && specifiedTotal > timeSig.numerator - EPSILON) {
+        errors.push({
+          severity: 'error',
+          code: 'CHORD_DURATION_MISMATCH',
+          measure: measureNumber,
+          line,
+          message: `Measure ${measureNumber}: the written chord beats sum to ${specifiedTotal}, which leaves none of ${timeSig.raw} for ${withoutBeats.join(', ')}.`,
+          suggestion: `Write fewer beats, or the beats of every chord, so that they sum to ${timeSig.numerator}.`,
         });
       }
 

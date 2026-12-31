@@ -43,24 +43,18 @@ export function parseChordProgression(
   const measures: ParsedProgressionMeasure[] = [];
   const invalidChords: string[] = [];
 
-  const normalizedInput = input
+  // Split around [Section] markers while keeping them as tokens. Lines are read one by one,
+  // because the end of a line also ends its measure
+  const segments = input
     .split(/\r?\n/)
-    .map((line) => line.replace(/^[A-Za-zÀ-ÿ0-9\s]+:\s*/, '').trim())
-    .filter(Boolean)
-    .join(' ');
-
-  if (!normalizedInput) {
-    return { measures: [], invalidChords: [] };
-  }
-
-  // Split around [Section] markers while keeping them as tokens
-  const segments = normalizedInput
-    .split(/(\[[^\]]+\])/)
+    .map((line) => line.replace(/^[A-Za-zÀ-ÿ0-9\s]+:\s*/, ''))
+    .flatMap((line) => line.split(/(\[[^\]]+\])/))
     .map((s) => s.trim())
     .filter(Boolean);
 
   let pendingSection: string | undefined;
   let previousChord = '';
+  let previousSymbol = '';
 
   const pushMeasure = (chord: string) => {
     measures.push({
@@ -101,20 +95,21 @@ export function parseChordProgression(
       const barChords: string[] = [];
 
       for (const spec of specs) {
-        if (spec.symbol === '%' || spec.symbol === '/') {
-          if (barChords.length > 0) {
-            barChords.push(barChords[barChords.length - 1]);
-          }
+        const isRepeat = spec.symbol === '%' || spec.symbol === '/';
+        if (isRepeat && barChords.length > 0) {
+          barChords.push(barChords[barChords.length - 1]);
           continue;
         }
+        // Coming from the measure before, only the chord is repeated, not how long it lasted
+        const symbol = isRepeat ? previousSymbol : spec.symbol;
+        if (!symbol) continue;
 
-        const resolved = resolveChord(spec.symbol);
+        const resolved = resolveChord(symbol);
         if (!resolved.valid) {
-          invalidChords.push(spec.symbol);
+          invalidChords.push(symbol);
         }
-        const formatted =
-          spec.explicitBeats !== null ? `${spec.symbol}(${spec.explicitBeats})` : spec.symbol;
-        barChords.push(formatted);
+        barChords.push(spec.explicitBeats !== null ? `${symbol}(${spec.explicitBeats})` : symbol);
+        previousSymbol = symbol;
       }
 
       if (barChords.length > 0) {

@@ -20,11 +20,12 @@ import { formatKey } from '../library';
 import {
   buildLabDocument,
   cancelQueued,
+  changeLabKey,
   labKeyLabel,
   presetProgression,
   submitProgression,
-  transposeProgression,
   updateLabSettings,
+  writtenProgression,
   type LabEvery,
   type LabEvolution,
   type LabProgression,
@@ -226,15 +227,7 @@ export const LiveLab: React.FC<LiveLabProps> = ({
 
   const applyDraft = () => {
     if (draft === null) return;
-    const progression: LabProgression = {
-      text: draft.trim(),
-      title: `Cifra livre em ${labKeyLabel({
-        key: state.key,
-        isMinor: state.mode === 'minor' || state.mode === 'dorian',
-      })}`,
-      key: state.key,
-      isMinor: state.mode === 'minor' || state.mode === 'dorian',
-    };
+    const progression = writtenProgression(state, draft.trim());
     const { validation, invalidChords } = buildLabDocument(progression, sound);
     if (invalidChords.length > 0) {
       setDraftError(`Cifra(s) não reconhecida(s): ${invalidChords.join(', ')}`);
@@ -372,9 +365,7 @@ export const LiveLab: React.FC<LiveLabProps> = ({
                 aria-pressed={state.key === k}
                 className={`key-pill${state.key === k ? ' active' : ''}`}
                 onClick={() => {
-                  if (k === state.key) return;
-                  const base = queued && !queued.auto ? queued.progression : current;
-                  submit(transposeProgression(base, k));
+                  if (k !== state.key) onChange(changeLabKey(state, k, isPlaying));
                 }}
               >
                 {k}
