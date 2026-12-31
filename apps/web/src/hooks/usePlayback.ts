@@ -43,6 +43,8 @@ export interface UsePlaybackOptions {
   preservePlaybackOnDocChange?: boolean;
   /** Keeps tempo, loop, ramp and mixer of each study between visits. */
   rememberSettings?: boolean;
+  /** Told of the settings the player changes, and not of the tempo a ramp reaches. */
+  onSettingsChange?: (changed: Partial<StudySettings>) => void;
 }
 
 export interface UsePlaybackReturn {
@@ -127,6 +129,7 @@ export function usePlayback(
   const rememberRef = useRef<(changed: Partial<StudySettings>) => void>(() => {});
   const defaults = doc && defaultSettings(doc, guideBassMode !== 'off');
   rememberRef.current = (changed) => {
+    options.onSettingsChange?.(changed);
     if (defaults && options.rememberSettings) {
       const changes = changesFrom(defaults, changed);
       practiceStore().change((data) => changeSettings(data, studyKey, changes, Date.now()));

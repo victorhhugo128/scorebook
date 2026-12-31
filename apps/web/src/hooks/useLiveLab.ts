@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import type { EpartDocument } from '@epart/core';
 import {
   advanceOnLoop,
@@ -9,6 +9,7 @@ import {
   submitProgression,
   type LiveLabState,
 } from '../live-lab';
+import type { StudySettings } from '../study-settings';
 import type { UsePlaybackReturn } from './usePlayback';
 
 export interface UseLiveLabReturn {
@@ -22,6 +23,10 @@ export interface UseLiveLabReturn {
   enterQueued: (isPlaying: boolean) => void;
   /** To be called each time the loop closes. */
   advance: () => void;
+  /** To be told of the settings the player changes in the transport bar. */
+  noteSettings: (changed: Partial<StudySettings>) => void;
+  /** To be called when the player goes to another page: the tempo waits with the progression. */
+  leave: () => void;
   /**
    * Whether the document that comes next begins from its first measure, instead of going on. A ref,
    * and not a state, because it is read in the render that brings that document.
@@ -37,6 +42,13 @@ export interface UseLiveLabReturn {
 export function useLiveLab(): UseLiveLabReturn {
   const [state, change] = useState(createInitialLiveLabState);
   const restartsRef = useRef(false);
+  // Kept aside until the player leaves, because each change of the sound writes a new document
+  const tempoRef = useRef<number | null>(null);
+  const leave = useCallback(() => {
+    const tempo = tempoRef.current;
+    tempoRef.current = null;
+    if (tempo !== null) change((now) => ({ ...now, sound: { ...now.sound, tempo } }));
+  }, []);
 
   const document = useMemo(
     () => buildLabDocument(state.current, state.sound).validation.document ?? null,
@@ -58,6 +70,10 @@ export function useLiveLab(): UseLiveLabReturn {
       change(enterProgression(state, state.queued.progression));
     },
     advance: () => change(advanceOnLoop(state)),
+    noteSettings: ({ bpm }) => {
+      if (bpm !== undefined) tempoRef.current = bpm;
+    },
+    leave,
     restartsRef,
   };
 }
