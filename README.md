@@ -69,7 +69,7 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
   - Quando duas notas são tocadas juntas, o app procura as duas e diz qual faltou. Se a mais aguda for a oitava da outra, ela se esconde no som, e você fica com o benefício da dúvida. Em acordes de três notas ou mais, só a mais grave é conferida.
   - **Treinar o que errei** repete só os compassos fracos: começa em 70% do BPM, acelera quando a volta sai com 90% ou mais de acerto e desacelera abaixo de 60%.
   - **Ouça a si mesmo por fora do app**, pelo monitor direto da interface ou pelo amplificador: ele não devolve o som do seu baixo. **Use fones**, para o microfone não captar o clique e a bateria como se fossem notas suas.
-  - **Antes da primeira vez, use Calibrar**, que mede o atraso do som no seu aparelho. Ao trocar de fone ou caixa, o app pede para calibrar de novo. Entrada, tolerância e sensibilidade ficam no botão de ajustes ao lado.
+  - **Antes da primeira vez, use Calibrar**, que mede o atraso do som no seu aparelho. Ao trocar de fone, de caixa ou de entrada, o app pede para calibrar de novo. Entrada, tolerância e sensibilidade ficam no botão de ajustes ao lado.
   - Um resultado que saiu errado pode ser tirado do progresso com **Descartar**, na hora ou depois, em **Progresso → Ver avaliações**.
   - Limites: a duração das notas não é avaliada, e *slap* e *pop* contam como notas normais. Ligadas e notas juntas só foram testadas com um baixo simulado. Em *slides* e *hammer-ons* o tempo é medido com mais folga. O som não é gravado nem sai do computador.
 - **Deletar com volta:** depois de deletar um estudo, o aviso oferece **Desfazer** por 10 segundos, e o arquivo volta idêntico.

@@ -334,7 +334,7 @@ flowchart LR
     Report --> Takes["takes em progress.json"]
 ```
 
-- **Um relógio só:** o som captado e os compassos agendados usam o `currentTime` do mesmo `AudioContext`. Do que foi ouvido desconta-se o atraso do aparelho, medido por `calibration.ts` e guardado no navegador para cada par de entrada e saída, porque fone, caixa e Bluetooth demoram tempos diferentes.
+- **Um relógio só:** o som captado e os compassos agendados usam o `currentTime` do mesmo `AudioContext`. Do que foi ouvido desconta-se o atraso do aparelho, medido por `calibration.ts` e guardado no navegador para cada par de entrada e saída, porque fone, caixa e Bluetooth demoram tempos diferentes. A entrada padrão do sistema é guardada com o nome do aparelho, porque pode ser outra amanhã.
 - **`listener.ts`:** acha os ataques no crescimento repentino do espectro e a altura com YIN, somando a curva do começo da nota, porque as cordas graves demoram a mostrar a sua. Se o navegador perde um pedaço do som, o buraco vira silêncio; sem isso, tudo o que vem depois pareceria adiantado.
 - **`align.ts`:** casa as notas ouvidas com as da partitura, na ordem e com o menor custo total. Uma nota pulada ou repetida não desloca as seguintes. O mesmo cálculo roda a cada 100 ms para as cores e no fim para o resultado. A contagem ao vivo fica fora do estado do React (`src/live-value.ts`), e só ela é redesenhada; a página espera uma nota mudar de cor.
 - **Notas juntas** (`pitch-profile.ts`): cada ataque guarda até 0,25 s do som que vem depois. `align.ts` procura nele os harmônicos que só uma das notas escritas tem; se eles não estão lá, o resultado é `partial`. Uma nota cujos harmônicos são todos da outra, como a oitava, nunca é dada como faltando.

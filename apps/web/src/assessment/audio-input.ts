@@ -2,6 +2,8 @@ import workletUrl from './capture-worklet.js?url';
 
 export interface AudioInput {
   deviceId: string;
+  /** What its delay is kept under; see `inputKey`. */
+  key: string;
   /** What the browser thinks sound takes to go out and come back, in seconds. */
   readonly estimatedDelay: number;
   close: () => void;
@@ -29,6 +31,13 @@ export async function listDevices(): Promise<AudioDevices> {
     output: outputs.find(({ deviceId }) => deviceId === 'default')?.label ?? '',
   };
 }
+
+/** Ids of whatever input the system has chosen, which may be another one tomorrow. */
+const SYSTEM_CHOICES = ['default', 'communications'];
+
+/** Tells an input from the others, by its name when the id does not. */
+export const inputKey = (deviceId: string, label: string): string =>
+  SYSTEM_CHOICES.includes(deviceId) && label ? `${deviceId}:${label}` : deviceId;
 
 const loaded = new WeakSet<BaseAudioContext>();
 
@@ -68,8 +77,10 @@ export async function openInput(
     track.addEventListener('ended', onLost);
 
     const settings = track.getSettings() as MediaTrackSettings & { latency?: number };
+    const openedId = settings.deviceId ?? deviceId ?? '';
     return {
-      deviceId: settings.deviceId ?? deviceId ?? '',
+      deviceId: openedId,
+      key: inputKey(openedId, track.label),
       // Read each time: it changes with the output
       get estimatedDelay() {
         return (ctx.baseLatency || 0) + (ctx.outputLatency || 0.02) + (settings.latency ?? 0.01);

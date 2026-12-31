@@ -3,7 +3,8 @@ import { validateEpartYaml } from '@epart/core';
 import { toVerdicts } from '../hooks/useAssessment';
 import { align, type Verdict } from './align';
 import { simulateBass, type SimulatedNote } from './bass-simulator';
-import { measureDelay } from './calibration';
+import { inputKey } from './audio-input';
+import { adoptDelays, delayKey, hasDelay, measureDelay } from './calibration';
 import { NoteListener, type HeardNote } from './listener';
 import { buildReport, likelyEquipmentDelay, weakMeasures } from './report';
 import { canAssess, expectedNotes, musicSpan, scoreNotes, type ExpectedNote } from './score-notes';
@@ -374,6 +375,34 @@ describe('training', () => {
     let training = planTraining(report({ 0: 8 }), 60)!;
     for (let i = 0; i < 10; i++) training = afterPass(training, 0).training;
     expect(training.bpm).toBe(30);
+  });
+});
+
+describe('delay of each input', () => {
+  const card = inputKey('default', 'Padrão - Interface');
+  const webcam = inputKey('default', 'Padrão - Webcam');
+
+  it('is not shared by the inputs that were the default one', () => {
+    expect(delayKey(card, 'Fones')).not.toBe(delayKey(webcam, 'Fones'));
+    // The others have an id of their own, and keep what was measured with it
+    expect(inputKey('a1b2', 'Interface')).toBe('a1b2');
+    expect(inputKey('default', '')).toBe('default');
+  });
+
+  it('takes what an older version measured to the default input, only once', () => {
+    const old = { 'default|Fones': 0.15, 'default|Caixa': 0.08, 'a1b2|Fones': 0.1 };
+    const delays = adoptDelays(old, 'default', card);
+    expect(delays).toEqual({
+      [delayKey(card, 'Fones')]: 0.15,
+      [delayKey(card, 'Caixa')]: 0.08,
+      'a1b2|Fones': 0.1,
+    });
+    expect(adoptDelays(delays, 'default', webcam)).toBe(delays);
+    expect([hasDelay(delays, card), hasDelay(delays, webcam)]).toEqual([true, false]);
+    // What was measured since then is worth more
+    const both = { ...delays, 'default|Fones': 0.3 };
+    expect(adoptDelays(both, 'default', card)).toEqual(delays);
+    expect(adoptDelays(old, 'a1b2', 'a1b2')).toBe(old);
   });
 });
 

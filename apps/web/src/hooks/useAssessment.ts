@@ -8,7 +8,7 @@ import {
   type AudioInput,
   type InputDevice,
 } from '../assessment/audio-input';
-import { measureDelay } from '../assessment/calibration';
+import { adoptDelays, delayKey, hasDelay, measureDelay, type Delays } from '../assessment/calibration';
 import { NoteListener, type HeardNote } from '../assessment/listener';
 import { buildReport, type TakeReport } from '../assessment/report';
 import { expectedNotes, musicSpan, scoreNotes, type MeasureNotes } from '../assessment/score-notes';
@@ -35,7 +35,7 @@ const SENSITIVITY: Record<Sensitivity, number> = { low: 0.7, medium: 1, high: 1.
 export interface AssessmentSettings {
   deviceId: string | null;
   /** Measured or chosen delay of each input with each output, in seconds; see `delayKey`. */
-  delays: Record<string, number>;
+  delays: Delays;
   tolerance: Tolerance;
   sensitivity: Sensitivity;
   /** Whether the app also plays the line being assessed. */
@@ -49,10 +49,6 @@ const DEFAULT_SETTINGS: AssessmentSettings = {
   sensitivity: 'medium',
   hearLead: false,
 };
-
-/** Headphones, speakers and Bluetooth take different times to sound with the same input. */
-const delayKey = (deviceId: string, output: string) =>
-  output ? `${deviceId}|${output}` : deviceId;
 
 /** How often to check that the sound still goes out through the same place. */
 const OUTPUT_CHECK_MS = 3000;
@@ -214,12 +210,10 @@ export function useAssessment(
   /** Tells a request to open an input from the ones that came after it. */
   const openingRef = useRef(0);
 
-  const deviceId = input?.deviceId ?? settings.deviceId ?? '';
-  const currentKey = delayKey(deviceId, output);
+  const inputKey = input?.key ?? settings.deviceId ?? '';
+  const currentKey = delayKey(inputKey, output);
   const measured = settings.delays[currentKey];
-  const outputChanged =
-    measured === undefined &&
-    Object.keys(settings.delays).some((key) => key === deviceId || key.startsWith(`${deviceId}|`));
+  const outputChanged = measured === undefined && hasDelay(settings.delays, inputKey);
   const delay = measured ?? input?.estimatedDelay ?? 0;
   const tolerance = TOLERANCE_SEC[settings.tolerance] ?? TOLERANCE_SEC.normal;
   // The timers read these when they fire
@@ -316,7 +310,12 @@ export function useAssessment(
         if (!isCurrent()) return opened.close();
         setInput(opened);
         setPhase('ready');
-        changeSettings({ deviceId: opened.deviceId });
+        const { deviceId, key } = opened;
+        storeSettings((prev) => ({
+          ...prev,
+          deviceId,
+          delays: adoptDelays(prev.delays, deviceId, key),
+        }));
       })
       .catch((reason: unknown) => {
         if (!isCurrent()) return;
