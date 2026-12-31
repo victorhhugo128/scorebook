@@ -126,9 +126,14 @@ export function removeLeftovers(): void {
 function killTree(child: ChildProcess): void {
   if (process.platform === 'win32' && child.pid) {
     spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F']);
-  } else {
-    child.kill();
+    return;
   }
+  // The signal reaches only one process, and the others would go on by themselves
+  if (child.pid) spawnSync('pkill', ['-P', String(child.pid)]);
+  child.kill();
+  // Without `pkill`, one that is left must not keep this transcription open with its output
+  child.stdout?.destroy();
+  child.stderr?.destroy();
 }
 
 function listen(toolDir: string, audio: string, signal: AbortSignal): Promise<HeardNote[]> {

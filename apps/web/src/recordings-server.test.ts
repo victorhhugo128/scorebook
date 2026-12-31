@@ -130,7 +130,11 @@ describe('transcribing', () => {
     useScript(`console.log(${JSON.stringify(JSON.stringify({ notes }))})`);
   }
 
-  async function transcribe(changes: Record<string, string> = {}, body: Buffer = WAV) {
+  async function transcribe(
+    changes: Record<string, string> = {},
+    body: Buffer = WAV,
+    signal?: AbortSignal,
+  ) {
     const params = new URLSearchParams({
       title: 'Fica',
       instrument: 'bass_4_eadg',
@@ -143,6 +147,7 @@ describe('transcribing', () => {
       method: 'POST',
       headers: { 'Content-Type': 'audio/wav' },
       body: new Uint8Array(body),
+      signal,
     });
     return { status: response.status, body: (await response.json()) as Record<string, unknown> };
   }
@@ -154,6 +159,37 @@ describe('transcribing', () => {
     expect(body).toMatchObject({ id: 'repertorio/fica', notes: 2, tooLow: 2, tooHigh: 0 });
     expect(songs()).toEqual(['fica.epart.yaml', 'fica.wav']);
   });
+
+  it('stops with all of its processes when cancelled, and takes the next one', async () => {
+    const pidFile = path.join(dir, 'worker.pid');
+    // A worker holds the output of the transcriber, as those of Python do
+    useScript(`
+      const { spawn } = require('node:child_process');
+      const wait = ['-e', 'setTimeout(() => {}, 60_000)'];
+      const worker = spawn(process.execPath, wait, { stdio: 'inherit' });
+      require('node:fs').writeFileSync(${JSON.stringify(pidFile)}, String(worker.pid));
+      setTimeout(() => {}, 60_000);
+    `);
+    const abort = new AbortController();
+    const cancelled = transcribe({}, WAV, abort.signal).catch((error: Error) => error.name);
+    const worker = await vi.waitFor(
+      () => {
+        const pid = Number(fs.readFileSync(pidFile, 'utf-8'));
+        expect(pid).toBeGreaterThan(0);
+        return pid;
+      },
+      { timeout: 5000 },
+    );
+    abort.abort();
+    expect(await cancelled).toBe('AbortError');
+
+    hear(28);
+    await vi.waitFor(async () => expect((await transcribe()).status).toBe(200), {
+      timeout: 5000,
+      interval: 200,
+    });
+    await vi.waitFor(() => expect(() => process.kill(worker, 0)).toThrow(), { timeout: 3000 });
+  }, 20_000);
 
   it('works in a folder of its own, and clears those of servers that are gone', async () => {
     const temporary = path.join(dir, 'tmp');
