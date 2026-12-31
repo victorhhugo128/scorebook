@@ -29,9 +29,9 @@ import {
   resolveStudyFilePath,
   restoreStudyFile,
   sanitizeStudyFilename,
-  studiesPlugin,
   uniqueStudyFilename,
-} from '../vite-plugin-studies';
+} from '../server/study-files';
+import { studiesPlugin } from '../vite-plugin-studies';
 import type { StudiesPayload } from './types/studies';
 
 describe('@epart/web theme architecture', () => {

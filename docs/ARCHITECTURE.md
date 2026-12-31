@@ -188,6 +188,8 @@ sequenceDiagram
 As rotas ficam nos plugins `vite-plugin-*.ts`. O que eles têm em comum fica em `server/`:
 
 - **`http.ts`**: resposta em JSON, leitura do corpo com limite de tamanho, a exigência de JSON e `BadRequestError`, cuja mensagem pode ser mostrada ao usuário.
+- **`study-files.ts`**: lista e valida os arquivos de estudo, escolhe nomes livres e seguros e regrava, apaga e restaura sem sair da pasta. O plugin só trata do pedido e avisa a página.
+- **`replace-file.ts`**: troca um arquivo inteiro de uma vez só.
 
 Endpoints expostos durante `npm run dev`:
 - **`GET /api/studies`**: lê, valida e retorna todos os `.epart.yaml` ordenados naturalmente.
@@ -359,7 +361,8 @@ Configuração central em `vitest.config.ts`, apontando o alias `@epart/core` di
 - **`apps/web/src/progress.test.ts`:** testa os cálculos da página Progresso e a junção das avaliações.
 - **`apps/web/src/score-layout.test.ts`:** testa a divisão da partitura em linhas e a escolha entre pauta e grade de acordes.
 - **`apps/web/src/score-links.test.ts`:** testa a forma dos arcos e das linhas das técnicas, e o encontro das metades na barra de compasso.
-- **`apps/web/src/web.test.ts`:** testa integridade da paleta de temas e tokens de intervalo, carregamento/validação do módulo virtual em `vite-plugin-studies.ts`, sanitização de nomes de arquivo (`sanitizeStudyFilename`) e geração em memória do `LiveLab`.
+- **`apps/web/src/studies-server.test.ts`:** sobe um servidor próprio e testa a gravação de um estudo pela API, com o aviso à página, e a recusa de pedidos de outros sites.
+- **`apps/web/src/web.test.ts`:** testa integridade da paleta de temas e tokens de intervalo, carregamento/validação do módulo virtual em `vite-plugin-studies.ts`, sanitização de nomes de arquivo (`sanitizeStudyFilename`, em `server/study-files.ts`) e geração em memória do `LiveLab`.
 
 ---
 

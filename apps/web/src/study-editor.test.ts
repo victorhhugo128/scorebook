@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { editStudy, sanitizeHistory } from '../ai/study-editor';
-import { updateStudyFile } from '../vite-plugin-studies';
+import { updateStudyFile } from '../server/study-files';
 
 const SOURCE = `title: "Teste"
 mode: study

@@ -14,8 +14,8 @@ import {
   type HeardNote,
 } from '@epart/core';
 import { BadRequestError, sendJson } from './server/http';
+import { sanitizeStudyFilename } from './server/study-files';
 import { REPERTOIRE_PREFIX } from './src/repertoire';
-import { sanitizeStudyFilename } from './vite-plugin-studies';
 
 /** Half an hour of stereo audio at 48 kHz and 24 bits. */
 const MAX_AUDIO_BYTES = 512 * 1024 * 1024;
