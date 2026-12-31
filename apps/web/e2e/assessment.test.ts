@@ -4,6 +4,7 @@ import type { Page } from 'playwright-core';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { openPage, startApp, type TestApp } from './app';
 import { fakeAudio } from './fake-audio';
+import { bpm, expectPosition, pauseButton, playButton } from './player';
 
 const STUDY = `title: "Teste"
 mode: study
@@ -117,6 +118,33 @@ describe('assessment', () => {
     expect(bpms).toEqual([140, 155, 170, 185, 200]);
     expect(await loopEnd().inputValue()).toBe('1');
     expect(progressFile().settings.baixo.value.loop.range).toEqual([0, 1]);
+  });
+
+  it('does not play between the passes of a training, but can be stopped in one', async () => {
+    await openAssessment();
+    await bpm(page).fill('160');
+    await loopEnd().selectOption({ value: '0' });
+    await playAfter('Começar avaliação', 'mistakes');
+    await score().waitFor();
+    await playAfter('Treinar o que errei', 'right');
+    expect(await bpm(page).inputValue()).toBe('112');
+
+    // The keys would start the music without the count-in the next pass needs
+    await playButton(page).waitFor();
+    await page.keyboard.press('Space');
+    await page.keyboard.press('Shift+Space');
+    await page.waitForTimeout(300);
+    expect(await pauseButton(page).count()).toBe(0);
+
+    await pauseButton(page).waitFor();
+    await expectPosition(page, /^Contagem/);
+    expect(await bpm(page).inputValue()).toBe('124');
+    await page.keyboard.press('Space');
+    await page.getByText('Treino parado no meio do trecho').waitFor();
+    await button('Continuar treino').waitFor();
+    // Out of the passes, it plays as always
+    await page.keyboard.press('Space');
+    await pauseButton(page).waitFor();
   });
 
   it('asks for another calibration when the sound goes out through another place', async () => {

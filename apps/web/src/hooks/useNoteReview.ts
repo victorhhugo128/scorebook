@@ -16,8 +16,8 @@ import {
   type NoteEdit,
   type NoteStep,
 } from '@epart/core';
+import type { StudyResult } from '../studies-api';
 import type { StudyEntry } from '../types/studies';
-import type { UpdateStudyResponse } from './useStudies';
 
 interface Change {
   before: string;
@@ -85,7 +85,7 @@ const sameText = (a: string, b: string) => a.replace(/\r\n/g, '\n') === b.replac
 export function useNoteReview(
   entry: StudyEntry | null,
   doc: EpartDocument | null,
-  onUpdate: (relativePath: string, yaml: string, expected: string) => Promise<UpdateStudyResponse>,
+  onUpdate: (relativePath: string, yaml: string, expected: string) => Promise<StudyResult>,
   /** The measures to stay in when going from one doubt to the next. */
   scope: { start: number; end: number } | null = null,
 ): NoteReview {
@@ -134,7 +134,7 @@ export function useNoteReview(
     setBusy(true);
     const saved = await onUpdate(entry.relativePath, yaml, expected);
     setBusy(false);
-    setError(saved.ok ? null : (saved.error ?? 'Não foi possível salvar.'));
+    setError(saved.ok ? null : saved.error);
     return saved.ok;
   };
 

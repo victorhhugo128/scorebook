@@ -4,22 +4,19 @@ import {
   eventTones,
   midiToPitch,
   resolveChord,
-  type ChordSegment,
-  type InstrumentProfile,
+  type EpartDocument,
   type ResolvedNoteEvent,
   type ResolvedTone,
 } from '@epart/core';
+import { usePlaybackValue } from '../hooks/usePlaybackValue';
+import { activeChordIn, type PlaybackStore } from '../playback-store';
 import { getIntervalColor, PIANO_KEY_COLORS, useTheme } from '../theme';
 import type { ScaffoldingSettings } from '../types/studies';
 import { ChordHeadline } from './ChordHeadline';
 
 export interface KeyboardViewProps {
-  instrument: InstrumentProfile;
-  activeChord?: ChordSegment;
-  nextChord?: ChordSegment;
-  activeEvent?: ResolvedNoteEvent | null;
-  activeLeftEvent?: ResolvedNoteEvent | null;
-  nextEvent?: ResolvedNoteEvent | null;
+  document: EpartDocument;
+  playback: PlaybackStore;
   scaffolding: ScaffoldingSettings;
 }
 
@@ -51,16 +48,17 @@ export function buildPianoKeys(low: number, high: number, totalWidth: number): P
 
 /** Piano keyboard with the current chord and scale, and what each hand is playing. */
 export const KeyboardView: React.FC<KeyboardViewProps> = ({
-  instrument,
-  activeChord,
-  nextChord,
-  activeEvent,
-  activeLeftEvent,
-  nextEvent,
+  document,
+  playback,
   scaffolding,
 }) => {
   const { theme } = useTheme();
-  const { low, high } = instrument.range;
+  const { low, high } = document.instrumentProfile.range;
+  const activeChord = usePlaybackValue(playback, activeChordIn(document));
+  const nextChord = usePlaybackValue(playback, (now) => now.nextChord);
+  const activeEvent = usePlaybackValue(playback, (now) => now.activeEvent);
+  const activeLeftEvent = usePlaybackValue(playback, (now) => now.activeLeftEvent);
+  const nextEvent = usePlaybackValue(playback, (now) => now.nextEvent);
   const keys = useMemo(() => buildPianoKeys(low, high, VIEW_WIDTH), [low, high]);
 
   // Degree and role of each of the twelve notes against the current chord

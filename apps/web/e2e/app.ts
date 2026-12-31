@@ -58,6 +58,8 @@ export async function startApp(studies: Readonly<Record<string, string>>): Promi
 export async function openPage({ browser }: TestApp, crashes: string[]): Promise<Page> {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
+  // The first one waits for Vite to prepare the whole app, whatever limit the test sets
+  page.setDefaultNavigationTimeout(45_000);
   page.on('pageerror', (error) => crashes.push(String(error)));
   // The timbres come from the internet; without them the app uses its own
   await page.route(/^https?:\/\/(?!127\.0\.0\.1)/, (route) => route.abort());

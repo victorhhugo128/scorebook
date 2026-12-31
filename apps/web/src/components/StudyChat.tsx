@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { AiEffort } from '../../ai/effort';
-import type { UpdateStudyResponse } from '../hooks/useStudies';
+import type { StudyResult } from '../studies-api';
 import type { StudyEntry } from '../types/studies';
 import { EffortSelect } from './EffortSelect';
 import { Icon } from './Icon';
@@ -18,7 +18,7 @@ export interface StudyChatProps {
     relativePath: string,
     yaml: string,
     expectedYaml: string,
-  ) => Promise<UpdateStudyResponse>;
+  ) => Promise<StudyResult>;
 }
 
 interface ChatMessage {
@@ -109,7 +109,7 @@ export const StudyChat: React.FC<StudyChatProps> = ({
       let change: ChatMessage['change'];
       if (data.yaml && !sameText(data.yaml, before)) {
         const saved = await onUpdate(relativePath, data.yaml, before);
-        if (!saved.ok) return fail(saved.error ?? 'Não foi possível salvar a alteração.');
+        if (!saved.ok) return fail(saved.error);
         change = { before, after: data.yaml };
       }
       const reply = data.reply;
@@ -130,7 +130,7 @@ export const StudyChat: React.FC<StudyChatProps> = ({
 
   const undo = async ({ before, after }: { before: string; after: string }) => {
     const saved = await onUpdate(entry.relativePath, before, after);
-    setError(saved.ok ? null : (saved.error ?? 'Não foi possível desfazer.'));
+    setError(saved.ok ? null : saved.error);
   };
 
   return (

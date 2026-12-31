@@ -185,10 +185,16 @@ sequenceDiagram
     Web->>Web: Atualiza LibraryPage, ScoreView, FretboardView ou DiagnosticsPanel
 ```
 
+As rotas ficam nos plugins `vite-plugin-*.ts`. O que eles têm em comum fica em `server/`:
+
+- **`http.ts`**: resposta em JSON, leitura do corpo com limite de tamanho, a exigência de JSON e `BadRequestError`, cuja mensagem pode ser mostrada ao usuário.
+- **`study-files.ts`**: lista e valida os arquivos de estudo, escolhe nomes livres e seguros e regrava, apaga e restaura sem sair da pasta. O plugin só trata do pedido e avisa a página.
+- **`replace-file.ts`**: troca um arquivo inteiro de uma vez só.
+
 Endpoints expostos durante `npm run dev`:
 - **`GET /api/studies`**: lê, valida e retorna todos os `.epart.yaml` ordenados naturalmente.
-- **`POST /api/studies`**: recebe `{ title?, filename?, yaml }`, executa `validateEpartYaml(yaml)` (retorna `400` se inválido), sanitiza o nome do arquivo (`sanitizeStudyFilename`) com verificação estrita de contenção de caminho (`targetPath.startsWith(studiesDir + path.sep)`), grava em `data/studies/` e dispara `epart:studies-updated`.
-- **`PUT /api/studies`**: recebe `{ relativePath, yaml, expectedYaml }` e regrava o estudo só se o arquivo ainda tiver o conteúdo esperado (senão, `409`). Com `expectedYaml: null`, recria um estudo deletado, desde que o arquivo não exista.
+- **`POST /api/studies`**: recebe `{ title?, filename?, yaml }` em JSON (senão, `415`: exigir esse tipo impede que outro site aberto no navegador crie estudos), executa `validateEpartYaml(yaml)` (retorna `400` se inválido), sanitiza o nome do arquivo (`sanitizeStudyFilename`) com verificação estrita de contenção de caminho (`targetPath.startsWith(studiesDir + path.sep)`), grava em `data/studies/` e dispara `epart:studies-updated`.
+- **`PUT /api/studies`**: recebe `{ relativePath, yaml, expectedYaml }` e regrava o estudo só se o arquivo ainda tiver o conteúdo esperado (senão, `409`). A troca é de uma vez só, para uma queda não deixar o arquivo pela metade; se outro programa o segura, tenta por meio segundo e responde `423`. Com `expectedYaml: null`, recria um estudo deletado, desde que o arquivo não exista.
 - **`DELETE /api/studies`**: apaga o arquivo e devolve o conteúdo em `yaml`, usado pelo **Desfazer**.
 - **Repertório:** as músicas de `data/repertoire/` vêm na mesma lista, com `id` e `relativePath` iniciados por `repertorio/` (`src/repertoire.ts`). `PUT` e `DELETE` escolhem a pasta por esse prefixo; `POST` só cria estudos.
 - **`GET /api/recordings/<arquivo>.wav`** (`vite-plugin-recordings.ts`): devolve a gravação de uma música.
@@ -236,21 +242,23 @@ flowchart LR
     DrumBus --> Master
     CountInBus --> Master
 
-    Spans --> RAF["requestAnimationFrame (60fps) -> getSnapshot()"]
-    RAF --> Visuals["ScoreView (cursor/nota ativa) & FretboardView (casa/acorde ativo)"]
+    Spans --> Store["playback-store.ts: getSnapshot() a cada quadro (60fps)"]
+    Store -- "usePlaybackValue: só o que mudou" --> Visuals["Cursor, compasso atual, braço, teclado, partes e posição"]
 ```
 
 Detalhes-chave do `AudioEngine.ts`:
 - **Grafo de áudio:** 5 barramentos independentes (`bassGain`, `compGain`, `drumsGain`, `recordingGain`, `countInGain`) somados em `masterGain` → `DynamicsCompressorNode` (proteção contra clipping em acordes densos + graves de `B0`) → saída.
-- **Carregamento resiliente de timbres:** instancia `Soundfont` (`smplr`) de forma preguiçosa na primeira interação do usuário (respeitando políticas de *autoplay* dos navegadores). Enquanto os SoundFonts carregam ou em ambiente offline, os osciladores/filtros Web Audio embutidos assumem transparentemente.
+- **O que o motor faz e o que ele pede:** o motor guarda o transporte, o mixer e o agendador, e decide o que soa e quando. Quem faz soar são `StudyInstruments.ts` (o instrumento do estudo e o acompanhamento), `RecordingTrack.ts` (a gravação) e `DrumSynth.ts` (bateria e cliques), sempre em um horário já calculado.
+- **Carregamento resiliente de timbres** (`timbres.ts` e `synth.ts`)**:** instancia `Soundfont` (`smplr`) de forma preguiçosa na primeira interação do usuário (respeitando políticas de *autoplay* dos navegadores). Enquanto os SoundFonts carregam ou em ambiente offline, os osciladores/filtros Web Audio embutidos assumem transparentemente. Um timbre que falha é pedido de novo quando volta a ser preciso (no próximo play, ao abrir outro estudo ou na próxima pergunta do treino de ouvido), mas só 10 s depois da falha, para não encher a rede de pedidos sem internet; se ele chega com a música tocando, entra no compasso seguinte.
 - **Recursos de treino integrados ao scheduler:**
   - *Count-in* de 1 compasso antes de iniciar a música.
   - Loop preciso de compassos (`startMeasure..endMeasure`) sem lacunas temporais.
   - **Rampa de BPM:** ao completar o último compasso do loop, incrementa `this.bpm` em `stepBpm` até `targetBpm` e notifica a UI via `onBpmChange`.
   - Ligaduras (*ties*) fundidas em uma única nota contínua de áudio, também através da barra de compasso (menos onde o loop começa ou termina); *staccato* (`[.]`) encurta a duração sonora para `45%`.
 - **Técnicas:** `linkInto` (core) diz se uma nota sai da anterior. Se sai, ela entra mais suave, e a anterior soa até ela chegar. No *slide*, as casas do caminho soam por até 30 ms cada, antes da chegada, porque o `smplr` não desliza a afinação. Onde o loop começa, a nota ligada é tocada normalmente. *Slap* e *pop* usam o timbre `slap_bass_1`, carregado só pelas músicas que têm um dos dois; sem internet, o sintetizador faz um ataque mais brilhante, com o estalo da corda.
-- **Gravação:** cada compasso agenda o seu pedaço do WAV, localizado por `recording.offset` e `recording.bpm`. O WAV é carregado ao abrir a música; se o play vier antes, ele entra no meio do compasso, já alinhado. Em outro andamento, `time-stretch.ts` (WSOLA) muda a duração sem mudar a afinação. O volume é ajustado pelo pico do WAV (`boostFor`), para uma gravação baixa não sumir atrás dos outros canais.
-- **Sincronização visual:** `getSnapshot()` consulta `ctx.currentTime` contra o array `spans[]`, determinando em tempo real `currentMeasureIndex`, `currentBeat`, `activeEventId`, `activeEvent` e `activeChord` sem sofrer com *jitter* de timers JS.
+- **Gravação** (`RecordingTrack.ts`)**:** cada compasso agenda o seu pedaço do WAV, localizado por `recording.offset` e `recording.bpm`. O WAV é carregado ao abrir a música; se o play vier antes, ele entra no meio do compasso, já alinhado. Em outro andamento, `time-stretch.ts` (WSOLA) muda a duração sem mudar a afinação. O volume é ajustado pelo pico do WAV (`boostFor`), para uma gravação baixa não sumir atrás dos outros canais.
+- **Sincronização visual:** `getSnapshot()` entrega o que o motor sabe a `takeSnapshot` (`playback-snapshot.ts`), uma função pura que compara `ctx.currentTime` com o array `spans[]` e determina em tempo real `currentMeasureIndex`, `currentBeat`, `activeEventId`, `activeEvent` e `activeChord` sem sofrer com *jitter* de timers JS.
+- **Um quadro não redesenha a página:** o resultado de `getSnapshot()` muda 60 vezes por segundo e por isso não fica no estado do React. Ele fica em `src/playback-store.ts`, que `usePlayback` cria e atualiza a cada quadro e a cada comando. Cada componente recebe o `PlaybackStore` e assina com `usePlaybackValue(store, seletor)` só a parte que mostra. O seletor tem de devolver um valor primitivo ou um objeto que já existe no documento: um objeto novo a cada leitura redesenharia o componente em todos os quadros. O `App` assina só `status` (tocando, pausado ou parado). Quem responde a cliques e teclas lê o momento com `store.get()`, porque o último desenho pode ser antigo.
 
 ### 5.4. Páginas e Componentes de Interface
 
@@ -264,33 +272,41 @@ O que é do usuário fica por estudo (chave: o `id`, ou seja, o caminho do arqui
 - `src/synced-store.ts` (usado por `src/practice-store.ts` e `src/ear/ear-store.ts`): grava primeiro no `localStorage` e depois envia só as novidades para o arquivo. Com o servidor desligado, elas seguem na próxima sincronização (ao abrir o app ou voltar à janela). Na primeira vez, importa o que as versões anteriores guardavam no navegador.
 - `vite-plugin-practice.ts`: troca o arquivo de uma vez só, para uma queda não o deixar pela metade; um arquivo ilegível é guardado com outro nome, nunca sobrescrito.
 - `src/study-settings.ts`: BPM, loop, rampa e mixer. Guarda só o que difere do arquivo, para que mudanças no `.epart.yaml` continuem valendo.
-- `src/progress.ts` e `src/hooks/useProgress.ts`: registro da prática e totais por estudo (tempo, última vez e maior BPM), somados das sessões. Também calcula o que a página Progresso mostra: tempo por dia ou semana, dias seguidos, BPM por dia, precisão por dia e estudos parados. O que veio das versões anteriores (`imported`) não tem data certa e fica fora do gráfico de tempo.
+- `src/progress.ts` e `src/hooks/useProgress.ts`: totais por estudo (tempo, última vez e maior BPM), somados das sessões, que `src/components/PracticeLogger.tsx` registra enquanto a música toca. `progress.ts` também calcula o que a página Progresso mostra: tempo por dia ou semana, dias seguidos, BPM por dia, precisão por dia e estudos parados. O que veio das versões anteriores (`imported`) não tem data certa e fica fora do gráfico de tempo.
 - `src/hooks/useStored.ts`: preferências que ficam só no navegador (ordem da biblioteca, ajustes do braço), sincronizadas entre abas.
 
+A página fala com `/api/studies` só por `src/studies-api.ts`, que também dá as mensagens de erro; `useStudies` guarda a lista e a atualiza depois de cada mudança.
+
 Ao recarregar a lista, `useStudies` mantém os objetos dos arquivos que não mudaram (`reuseUnchanged`): um objeto novo contaria como edição do estudo aberto e pararia a música. A rolagem automática fica em `src/score-follow.ts` (cálculo) e `src/hooks/useFollowPlayhead.ts`.
+
+**Onde fica o estado:** uma página desmonta ao sair dela. O que tem de esperar o usuário voltar fica em hooks chamados pelo `App`: `useStudyTools` (notas em revisão, desfazer, partes, avaliação) e `useLiveLab` (progressões). Também ficam lá os efeitos que movem a música: o React roda os efeitos de um filho antes dos do pai, então, em uma página, eles agiriam sobre o estudo que o `usePlayback` ainda vai trocar. A Biblioteca, o Repertório, o `StudyChat` e o `PracticeLogger` continuam montados, escondidos. Os cliques que pedem algo à música são funções puras, montadas a cada desenho: `measure-actions.ts` (compassos e loop), `review-actions.ts` (notas) e `part-actions.ts` (partes).
+
+**Atalhos de teclado:** `src/player-shortcuts.ts` tem uma só tabela com a tecla, onde ela existe, quando pode agir, o que faz e como aparece na lista da barra de reprodução. `src/hooks/usePlayerShortcuts.ts` a segue com um único ouvinte, que sempre lê o estado do último desenho. Só as páginas com reprodução o chamam. As teclas que mudam as notas em revisão ficam no `NoteReviewPanel`: dependem do que está selecionado e têm regras próprias de foco. As duas listas não têm nenhuma tecla em comum, e um teste garante isso.
 
 Componentes em `src/components/`:
 
 | Componente | Responsabilidade |
 | --- | --- |
-| `App.tsx` | Orquestrador do estúdio; escolhe a página pela rota, guarda o último estudo, persistência de *scaffolding*, atalhos globais, seleção de loop `A → B` por clique nos compassos e geração em memória do `LiveLab`. |
+| `App.tsx` | Escolhe a página pela rota e guarda a lista de estudos, o último aberto, os avisos e o único `usePlayback`, que o estudo e o Toque Livre dividem. |
+| `PracticePage.tsx` | Página Praticar: cabeçalho, revisão, avaliação, partes e partitura do estudo aberto. Guarda só o que vale enquanto está na tela: a lista de troca e o menu da partitura. |
 | `TopBar.tsx` | Navegação entre as páginas, painéis visíveis (`Partitura`, `Tablatura`, `Braço`), menu `Exibir` com as camadas didáticas, menu de temas e aviso temporário (`ChangeToast`) quando um arquivo de estudo ou música muda. |
 | `LibraryPage.tsx` | Página Biblioteca: cards com busca e filtros (lógica pura em `src/library.ts`), exclusão e gerador com IA. Fica montada ao trocar de página, para não cancelar uma geração em andamento. |
 | `RepertoirePage.tsx` / `RecordingForm.tsx` | Página Repertório: cards com situação e busca; formulário que envia a gravação, com BPM detectado e o `RecordingPlayer.tsx`, player próprio para conferir e corrigir o BPM e o início enquanto a música toca. Fica montada ao trocar de página, como a Biblioteca. |
 | `SongInfo.tsx` | Artista, situação e data da música aberta, gravados no arquivo com `setSongField`. |
 | `NoteReviewPanel.tsx` | Revisão nota a nota; seleção, gravação e desfazer ficam em `src/hooks/useNoteReview.ts`, e as mudanças, em `note-edit.ts` do core. Arrastar uma nota começa em `ScoreView.tsx`. |
-| `ContextMenu.tsx` / `ScoreMenu.tsx` / `PartMenu.tsx` | Menu do botão direito: o primeiro cuida do lugar, do foco e do teclado; o segundo, das opções da nota, da pausa ou do compasso; o terceiro, das opções de uma parte no mapa. O `ScoreView` só diz onde foi o clique (`ScorePlace`). |
-| `PartsBar.tsx` | Mapa das partes, com loop por clique, e as ferramentas para marcar, renomear e aplicar uma parte às repetições. A lógica fica em `src/parts.ts`; a gravação e o desfazer, em `useNoteReview` (`change`). `usePinnedPanels.ts` a mantém no topo, abaixo da revisão, e informa a altura coberta (`--pinned`) a quem rola até um compasso. |
+| `ContextMenu.tsx` / `ScoreMenu.tsx` / `PartMenu.tsx` | Menu do botão direito: o primeiro cuida do lugar, do foco e do teclado; o segundo, das opções da nota, da pausa ou do compasso; o terceiro, das opções de uma parte no mapa. O `ScoreView` só diz onde foi o clique (`ScorePlace`), e `src/hooks/useScoreMenu.ts` guarda onde o menu da partitura está aberto e o abre também pelo teclado. |
+| `PartsBar.tsx` | Mapa das partes, com loop por clique, e as ferramentas para marcar, renomear e aplicar uma parte às repetições. A lógica fica em `src/parts.ts`; o que a barra e o menu da partitura fazem com as partes, em `src/part-actions.ts`; a parte em revisão e a copiada, em `useParts`; a gravação e o desfazer, em `useNoteReview` (`change`). `usePinnedPanels.ts` a mantém no topo, abaixo da revisão, e informa a altura coberta (`--pinned`) a quem rola até um compasso. |
 | `AssessmentPanel.tsx` | Modo Avaliação: entrada, calibração, contagem ao vivo, resultado e treino. A lógica fica em `src/hooks/useAssessment.ts` (seção 5.6). |
 | `StudyHeader.tsx` / `StudyDrawer.tsx` | Título e ações do estudo na página Praticar; lista rápida para trocar de estudo sem sair dela. |
 | `Popover.tsx` / `Icon.tsx` | Botão com painel flutuante e conjunto único de ícones SVG, usados em toda a interface. |
-| `LiveLab.tsx` | Toque Livre: laboratório ao vivo, em memória, com presets, cifra livre, salvamento sob demanda em `data/studies/`, fila da próxima progressão e evolução automática por volta (lógica pura em `src/live-lab.ts`). |
+| `LiveLabPage.tsx` / `LiveLab.tsx` | Toque Livre. A página liga os controles (`LiveLab`) ao som, ao salvamento e aos atalhos. As progressões ficam em `src/hooks/useLiveLab.ts`, chamado pelo `App`, porque esperam o usuário voltar e porque a reprodução precisa do documento delas. É um laboratório ao vivo, em memória, com presets, cifra livre, salvamento sob demanda em `data/studies/`, fila da próxima progressão e evolução automática por volta (lógica pura em `src/live-lab.ts`). |
+| `StudyViews.tsx` | O instrumento (braço ou teclado) e a partitura, iguais no estudo e no Toque Livre. |
 | `KeyboardView.tsx` | Teclado de 88 teclas com o acorde/escala atual e as notas de cada mão; substitui o braço no piano. |
 | `StudyChat.tsx` | Painel lateral "Editar com IA": conversa sobre o estudo aberto, com alteração de compassos selecionados e desfazer. |
 | `Neck.tsx` | Desenho do braço vazio (madeira, trastes, cordas) e a posição de cada casa; usado pelo `FretboardView` e pelas respostas do treino de ouvido. |
 | `ear/` | Página Ouvido: `EarHome` (exercícios e níveis), `EarQuestionView` (uma pergunta), `EarSummary` (resultado), `EarProgress` (evolução), `RhythmFigure` (as notas de um tempo, desenhadas com o VexFlow, sem pauta) e `AnswerInstrument` (braço ou teclado que recebe notas, com mouse ou setas). |
 | `FretboardView.tsx` | SVG responsivo de 4 a 6 cordas (`0–20` casas) com camada de fundo (mapa harmônico colorido por grau + filtro de região) e camada de frente (nota ativa + dedilhado). |
-| `ScoreView.tsx` | Renderização VexFlow SVG da pauta (clave de fá, de sol ou sistema duplo do piano) + tablatura alinhada, armadura de clave, acidentes por compasso, quiálteras, ligaduras, overlays didáticos. A divisão em linhas fica em `src/score-layout.ts`, e a forma dos arcos e das linhas das técnicas, em `src/score-links.ts`: entre dois compassos, cada um desenha a sua metade, e as duas se encontram na barra. Só quando está ligado ao vizinho um compasso é redesenhado junto com ele; uma técnica que a mão não consegue fazer aparece como letra sobre a nota. |
+| `ScoreView.tsx` | A partitura na tela: as linhas de compassos, o cursor, os cliques, a seleção e o arrasto das notas. Cada compasso é um `SingleMeasureSvg`, também usado na impressão. O desenho com o VexFlow (pauta com clave de fá, de sol ou sistema duplo do piano, tablatura alinhada, armadura de clave, acidentes, quiálteras, ligaduras e camadas didáticas) fica em `src/draw-measure.ts`: `drawMeasure` não conhece o React, lê só o que recebe em `MeasureDrawing` e devolve onde cada nota ficou. A divisão em linhas fica em `src/score-layout.ts`, e a forma dos arcos e das linhas das técnicas, em `src/score-links.ts`: entre dois compassos, cada um desenha a sua metade, e as duas se encontram na barra. Só quando está ligado ao vizinho um compasso é redesenhado junto com ele; uma técnica que a mão não consegue fazer aparece como letra sobre a nota. |
 | `ChordChart.tsx` | Grade de acordes (*chord chart*) interativa, usada no modo `backing` ou com partitura e tablatura desligadas. |
 | `ProgressPage.tsx` | Página Progresso: resumo da semana, gráfico de tempo, estudos parados, precisão e BPM por estudo. Os gráficos são HTML e SVG com as cores do tema, têm leitura por mouse e setas do teclado e uma tabela com os mesmos valores. |
 | `PrintSheet.tsx` | Folha A4 do **Exportar PDF**: monta o estudo inteiro fora da tela, com `PRINT_THEME`, e chama `window.print()`. Reusa os compassos do `ScoreView` e o `ChordChart`; margens e numeração ficam em `@page`, no `global.css`. |
@@ -320,7 +336,7 @@ flowchart LR
 
 - **Um relógio só:** o som captado e os compassos agendados usam o `currentTime` do mesmo `AudioContext`. Do que foi ouvido desconta-se o atraso do aparelho, medido por `calibration.ts` e guardado no navegador para cada par de entrada e saída, porque fone, caixa e Bluetooth demoram tempos diferentes.
 - **`listener.ts`:** acha os ataques no crescimento repentino do espectro e a altura com YIN, somando a curva do começo da nota, porque as cordas graves demoram a mostrar a sua. Se o navegador perde um pedaço do som, o buraco vira silêncio; sem isso, tudo o que vem depois pareceria adiantado.
-- **`align.ts`:** casa as notas ouvidas com as da partitura, na ordem e com o menor custo total. Uma nota pulada ou repetida não desloca as seguintes. O mesmo cálculo roda a cada 100 ms para as cores e no fim para o resultado.
+- **`align.ts`:** casa as notas ouvidas com as da partitura, na ordem e com o menor custo total. Uma nota pulada ou repetida não desloca as seguintes. O mesmo cálculo roda a cada 100 ms para as cores e no fim para o resultado. A contagem ao vivo fica fora do estado do React (`src/live-value.ts`), e só ela é redesenhada; a página espera uma nota mudar de cor.
 - **Notas juntas** (`pitch-profile.ts`): cada ataque guarda até 0,25 s do som que vem depois. `align.ts` procura nele os harmônicos que só uma das notas escritas tem; se eles não estão lá, o resultado é `partial`. Uma nota cujos harmônicos são todos da outra, como a oitava, nunca é dada como faltando.
 - **Ligadas e slides** têm mais folga no tempo. Se a corda ficou bem mais forte no começo da nota (`rise`), ela foi tocada de novo: `align.ts` marca `struck`, que só vira aviso. Isso vale para notas que saem da anterior na mesma corda (`linked`, de `linkMoves`).
 - **Durante a avaliação**, `silenceLead` cala o instrumento do estudo e a gravação, e `play` recebe `forceCountIn` e `once`. O BPM e o loop do treino passam por `tryOut`, que não os grava nos ajustes do estudo. As voltas do treino não entram em `takes`. Enquanto o andamento é da avaliação (`locksTempo`), os controles de BPM, subdivisão e loop ficam travados.
@@ -333,7 +349,7 @@ flowchart LR
 - **`ear-review.ts`:** revisão espaçada, subida de nível e escolha do próximo item. Repetir um item antes do dia dele não aumenta o intervalo.
 - **`ear-session.ts`:** a rodada, em funções puras. O nível e os itens não mudam no meio dela. Na rodada mista, cada exercício ganha a sua própria rodada nos dados.
 - **`src/hooks/useEar.ts`:** junta rodada, som e gravação. Cada resposta é salva na hora, então sair no meio não perde nada.
-- **`src/audio/ear-player.ts`:** tocador separado do `AudioEngine`, que segue estudos. Espera os timbres por até 4 s e, sem internet, usa um som próprio. O clique do ritmo vem do `DrumSynth`.
+- **`src/audio/ear-player.ts`:** tocador separado do `AudioEngine`, que segue estudos, com os mesmos timbres (`timbres.ts`). Espera até 4 s por eles e, sem internet, usa um som próprio. O clique do ritmo vem do `DrumSynth`.
 
 ---
 
@@ -346,8 +362,10 @@ Configuração central em `vitest.config.ts`, apontando o alias `@epart/core` di
 - **`packages/core/src/recording.test.ts`**, **`note-line.test.ts`** e **`song-info.test.ts`:** testam a escrita da tab a partir das notas ouvidas, a edição de notas e os dados da música.
 - **`apps/web/src/audio/`:** testa o transporte, notas seguradas através da barra, a gravação alinhada, a volta única da avaliação e o esticamento sem mudança de afinação.
 - **`apps/web/src/assessment/`:** toca linhas simuladas com erros plantados e confere se cada um é encontrado, e só eles; testa também calibração, resultado e treino.
-- **`apps/web/e2e/`** (`npm run test:e2e`, também no CI): abre o app no Chrome, em um servidor e uma pasta de dados próprios (`EPART_DATA_DIR`), com um baixo simulado no lugar do microfone. Cobre calibração, avaliação, treino, descarte, troca de saída e microfone bloqueado, e, na revisão de notas, marcar uma ligada, trocar por slide, desfazer e juntar notas, conferindo o arquivo salvo. No treino de ouvido, monta um compasso no exercício de ritmo e confere a correção.
+- **`apps/web/e2e/`** (`npm run test:e2e`, também no CI): abre o app no Chrome, em um servidor e uma pasta de dados próprios (`EPART_DATA_DIR`), com um baixo simulado no lugar do microfone. Cobre calibração, avaliação, treino, descarte, troca de saída e microfone bloqueado, e, na revisão de notas, marcar uma ligada, trocar por slide, desfazer e juntar notas, conferindo o arquivo salvo. No treino de ouvido, monta um compasso no exercício de ritmo e confere a correção. Confere também o tempo e o BPM que a prática deixa registrados, o que continua como estava ao ir a outra página e voltar (`page-trips.test.ts`) e, em `renders.test.ts`, que a página não é redesenhada a cada quadro enquanto a música toca.
 - **`apps/web/src/repertoire.test.ts`:** testa o repertório, os dados da transcrição, a prévia da gravação e a detecção do BPM.
+- **`apps/web/src/player-shortcuts.test.ts`:** testa a tabela de atalhos: onde cada tecla existe, quando não faz nada e quando fica com o navegador.
+- **`apps/web/src/playback-store.test.ts`:** testa o laço de quadros e o que cada componente segue da música.
 - **`apps/web/src/pages.test.ts`:** testa rotas, busca e filtros da biblioteca e nomes dos tons.
 - **`apps/web/src/practice.test.ts`:** testa ajustes por estudo, progresso, recarga da lista e rolagem automática.
 - **`packages/core/src/ear/ear.test.ts`:** percorre todos os itens de todos os níveis e confere que há uma só resposta certa, que as notas cabem no instrumento e que nada soa grave demais.
@@ -355,7 +373,9 @@ Configuração central em `vitest.config.ts`, apontando o alias `@epart/core` di
 - **`apps/web/src/progress.test.ts`:** testa os cálculos da página Progresso e a junção das avaliações.
 - **`apps/web/src/score-layout.test.ts`:** testa a divisão da partitura em linhas e a escolha entre pauta e grade de acordes.
 - **`apps/web/src/score-links.test.ts`:** testa a forma dos arcos e das linhas das técnicas, e o encontro das metades na barra de compasso.
-- **`apps/web/src/web.test.ts`:** testa integridade da paleta de temas e tokens de intervalo, carregamento/validação do módulo virtual em `vite-plugin-studies.ts`, sanitização de nomes de arquivo (`sanitizeStudyFilename`) e geração em memória do `LiveLab`.
+- **`apps/web/src/studies-api.test.ts`:** testa os pedidos da página ao servidor e as mensagens quando ele recusa ou não responde.
+- **`apps/web/src/studies-server.test.ts`:** sobe um servidor próprio e testa a gravação de um estudo pela API, com o aviso à página, e a recusa de pedidos de outros sites.
+- **`apps/web/src/web.test.ts`:** testa integridade da paleta de temas e tokens de intervalo, carregamento/validação do módulo virtual em `vite-plugin-studies.ts`, sanitização de nomes de arquivo (`sanitizeStudyFilename`, em `server/study-files.ts`) e geração em memória do `LiveLab`.
 
 ---
 
@@ -366,7 +386,7 @@ A separação atual foi desenhada para evoluir sem refatoração do núcleo:
 1. **Novos Temas:** basta adicionar uma entrada em `apps/web/src/theme/themes.ts` respeitando `ThemeTokens` e registrá-la em `ThemeId`.
 2. **Novos Instrumentos:**
    - Adicionar o id em `INSTRUMENT_IDS` (`types.ts`) e o `InstrumentProfile` em `instruments.ts`; seletores, CLI e validador o reconhecem a partir daí.
-   - Escolher o timbre em `LEAD_SOUNDS` (`AudioEngine.ts`).
+   - Escolher o timbre em `LEAD_SOUNDS` (`StudyInstruments.ts`).
    - Para uma família nova, criar `knowledge/<família>/`, carregada pela IA junto com os guias comuns (`dsl-spec.md` e `harmony.md`).
 3. **Painel de IA Embutido (Fase 2 — Visão A):**
    - `vite-plugin-ai.ts` expõe `POST /api/generate` e `POST /api/edit` no servidor dev e monta o prompt com os guias do instrumento; `ai/provider.ts` é o único arquivo que conhece o serviço de IA usado; fala o protocolo *chat completions* e é configurado por `AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL` e `AI_EFFORT`, lidos do `.env` da raiz por `vite.config.ts`. As duas rotas aceitam `effort` (níveis em `ai/effort.ts`), que tem prioridade sobre `AI_EFFORT`.

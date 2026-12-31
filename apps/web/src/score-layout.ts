@@ -1,4 +1,12 @@
-import { TICKS_PER_QUARTER, toTicks, type EpartDocument, type ResolvedMeasure, type ResolvedNoteEvent } from '@epart/core';
+import {
+  TICKS_PER_QUARTER,
+  toTicks,
+  type ChordSegment,
+  type EpartDocument,
+  type ResolvedMeasure,
+  type ResolvedNoteEvent,
+} from '@epart/core';
+import type { PlaybackSnapshot } from './audio/playback-snapshot';
 import type { ScaffoldingSettings } from './types/studies';
 
 export interface PlacedMeasure {
@@ -67,6 +75,43 @@ export const tickAtX = (points: readonly PlacedTick[], x: number) => follow(poin
 
 /** Where a place of the measure would be drawn. */
 export const xAtTick = (points: readonly PlacedTick[], tick: number) => follow(points, 'tick', tick);
+
+/** Where the notes of a measure were drawn, in pixels. */
+export interface DrawnNotes {
+  noteStartX: number;
+  noteEndX: number;
+  /** By event id. */
+  eventPositions: Readonly<Record<string, number>>;
+}
+
+/** Where the cursor goes in the measure being played; null when there is nothing to point at. */
+export function cursorX(
+  {
+    status,
+    currentBeat,
+    activeEventId,
+    activeLeftEvent,
+  }: Pick<PlaybackSnapshot, 'status' | 'currentBeat' | 'activeEventId' | 'activeLeftEvent'>,
+  { noteStartX, noteEndX, eventPositions }: DrawnNotes,
+  measureBeats: number,
+): number | null {
+  if (status !== 'playing' && activeEventId === null) return null;
+  // With two hands, the cursor follows the one that played last
+  const activeX = [activeEventId, activeLeftEvent?.id].flatMap((id) =>
+    id && eventPositions[id] !== undefined ? [eventPositions[id]] : [],
+  );
+  if (activeX.length > 0) return Math.max(...activeX);
+  const totalBeats = measureBeats || 4;
+  const beat = Math.max(0, Math.min(totalBeats, currentBeat));
+  return noteStartX + (beat / totalBeats) * Math.max(20, noteEndX - noteStartX);
+}
+
+/** Which chord of a measure sounds at a beat; -1 when none does. */
+export const chordIndexAt = (chords: readonly ChordSegment[], beat: number) =>
+  chords.findIndex(
+    ({ startBeat, durationBeats }) =>
+      beat >= startBeat - 1e-4 && beat < startBeat + durationBeats - 1e-4,
+  );
 
 const FRACTIONS: Record<number, string> = {
   0: '',

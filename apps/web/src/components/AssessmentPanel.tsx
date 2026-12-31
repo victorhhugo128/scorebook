@@ -12,6 +12,7 @@ import { hasFullChords } from '../assessment/score-notes';
 import type { TrainingStep } from '../assessment/training';
 import type { Assessment, Sensitivity, Tolerance, TrainingStatus } from '../hooks/useAssessment';
 import { noteName } from '../library';
+import { useLiveValue } from '../live-value';
 import { formatPrecision } from '../progress';
 import { Icon } from './Icon';
 import { Popover } from './Popover';
@@ -224,6 +225,13 @@ const Counts: React.FC<{ counts: TakeReport['counts']; extras: number }> = ({ co
   </ul>
 );
 
+/** The same for the take under way, drawn apart from the rest because it is judged all the time. */
+const LiveCounts: React.FC<{ live: Assessment['live'] }> = ({ live }) => {
+  const alignment = useLiveValue(live);
+  if (!alignment) return null;
+  return <Counts counts={countVerdicts(alignment.judgements)} extras={alignment.extras.length} />;
+};
+
 const Report: React.FC<{
   document: EpartDocument;
   report: TakeReport;
@@ -350,7 +358,7 @@ export const AssessmentPanel: React.FC<AssessmentPanelProps> = ({
   onGoToMeasure,
   onClose,
 }) => {
-  const { phase, error, live, report, training, calibration, isBusy } = assessment;
+  const { phase, error, report, training, calibration, isBusy } = assessment;
   const { isCalibrated, outputChanged } = assessment;
   const asksToCalibrate =
     phase === 'ready' &&
@@ -360,7 +368,6 @@ export const AssessmentPanel: React.FC<AssessmentPanelProps> = ({
     (outputChanged || !report);
   const isOpen = phase !== 'off' && phase !== 'opening';
   const isTaking = phase === 'playing' || phase === 'judging';
-  const liveCounts = live && countVerdicts(live.judgements);
   const hasUnchecked = useMemo(() => hasFullChords(doc), [doc]);
 
   const title = {
@@ -454,7 +461,7 @@ export const AssessmentPanel: React.FC<AssessmentPanelProps> = ({
         </button>
       </div>
 
-      {isTaking && live && liveCounts && <Counts counts={liveCounts} extras={live.extras.length} />}
+      {isTaking && <LiveCounts live={assessment.live} />}
 
       {phase === 'ready' && !report && !training && (
         <p className="assessment-hint">

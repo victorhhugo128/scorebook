@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { analyzeProgression, validateEpartYaml } from '@epart/core';
 import { initialStudiesPayload } from 'virtual:epart-studies';
 import { reuseMeasures, reuseUnchanged } from '../library';
-import type { StudiesPayload, StudyEntry } from '../types/studies';
+import * as api from '../studies-api';
+import type { StudyResult } from '../studies-api';
+import type { StudyEntry } from '../types/studies';
 
 /** One change of a file is told more than once, by the server and by the watcher of the folder. */
 const RELOAD_DELAY_MS = 150;
@@ -23,27 +25,11 @@ function hydrateHarmonicFunctions(entry: StudyEntry): StudyEntry {
   return entry;
 }
 
-export interface DeleteStudyResponse {
-  ok: boolean;
-  error?: string;
-}
-
 /** What is needed to bring a deleted study back. */
 export interface DeletedStudy {
   id: string;
   relativePath: string;
   yaml: string;
-}
-
-export interface SaveStudyResponse {
-  ok: boolean;
-  filename?: string;
-  error?: string;
-}
-
-export interface UpdateStudyResponse {
-  ok: boolean;
-  error?: string;
 }
 
 export interface UseStudiesReturn {
@@ -52,20 +38,14 @@ export interface UseStudiesReturn {
   lastChangeLabel: string | null;
   loading: boolean;
   refresh: () => Promise<void>;
-  deleteStudy: (
-    entry: Pick<StudyEntry, 'id' | 'relativePath' | 'filename'>,
-  ) => Promise<DeleteStudyResponse>;
+  deleteStudy: (entry: Pick<StudyEntry, 'id' | 'relativePath'>) => Promise<StudyResult>;
   /** The study deleted last, until it is restored or dismissed. */
   deletedStudy: DeletedStudy | null;
   dismissDeleted: () => void;
-  restoreStudy: (deleted: DeletedStudy) => Promise<UpdateStudyResponse>;
-  saveStudy: (title: string, yaml: string) => Promise<SaveStudyResponse>;
+  restoreStudy: (deleted: DeletedStudy) => Promise<StudyResult>;
+  saveStudy: (title: string, yaml: string) => Promise<StudyResult<{ filename: string }>>;
   /** Rewrites a study, unless its file no longer matches `expectedYaml`. */
-  updateStudy: (
-    relativePath: string,
-    yaml: string,
-    expectedYaml: string,
-  ) => Promise<UpdateStudyResponse>;
+  updateStudy: (relativePath: string, yaml: string, expectedYaml: string) => Promise<StudyResult>;
 }
 
 export function useStudies(): UseStudiesReturn {
@@ -87,148 +67,78 @@ export function useStudies(): UseStudiesReturn {
     const request = ++requests.sent;
     setLoading(true);
     try {
-      const res = await fetch('/api/studies', { cache: 'no-store' });
-      if (!res.ok) return;
-      const data = (await res.json()) as StudiesPayload;
-      if (request < requests.applied) return;
+      const data = await api.listStudies();
+      // Without an answer, the last known studies stay
+      if (!data || request < requests.applied) return;
       requests.applied = request;
       setStudies((prev) => reuseUnchanged(prev, data.studies, hydrateHarmonicFunctions));
       setUpdatedAt(data.updatedAt);
       if (reason) {
         setLastChangeLabel(reason);
       }
-    } catch {
-      // Keep last known studies on transient dev error
     } finally {
       setLoading(false);
     }
   }, []);
 
   const deleteStudy = useCallback(
-    async (
-      entry: Pick<StudyEntry, 'id' | 'relativePath' | 'filename'>,
-    ): Promise<DeleteStudyResponse> => {
+    async ({ id, relativePath }: Pick<StudyEntry, 'id' | 'relativePath'>): Promise<StudyResult> => {
       if (!import.meta.env.DEV) {
         return {
           ok: false,
           error: 'Exclusão disponível apenas no servidor local (Vite dev).',
         };
       }
-      try {
-        const res = await fetch(
-          `/api/studies?relativePath=${encodeURIComponent(entry.relativePath)}`,
-          { method: 'DELETE' },
-        );
-        const data = (await res.json().catch(() => ({}))) as {
-          ok?: boolean;
-          yaml?: string;
-          error?: string;
-        };
-        if (!res.ok || !data.ok) {
-          return {
-            ok: false,
-            error: data.error ?? 'Não foi possível deletar o estudo.',
-          };
-        }
-        const { id, relativePath } = entry;
-        setStudies((prev) => prev.filter((item) => item.id !== id));
-        if (data.yaml !== undefined) setDeletedStudy({ id, relativePath, yaml: data.yaml });
-        void fetchStudies(`Removido: ${relativePath}`);
-        return { ok: true };
-      } catch {
-        return {
-          ok: false,
-          error: 'Endpoint local indisponível (disponível no servidor Vite dev).',
-        };
-      }
+      const deleted = await api.deleteStudy(relativePath);
+      if (!deleted.ok) return deleted;
+      setStudies((prev) => prev.filter((item) => item.id !== id));
+      setDeletedStudy({ id, relativePath, yaml: deleted.yaml });
+      void fetchStudies(`Removido: ${relativePath}`);
+      return deleted;
     },
     [fetchStudies],
   );
 
   const restoreStudy = useCallback(
-    async ({ relativePath, yaml }: DeletedStudy): Promise<UpdateStudyResponse> => {
-      try {
-        const res = await fetch('/api/studies', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          // Null: the file must not exist
-          body: JSON.stringify({ relativePath, yaml, expectedYaml: null }),
-        });
-        const data = (await res.json()) as UpdateStudyResponse;
-        if (!data.ok) return { ok: false, error: data.error ?? 'Não foi possível restaurar.' };
-        setDeletedStudy(null);
-        await fetchStudies(`Restaurado: ${relativePath}`);
-        return { ok: true };
-      } catch {
-        return { ok: false, error: 'O servidor local não respondeu.' };
-      }
+    async ({ relativePath, yaml }: DeletedStudy): Promise<StudyResult> => {
+      const restored = await api.restoreStudy(relativePath, yaml);
+      if (!restored.ok) return restored;
+      setDeletedStudy(null);
+      await fetchStudies(`Restaurado: ${relativePath}`);
+      return restored;
     },
     [fetchStudies],
   );
 
   const saveStudy = useCallback(
-    async (title: string, yaml: string): Promise<SaveStudyResponse> => {
-      try {
-        const res = await fetch('/api/studies', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ title, yaml }),
-        });
-        const data = (await res.json()) as SaveStudyResponse & {
-          errors?: Array<{ message?: string }>;
-        };
-        if (!res.ok || !data.ok || !data.filename) {
-          const detail = data.errors?.[0]?.message;
-          return {
-            ok: false,
-            error: `${data.error ?? 'Não foi possível salvar em data/studies/.'}${detail ? ` (${detail})` : ''}`,
-          };
-        }
-        // Wait, so callers can select the new study right away
-        await fetchStudies(`Salvo: ${data.filename}`);
-        return { ok: true, filename: data.filename };
-      } catch {
-        return {
-          ok: false,
-          error: 'Endpoint local indisponível (disponível no servidor Vite dev).',
-        };
-      }
+    async (title: string, yaml: string) => {
+      const saved = await api.createStudy(title, yaml);
+      // Wait, so callers can select the new study right away
+      if (saved.ok) await fetchStudies(`Salvo: ${saved.filename}`);
+      return saved;
     },
     [fetchStudies],
   );
 
   const updateStudy = useCallback(
-    async (
-      relativePath: string,
-      yaml: string,
-      expectedYaml: string,
-    ): Promise<UpdateStudyResponse> => {
-      try {
-        const res = await fetch('/api/studies', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ relativePath, yaml, expectedYaml }),
-        });
-        const data = (await res.json()) as UpdateStudyResponse;
-        if (!data.ok) return { ok: false, error: data.error ?? 'Não foi possível salvar.' };
-        // Shown right away, without waiting for the whole list, which the server announces next.
-        // An answer asked for before this change would bring the old text back
-        const requests = requestsRef.current;
-        requests.applied = ++requests.sent;
-        const validation = validateEpartYaml(yaml);
-        setStudies((prev) =>
-          prev.map((entry) =>
-            entry.relativePath === relativePath
-              ? reuseMeasures(entry, hydrateHarmonicFunctions({ ...entry, rawYaml: yaml, validation }))
-              : entry,
-          ),
-        );
-        setUpdatedAt(Date.now());
-        setLastChangeLabel(`Alterado: ${relativePath}`);
-        return { ok: true };
-      } catch {
-        return { ok: false, error: 'O servidor local não respondeu.' };
-      }
+    async (relativePath: string, yaml: string, expectedYaml: string): Promise<StudyResult> => {
+      const saved = await api.updateStudy(relativePath, yaml, expectedYaml);
+      if (!saved.ok) return saved;
+      // Shown right away, without waiting for the whole list, which the server announces next.
+      // An answer asked for before this change would bring the old text back
+      const requests = requestsRef.current;
+      requests.applied = ++requests.sent;
+      const validation = validateEpartYaml(yaml);
+      setStudies((prev) =>
+        prev.map((entry) =>
+          entry.relativePath === relativePath
+            ? reuseMeasures(entry, hydrateHarmonicFunctions({ ...entry, rawYaml: yaml, validation }))
+            : entry,
+        ),
+      );
+      setUpdatedAt(Date.now());
+      setLastChangeLabel(`Alterado: ${relativePath}`);
+      return saved;
     },
     [],
   );

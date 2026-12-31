@@ -6,6 +6,7 @@ import {
   type MeasureCopy,
   type Part,
 } from '@epart/core';
+import { usePlaybackValue } from '../hooks/usePlaybackValue';
 import {
   mapSegments,
   matchMeasures,
@@ -15,6 +16,7 @@ import {
   suggestedNames,
   type MeasureRange,
 } from '../parts';
+import type { PlaybackStore } from '../playback-store';
 import { Icon } from './Icon';
 import { PartMenu, type PartPlace } from './PartMenu';
 import { Popover } from './Popover';
@@ -57,7 +59,7 @@ export interface PartsEditing {
 export interface PartsBarProps {
   document: EpartDocument;
   parts: readonly Part[];
-  activeMeasureIndex: number;
+  playback: PlaybackStore;
   /** The part being repeated, if the loop is exactly one. */
   loop: MeasureRange | null;
   /** The loop cannot change now. */
@@ -242,7 +244,7 @@ const CopyForm: React.FC<{
 export const PartsBar: React.FC<PartsBarProps> = ({
   document: doc,
   parts,
-  activeMeasureIndex,
+  playback,
   loop,
   locked,
   onPick,
@@ -251,6 +253,9 @@ export const PartsBar: React.FC<PartsBarProps> = ({
 }) => {
   const colors = useMemo(() => partColors(parts), [parts]);
   const segments = useMemo(() => mapSegments(parts, doc.measures.length), [parts, doc]);
+  const current = usePlaybackValue(playback, ({ currentMeasureIndex: now }) =>
+    segments.findIndex(({ start, end }) => now >= start && now <= end),
+  );
   const { range = null, busy = false, notes } = editing ?? {};
   const [menu, setMenu] = useState<PartPlace | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
@@ -277,7 +282,7 @@ export const PartsBar: React.FC<PartsBarProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onUndo, busy]);
 
-  // The same list until something changes, or the preview would be done again on every frame
+  // The same list until something changes, or the preview would be done again at every render
   const others = useMemo(() => (part ? otherParts(parts, part) : []), [parts, part]);
 
   return (
@@ -287,7 +292,7 @@ export const PartsBar: React.FC<PartsBarProps> = ({
     >
       {hasParts && (
         <div className="parts-map">
-          {segments.map(({ part: segment, start, end }) => {
+          {segments.map(({ part: segment, start, end }, index) => {
             const style = {
               flexGrow: end - start + 1,
               '--part-color': segment ? colors.get(segment.name) : undefined,
@@ -309,7 +314,7 @@ export const PartsBar: React.FC<PartsBarProps> = ({
               );
             }
             const isLoop = loop !== null && loop.start === start && loop.end === end;
-            const isCurrent = activeMeasureIndex >= start && activeMeasureIndex <= end;
+            const isCurrent = index === current;
             return (
               <button
                 key={start}

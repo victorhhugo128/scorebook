@@ -1,26 +1,30 @@
-import { Soundfont } from 'smplr';
 import {
   eventTones,
   generateBackingEvents,
   generateGuideBassEvents,
   linkInto,
-  recordedMeasure,
   type BackingTrackEvents,
-  type ChordSegment,
-  type CompInstrument,
   type EpartDocument,
   type EventLink,
   type GuideBassMode,
-  type InstrumentId,
   type ResolvedNoteEvent,
   type RhythmTrainingMode,
   type TimeScaleMultiplier,
 } from '@epart/core';
 import { DrumSynth, replaceVoiceBus } from './DrumSynth';
-import { boostFor, peaksOf, usualPeak } from '../recording-preview';
-import { stretch } from './time-stretch';
+import {
+  currentSpan,
+  measureAfter,
+  takeSnapshot,
+  type LoopConfig,
+  type MeasureSpan,
+  type PlaybackSnapshot,
+  type PlaybackStatus,
+} from './playback-snapshot';
+import { RecordingTrack } from './RecordingTrack';
+import { isSlapped, StudyInstruments } from './StudyInstruments';
 
-export type PlaybackStatus = 'stopped' | 'playing' | 'paused';
+export type { LoopConfig, PlaybackSnapshot, PlaybackStatus };
 
 export interface MixerState {
   bass: number;
@@ -34,38 +38,10 @@ export interface MixerState {
   muteRecording: boolean;
 }
 
-export interface LoopConfig {
-  enabled: boolean;
-  startMeasure: number; // 0-based inclusive
-  endMeasure: number;   // 0-based inclusive
-}
-
 export interface RampConfig {
   enabled: boolean;
   stepBpm: number;
   targetBpm: number;
-}
-
-export interface PlaybackSnapshot {
-  status: PlaybackStatus;
-  isCountingIn: boolean;
-  countInBeat: number; // 1-based beat during count-in, 0 otherwise
-  currentMeasureIndex: number;
-  currentBeat: number;
-  activeEventId: string | null;
-  activeEvent: ResolvedNoteEvent | null;
-  /** What the left hand is playing, on two-staff instruments. */
-  activeLeftEvent: ResolvedNoteEvent | null;
-  nextEvent: ResolvedNoteEvent | null;
-  activeChord?: ChordSegment;
-  nextChord?: ChordSegment;
-  /** True during the last beat before a chord change, for fretboard ghost-root anticipation. */
-  isApproachingNextChord: boolean;
-  currentBpm: number;
-  effectiveBpm: number;
-  timeScale: TimeScaleMultiplier;
-  loopIteration: number;
-  soundfontStatus: 'idle' | 'loading' | 'ready' | 'fallback';
 }
 
 /** A measure about to sound, on the clock of the audio context. */
@@ -83,56 +59,10 @@ export interface PlayOptions {
   once?: boolean;
 }
 
-interface ScheduledMeasureSpan {
-  /** Document and bass line this measure was scheduled from (may differ from the live ones after a swap). */
-  doc: EpartDocument;
-  bassEvents: ResolvedNoteEvent[];
-  isCountIn: boolean;
-  measureIndex: number;
-  startTime: number;
-  endTime: number;
-  quarterBeats: number;
-  /** Where in the measure the music began, when it began in the middle of it. */
-  fromBeat: number;
-  bpm: number;
-  effectiveBpm: number;
-  timeScale: TimeScaleMultiplier;
-  loopIteration: number;
-}
-
-/** A real bass is brighter than the one that plays the tab, and covers it at the same level. */
-const RECORDING_PEAK = 0.3;
-const RECORDING_SAMPLE_RATE = 44100;
-
-/** Sound of the player's own instrument. */
-const LEAD_SOUNDS: Record<InstrumentId, { name: string; volume: number }> = {
-  bass_5_beadg: { name: 'electric_bass_finger', volume: 115 },
-  bass_4_eadg: { name: 'electric_bass_finger', volume: 115 },
-  electric_guitar_6: { name: 'electric_guitar_clean', volume: 100 },
-  acoustic_guitar_6: { name: 'acoustic_guitar_nylon', volume: 105 },
-  piano_88: { name: 'acoustic_grand_piano', volume: 105 },
-};
-
-/** Bass struck with the thumb or pulled with a finger. Only songs that use it load it. */
-const SLAP_SOUND = { name: 'slap_bass_1', volume: 115 };
-
-const isSlapped = ({ techniques }: ResolvedNoteEvent) => techniques.includes('S') || techniques.includes('P');
-
-/** The sounds a study needs for its own instrument. */
-function leadSoundsOf(doc: EpartDocument): Array<{ name: string; volume: number }> {
-  const slaps =
-    doc.instrumentProfile.family === 'bass' && doc.measures.some((m) => m.events.some(isSlapped));
-  return [LEAD_SOUNDS[doc.instrument], ...(slaps ? [SLAP_SOUND] : [])];
-}
-
 function soundingMidis(event: ResolvedNoteEvent): number[] {
   return eventTones(event)
     .flatMap((tone) => (tone.midi === undefined ? [] : [tone.midi]))
     .sort((a, b) => a - b);
-}
-
-function midiToFreq(midi: number): number {
-  return 440 * Math.pow(2, (midi - 69) / 12);
 }
 
 /** How hard a note is struck. One that is only reached by the left hand has no attack of its own. */
@@ -150,7 +80,6 @@ const SCHEDULER_INTERVAL_MS = 25;
 /** Extra time listeners get, before the loop's first measure is scheduled, to swap the document. */
 const LOOP_WRAP_LEAD_SEC = 0.25;
 const EPSILON = 1e-4;
-const RECORDING_FADE_SEC = 0.006;
 
 export class AudioEngine {
   private ctx: AudioContext | null = null;
@@ -160,30 +89,21 @@ export class AudioEngine {
   private drumsGain: GainNode | null = null;
   private recordingGain: GainNode | null = null;
   private countInGain: GainNode | null = null;
-  // Synthesized voices go through these buses, replaced on stop to cut what is scheduled
-  private bassVoices: GainNode | null = null;
-  private compVoices: GainNode | null = null;
+  // The clicks go through this bus, replaced on stop to cut what is scheduled
   private countInVoices: GainNode | null = null;
-  private recordingVoices: GainNode | null = null;
-  private noiseBuffer: AudioBuffer | null = null;
   private drumSynth: DrumSynth | null = null;
 
-  /** Lead instrument sounds by name, loaded the first time a study needs them. */
-  private leadSounds = new Map<string, { sf: Soundfont; ready: boolean }>();
-  private rhodesSf: Soundfont | null = null;
-  private guitarSf: Soundfont | null = null;
-  private rhodesSfReady = false;
-  private guitarSfReady = false;
-  private soundfontStatus: PlaybackSnapshot['soundfontStatus'] = 'idle';
+  private instruments: StudyInstruments | null = null;
 
   private doc: EpartDocument | null = null;
   private backingEvents: BackingTrackEvents = { drums: [], comp: [] };
   private guideBassEvents: Map<number, ResolvedNoteEvent[]> = new Map();
   private status: PlaybackStatus = 'stopped';
 
-  /** The boost brings any recording to a level where the tab is still heard. */
-  private recording: { file: string; buffer: AudioBuffer; boost: number } | null = null;
-  private recordingRequest: string | null = null;
+  private readonly recording = new RecordingTrack(() => {
+    this.applyMixerGains();
+    this.joinRecording();
+  });
   /** Measure whose first note is already sounding, held from the one before. */
   private heldIntoMeasure: number | null = null;
   /** The measure that leads into the next one, when the music went through its end. */
@@ -221,7 +141,7 @@ export class AudioEngine {
   private leadSilenced = false;
   /** Last automatic tempo step, undone when the pass that triggered it is replayed. */
   private lastRampStep: { from: number; to: number } | null = null;
-  private spans: ScheduledMeasureSpan[] = [];
+  private spans: MeasureSpan[] = [];
 
   // Last paused/stopped position for display & resume
   private idleMeasureIndex = 0;
@@ -247,54 +167,9 @@ export class AudioEngine {
     this.onLoopWrap = callbacks?.onLoopWrap;
   }
 
-  /** Loads the sounds of the open study's instrument; a synthesizer covers for them meanwhile. */
-  private async loadLeadSounds(): Promise<void> {
-    const { ctx, bassGain, doc } = this;
-    if (!ctx || !bassGain || !doc) return;
-    const loads = leadSoundsOf(doc).map(async ({ name, volume }) => {
-      if (this.leadSounds.has(name)) return;
-      const sf = new Soundfont(ctx, { instrument: name, destination: bassGain, volume });
-      const sound = { sf, ready: false };
-      this.leadSounds.set(name, sound);
-      await sf.load;
-      sound.ready = true;
-    });
-    await Promise.all(loads);
-  }
-
-  /**
-   * Fetches the recording as soon as its song is opened, since a long one takes a while to be
-   * ready; without it, the rest plays as usual.
-   */
-  private async loadRecording(): Promise<void> {
-    const file = this.doc?.recording?.file ?? null;
-    if (!file || this.recordingRequest === file) return;
-    this.recordingRequest = file;
-    this.recording = null;
-    try {
-      const res = await fetch(`/api/recordings/${encodeURIComponent(file)}`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      // Unlike the context that plays, this one may exist before the player touches the page
-      const decoder = new window.OfflineAudioContext(1, 1, RECORDING_SAMPLE_RATE);
-      const buffer = await decoder.decodeAudioData(await res.arrayBuffer());
-      if (this.recordingRequest !== file) return;
-      const slices = Math.max(1, Math.ceil((buffer.length / buffer.sampleRate) * 200));
-      const channels = Array.from({ length: buffer.numberOfChannels }, (_, i) =>
-        usualPeak(peaksOf(buffer.getChannelData(i), slices)),
-      );
-      this.recording = { file, buffer, boost: boostFor(Math.max(...channels), RECORDING_PEAK) };
-      this.applyMixerGains();
-      this.joinRecording();
-    } catch {
-      // Tried again the next time the song is played
-      if (this.recordingRequest === file) this.recordingRequest = null;
-    }
-  }
-
   private rebuildDerivedTracks(): void {
-    void this.loadRecording();
-    // Offline or blocked: the synthesizer keeps playing
-    void this.loadLeadSounds().catch(() => undefined);
+    void this.recording.load(this.doc?.recording?.file);
+    void this.instruments?.load(this.doc);
     if (!this.doc) {
       this.backingEvents = { drums: [], comp: [] };
       this.guideBassEvents = new Map();
@@ -334,7 +209,7 @@ export class AudioEngine {
       this.stop();
     }
     this.doc = doc;
-    void this.loadRecording();
+    void this.recording.load(this.doc?.recording?.file);
     this.rebuildDerivedTracks();
     this.idleMeasureIndex = 0;
     this.idleBeat = 0;
@@ -480,71 +355,19 @@ export class AudioEngine {
       this.masterGain.connect(compressor);
       compressor.connect(this.ctx.destination);
 
-      this.renewVoiceBuses();
-      this.noiseBuffer = this.createNoiseBuffer(this.ctx);
+      this.instruments = new StudyInstruments(this.ctx, this.bassGain, this.compGain);
+      this.countInVoices = replaceVoiceBus(this.ctx, null, this.countInGain);
+      this.recording.connect(this.ctx, this.recordingGain);
       this.drumSynth = new DrumSynth(this.ctx, this.drumsGain);
       this.applyMixerGains();
-      this.initSoundfontsLazy();
+      void this.instruments.load(this.doc);
     }
-    void this.loadRecording();
+    void this.recording.load(this.doc?.recording?.file);
 
     if (this.ctx.state === 'suspended') {
       void this.ctx.resume();
     }
     return this.ctx;
-  }
-
-  private createNoiseBuffer(ctx: AudioContext): AudioBuffer {
-    const length = ctx.sampleRate * 1.5;
-    const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < length; i++) {
-      data[i] = Math.random() * 2 - 1;
-    }
-    return buffer;
-  }
-
-  private initSoundfontsLazy(): void {
-    if (!this.ctx || !this.bassGain || !this.compGain) return;
-    if (this.soundfontStatus !== 'idle') return;
-    this.soundfontStatus = 'loading';
-
-    const ctx = this.ctx;
-    const compOut = this.compGain;
-
-    try {
-      const rhodes = new Soundfont(ctx, {
-        instrument: 'electric_piano_1',
-        destination: compOut,
-        volume: 95,
-      });
-      this.rhodesSf = rhodes;
-
-      const guitar = new Soundfont(ctx, {
-        instrument: 'acoustic_guitar_nylon',
-        destination: compOut,
-        volume: 98,
-      });
-      this.guitarSf = guitar;
-
-      Promise.allSettled([
-        this.loadLeadSounds(),
-        rhodes.load.then(() => {
-          this.rhodesSfReady = true;
-        }),
-        guitar.load.then(() => {
-          this.guitarSfReady = true;
-        }),
-      ]).then(([lead]) => {
-        if (lead.status === 'fulfilled' || this.rhodesSfReady || this.guitarSfReady) {
-          this.soundfontStatus = 'ready';
-        } else {
-          this.soundfontStatus = 'fallback';
-        }
-      });
-    } catch {
-      this.soundfontStatus = 'fallback';
-    }
   }
 
   private applyMixerGains(): void {
@@ -560,7 +383,7 @@ export class AudioEngine {
     this.recordingGain?.gain.setTargetAtTime(
       this.mixer.muteRecording || this.leadSilenced
         ? 0
-        : this.mixer.recording * (this.recording?.boost ?? 1),
+        : this.mixer.recording * this.recording.boost,
       now,
       0.015,
     );
@@ -569,6 +392,8 @@ export class AudioEngine {
   public play(fromMeasureIndex?: number, options?: PlayOptions): void {
     if (!this.doc || this.doc.measures.length === 0) return;
     const ctx = this.ensureContext();
+    // The internet may be back since they failed
+    void this.instruments?.load(this.doc);
 
     this.clearScheduler();
     this.stopActiveVoices();
@@ -620,7 +445,7 @@ export class AudioEngine {
     if (span && (span.doc !== this.doc || (closesLoop && !this.loopWrapPending))) {
       // Listeners were already told about the new pass (and may have replaced the document),
       // so resume from its first measure
-      this.idleMeasureIndex = this.getUpcomingMeasureIndex(span);
+      this.idleMeasureIndex = measureAfter(this.spans, span, this.nextMeasureIndex);
       this.idleBeat = 0;
     } else {
       const snap = this.getSnapshot();
@@ -688,26 +513,13 @@ export class AudioEngine {
     }
   }
 
-  private renewVoiceBuses(): void {
-    if (!this.ctx || !this.bassGain || !this.compGain || !this.countInGain) return;
-    this.bassVoices = replaceVoiceBus(this.ctx, this.bassVoices, this.bassGain);
-    this.compVoices = replaceVoiceBus(this.ctx, this.compVoices, this.compGain);
-    this.countInVoices = replaceVoiceBus(this.ctx, this.countInVoices, this.countInGain);
-    if (this.recordingGain) {
-      this.recordingVoices = replaceVoiceBus(this.ctx, this.recordingVoices, this.recordingGain);
-    }
-  }
-
   private stopActiveVoices(): void {
-    this.renewVoiceBuses();
-    this.drumSynth?.silence();
-    try {
-      this.leadSounds.forEach(({ sf }) => sf.stop());
-      this.rhodesSf?.stop();
-      this.guitarSf?.stop();
-    } catch {
-      // ignore if not loaded yet
+    this.instruments?.cut();
+    if (this.ctx && this.countInGain) {
+      this.countInVoices = replaceVoiceBus(this.ctx, this.countInVoices, this.countInGain);
     }
+    this.recording.cut();
+    this.drumSynth?.silence();
   }
 
   private scheduleTick(): void {
@@ -884,28 +696,27 @@ export class AudioEngine {
     }
 
     // 3. Harmonic Comping (Rhodes or Acoustic Guitar in C3-G4 mid register)
-    const compInst: CompInstrument = this.doc.backing.comp;
-    if (compInst !== 'none') {
+    const { comp } = this.doc.backing;
+    if (comp !== 'none') {
       for (const hit of this.backingEvents.comp) {
         if (hit.measureIndex !== measureIndex || isBefore(hit.beat)) continue;
         const hitTime = measureStartTime + hit.beat * secPerQuarter;
         const durSec = Math.max(0.12, hit.durationBeats * secPerQuarter * 0.95);
-        this.triggerCompChord(
-          compInst,
-          hit.notes.map((n) => n.midi),
-          hitTime,
-          durSec,
-          hit.velocity,
-        );
+        this.instruments?.playComp(comp, {
+          midis: hit.notes.map((n) => n.midi),
+          time: hitTime,
+          durationSec: durSec,
+          velocity: hit.velocity,
+        });
       }
     }
   }
 
   /** Brings the recording into the measures that were scheduled before it was ready, or while muted. */
   private joinRecording(): void {
-    if (!this.ctx || !this.recordingGain || this.status !== 'playing') return;
+    if (!this.ctx || this.status !== 'playing') return;
     // What was scheduled before a short mute would sound twice
-    this.recordingVoices = replaceVoiceBus(this.ctx, this.recordingVoices, this.recordingGain);
+    this.recording.cut();
     const soon = this.ctx.currentTime + 0.05;
     for (const span of this.spans) {
       if (span.isCountIn || span.endTime <= soon) continue;
@@ -915,51 +726,14 @@ export class AudioEngine {
     }
   }
 
-  /** The slice of the recording that belongs to a measure, at the tempo of the moment. */
   private scheduleRecording(
     measureIndex: number,
-    measureStartTime: number,
+    startTime: number,
     secPerQuarter: number,
     fromBeat: number,
   ): void {
-    const info = this.doc?.recording;
-    if (!this.ctx || !this.doc || !info || !this.recordingVoices) return;
-    if (this.mixer.muteRecording || this.recording?.file !== info.file) return;
-
-    const { buffer } = this.recording;
-    const { quarterBeats } = this.doc.time;
-    const quarters = quarterBeats - fromBeat;
-    const time = measureStartTime + fromBeat * secPerQuarter;
-    const originalSec = (quarters * 60) / info.bpm;
-    const start = info.offset + ((recordedMeasure(info, measureIndex) * quarterBeats + fromBeat) * 60) / info.bpm;
-    const sec = quarters * secPerQuarter;
-    const first = Math.round(start * buffer.sampleRate);
-    if (first >= buffer.length) return;
-
-    // Neighbouring slices overlap for an instant, so no click is heard between them
-    const fade = RECORDING_FADE_SEC;
-    const pace = originalSec / sec;
-    const last = Math.min(buffer.length, first + Math.round((sec + fade) * pace * buffer.sampleRate));
-    const length = Math.round((last - first) / pace);
-    if (length < 1) return;
-    const slice = this.ctx.createBuffer(buffer.numberOfChannels, length, buffer.sampleRate);
-    for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
-      const samples = buffer.getChannelData(channel).subarray(first, last);
-      slice
-        .getChannelData(channel)
-        .set(Math.abs(pace - 1) < 1e-3 ? samples.subarray(0, length) : stretch(samples, length, buffer.sampleRate));
-    }
-
-    const source = this.ctx.createBufferSource();
-    source.buffer = slice;
-    const envelope = this.ctx.createGain();
-    envelope.gain.setValueAtTime(0, time);
-    envelope.gain.linearRampToValueAtTime(1, time + fade);
-    envelope.gain.setValueAtTime(1, time + sec);
-    envelope.gain.linearRampToValueAtTime(0, time + sec + fade);
-    source.connect(envelope);
-    envelope.connect(this.recordingVoices);
-    source.start(time);
+    if (!this.doc || this.mixer.muteRecording) return;
+    this.recording.schedule(this.doc, { measureIndex, startTime, secPerQuarter, fromBeat });
   }
 
   /**
@@ -1001,7 +775,7 @@ export class AudioEngine {
       const hitTime = measureStartTime + ev.startBeat * secPerQuarter;
 
       if (ev.kind === 'ghost') {
-        this.triggerGhostNote(hitTime, 0.55);
+        this.instruments?.playGhostNote(hitTime, 0.55);
         continue;
       }
 
@@ -1077,620 +851,35 @@ export class AudioEngine {
     velocity: number,
     slapped = false,
   ): void {
-    if (!this.doc || !this.bassVoices) return;
-    const { family } = this.doc.instrumentProfile;
-    // Chords share the headroom of a single note
-    const noteVelocity = velocity / Math.pow(midis.length, 0.25);
-    const strumSec = family === 'guitar' ? 0.012 : 0;
-
-    const isSlap = slapped && family === 'bass';
-    const { name } = isSlap ? SLAP_SOUND : LEAD_SOUNDS[this.doc.instrument];
-    const sound = this.leadSounds.get(name);
-    if (sound?.ready) {
-      try {
-        midis.forEach((note, idx) =>
-          sound.sf.start({
-            note,
-            time: time + idx * strumSec,
-            duration: durationSec,
-            velocity: Math.round(noteVelocity * 120),
-          }),
-        );
-        return;
-      } catch {
-        // fall through to synth
-      }
-    }
-
-    if (family === 'bass') {
-      midis.forEach((midi) => this.synthBassNote(midi, time, durationSec, noteVelocity, isSlap));
-      if (isSlap) this.synthSlapClick(time, noteVelocity);
-    } else {
-      this.synthChord(midis, family === 'guitar', time, durationSec, velocity * 1.6, this.bassVoices);
-    }
+    if (!this.doc) return;
+    const strike = { midis, time, durationSec, velocity };
+    this.instruments?.playLead(this.doc.instrumentProfile, strike, slapped);
   }
 
-  private synthBassNote(
-    midi: number,
-    time: number,
-    durationSec: number,
-    velocity: number,
-    slapped = false,
-  ): void {
-    if (!this.ctx || !this.bassVoices) return;
-
-    const ctx = this.ctx;
-    const freq = midiToFreq(midi);
-
-    const oscSub = ctx.createOscillator();
-    oscSub.type = 'triangle';
-    oscSub.frequency.setValueAtTime(freq, time);
-
-    const oscBody = ctx.createOscillator();
-    oscBody.type = 'sawtooth';
-    oscBody.frequency.setValueAtTime(freq, time);
-
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    // A slapped string hits the frets, and begins much brighter
-    filter.frequency.setValueAtTime(slapped ? 5200 : Math.min(1800, freq * 7.5), time);
-    filter.frequency.exponentialRampToValueAtTime(
-      Math.max(180, freq * (slapped ? 5 : 2.4)),
-      time + (slapped ? 0.09 : 0.14),
-    );
-    filter.Q.value = slapped ? 2.4 : 1.4;
-
-    const subGain = ctx.createGain();
-    subGain.gain.value = 0.72;
-    const bodyGain = ctx.createGain();
-    bodyGain.gain.value = slapped ? 0.6 : 0.34;
-
-    const amp = ctx.createGain();
-    const peak = 0.65 * velocity;
-    amp.gain.setValueAtTime(0.0001, time);
-    amp.gain.linearRampToValueAtTime(peak, time + 0.008);
-    amp.gain.exponentialRampToValueAtTime(peak * 0.68, time + Math.min(0.12, durationSec * 0.5));
-    amp.gain.setValueAtTime(peak * 0.62, time + Math.max(0.02, durationSec - 0.03));
-    amp.gain.exponentialRampToValueAtTime(0.0001, time + durationSec + 0.045);
-
-    oscSub.connect(subGain);
-    oscBody.connect(bodyGain);
-    subGain.connect(filter);
-    bodyGain.connect(filter);
-    filter.connect(amp);
-    amp.connect(this.bassVoices);
-
-    oscSub.start(time);
-    oscBody.start(time);
-    oscSub.stop(time + durationSec + 0.06);
-    oscBody.stop(time + durationSec + 0.06);
+  private findCurrentSpan(): MeasureSpan | undefined {
+    return this.ctx ? currentSpan(this.spans, this.ctx.currentTime) : undefined;
   }
 
-  /** The string against the frets, at the instant of a slap. */
-  private synthSlapClick(time: number, velocity: number): void {
-    if (!this.ctx || !this.bassVoices || !this.noiseBuffer) return;
-    const src = this.ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'highpass';
-    filter.frequency.setValueAtTime(2200, time);
-    const amp = this.ctx.createGain();
-    amp.gain.setValueAtTime(0.16 * velocity, time);
-    amp.gain.exponentialRampToValueAtTime(0.0001, time + 0.02);
-    src.connect(filter);
-    filter.connect(amp);
-    amp.connect(this.bassVoices);
-    src.start(time);
-    src.stop(time + 0.03);
-  }
-
-  private triggerGhostNote(time: number, velocity: number): void {
-    if (!this.ctx || !this.bassVoices || !this.noiseBuffer) return;
-    const ctx = this.ctx;
-
-    const src = ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
-
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(240, time);
-    filter.Q.value = 2.2;
-
-    const amp = ctx.createGain();
-    amp.gain.setValueAtTime(0.0001, time);
-    amp.gain.linearRampToValueAtTime(0.42 * velocity, time + 0.004);
-    amp.gain.exponentialRampToValueAtTime(0.0001, time + 0.055);
-
-    src.connect(filter);
-    filter.connect(amp);
-    amp.connect(this.bassVoices);
-
-    src.start(time);
-    src.stop(time + 0.07);
-  }
-
-  private triggerCompChord(
-    instrument: CompInstrument,
-    midis: number[],
-    time: number,
-    durationSec: number,
-    velocity: number,
-  ): void {
-    const output = this.compVoices;
-    if (!this.ctx || !output || midis.length === 0) return;
-
-    const isGuitar = instrument === 'acoustic_guitar';
-    const sf = isGuitar ? this.guitarSf : this.rhodesSf;
-    const sfReady = isGuitar ? this.guitarSfReady : this.rhodesSfReady;
-
-    if (sf && sfReady) {
-      try {
-        midis.forEach((midi, idx) => {
-          const strumOffset = isGuitar ? idx * 0.014 : idx * 0.004;
-          sf.start({
-            note: midi,
-            time: time + strumOffset,
-            duration: durationSec,
-            velocity: Math.round(velocity * 88),
-          });
-        });
-        return;
-      } catch {
-        // fall through to synth
-      }
-    }
-    this.synthChord(midis, isGuitar, time, durationSec, velocity, output);
-  }
-
-  private synthChord(
-    midis: number[],
-    isGuitar: boolean,
-    time: number,
-    durationSec: number,
-    velocity: number,
-    output: GainNode,
-  ): void {
-    if (!this.ctx) return;
-    const ctx = this.ctx;
-    const perNoteGain = (0.32 / Math.sqrt(midis.length)) * velocity;
-
-    midis.forEach((midi, idx) => {
-      const noteTime = time + (isGuitar ? idx * 0.015 : idx * 0.004);
-      const freq = midiToFreq(midi);
-
-      const osc = ctx.createOscillator();
-      osc.type = isGuitar ? 'triangle' : 'sine';
-      osc.frequency.setValueAtTime(freq, noteTime);
-
-      const harmonic = ctx.createOscillator();
-      harmonic.type = isGuitar ? 'sawtooth' : 'sine';
-      harmonic.frequency.setValueAtTime(freq * (isGuitar ? 2 : 3), noteTime);
-
-      const harmGain = ctx.createGain();
-      harmGain.gain.setValueAtTime(isGuitar ? 0.25 : 0.16, noteTime);
-      harmGain.gain.exponentialRampToValueAtTime(0.001, noteTime + (isGuitar ? 0.18 : 0.25));
-
-      const filter = ctx.createBiquadFilter();
-      filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(isGuitar ? 2100 : 2600, noteTime);
-      filter.frequency.exponentialRampToValueAtTime(isGuitar ? 700 : 1100, noteTime + durationSec);
-
-      const amp = ctx.createGain();
-      amp.gain.setValueAtTime(0.0001, noteTime);
-      amp.gain.linearRampToValueAtTime(perNoteGain, noteTime + 0.01);
-      amp.gain.exponentialRampToValueAtTime(
-        perNoteGain * 0.45,
-        noteTime + Math.max(0.08, durationSec * 0.65),
-      );
-      amp.gain.exponentialRampToValueAtTime(0.0001, noteTime + durationSec + 0.08);
-
-      osc.connect(filter);
-      harmonic.connect(harmGain);
-      harmGain.connect(filter);
-      filter.connect(amp);
-      amp.connect(output);
-
-      osc.start(noteTime);
-      harmonic.start(noteTime);
-      osc.stop(noteTime + durationSec + 0.1);
-      harmonic.stop(noteTime + durationSec + 0.1);
+  /** Where the music is now. */
+  public getSnapshot(): PlaybackSnapshot {
+    return takeSnapshot({
+      status: this.status,
+      doc: this.doc,
+      loop: this.loop,
+      bpm: this.bpm,
+      effectiveBpm: this.getEffectiveBpm(),
+      timeScale: this.timeScale,
+      loopIteration: this.loopIteration,
+      soundfontStatus: this.instruments?.status ?? 'idle',
+      bassEventsOf: (measureIndex) => this.getMeasureBassEvents(measureIndex),
+      idle: {
+        measureIndex: this.idleMeasureIndex,
+        beat: this.idleBeat,
+        isPlaced: this.status === 'paused' || this.cue !== null,
+      },
+      now: this.ctx?.currentTime ?? null,
+      spans: this.spans,
+      nextMeasureIndex: this.nextMeasureIndex,
     });
   }
-
-  private findUpcomingChord(
-    measureIndex: number,
-    activeChord?: ChordSegment,
-  ): ChordSegment | undefined {
-    if (!this.doc || this.doc.measures.length === 0) return undefined;
-    const measure = this.doc.measures[measureIndex];
-    if (measure && activeChord) {
-      const idx = measure.chords.indexOf(activeChord);
-      if (idx >= 0 && idx + 1 < measure.chords.length) {
-        return measure.chords[idx + 1];
-      }
-    }
-
-    const startBound = this.loop.enabled ? this.loop.startMeasure : 0;
-    const endBound = this.loop.enabled
-      ? Math.min(this.loop.endMeasure, this.doc.measures.length - 1)
-      : this.doc.measures.length - 1;
-
-    const spanLen = Math.max(1, endBound - startBound + 1);
-    for (let step = 1; step <= spanLen; step++) {
-      const nextIdx =
-        measureIndex + step <= endBound
-          ? measureIndex + step
-          : startBound + ((measureIndex + step - startBound) % spanLen);
-      const m = this.doc.measures[nextIdx];
-      if (m && m.chords.length > 0) {
-        return m.chords[0];
-      }
-    }
-    return undefined;
-  }
-
-  private findCurrentSpan(): ScheduledMeasureSpan | undefined {
-    if (!this.ctx) return undefined;
-    const now = this.ctx.currentTime;
-    return this.spans.find((s) => now >= s.startTime && now < s.endTime) ?? this.spans[0];
-  }
-
-  /** Index, in the live document, of the measure that follows the given span. */
-  private getUpcomingMeasureIndex(span: ScheduledMeasureSpan): number {
-    return this.spans[this.spans.indexOf(span) + 1]?.measureIndex ?? this.nextMeasureIndex;
-  }
-
-  public getSnapshot(): PlaybackSnapshot {
-    const effectiveBpm = Math.round(this.getEffectiveBpm());
-    if (!this.doc) {
-      return {
-        status: this.status,
-        isCountingIn: false,
-        countInBeat: 0,
-        currentMeasureIndex: 0,
-        currentBeat: 0,
-        activeEventId: null,
-        activeEvent: null,
-        activeLeftEvent: null,
-        nextEvent: null,
-        activeChord: undefined,
-        nextChord: undefined,
-        isApproachingNextChord: false,
-        currentBpm: this.bpm,
-        effectiveBpm,
-        timeScale: this.timeScale,
-        loopIteration: this.loopIteration,
-        soundfontStatus: this.soundfontStatus,
-      };
-    }
-
-    if (this.status !== 'playing' || !this.ctx) {
-      const mIdx = Math.max(0, Math.min(this.doc.measures.length - 1, this.idleMeasureIndex));
-      const measure = this.doc.measures[mIdx];
-      const activeChord = findActiveChord(measure?.chords ?? [], this.idleBeat);
-      const nextChord = this.findUpcomingChord(mIdx, activeChord);
-      const bassEvents = this.getMeasureBassEvents(mIdx);
-      const isPlaced = this.status === 'paused' || this.cue !== null;
-      const activeEvent = isPlaced ? findActiveEvent(bassEvents, this.idleBeat) : null;
-      const nextEvent = findNextPlayableNoteEvent(
-        this.doc,
-        (idx) => this.getMeasureBassEvents(idx),
-        mIdx,
-        this.idleBeat,
-        activeEvent,
-        this.loop,
-        { isBeforeMeasureStart: !isPlaced },
-      );
-      return {
-        status: this.status,
-        isCountingIn: false,
-        countInBeat: 0,
-        currentMeasureIndex: mIdx,
-        currentBeat: this.idleBeat,
-        activeEventId: activeEvent?.id ?? null,
-        activeEvent,
-        activeLeftEvent: isPlaced
-          ? findActiveEvent(measure?.leftEvents ?? [], this.idleBeat)
-          : null,
-        nextEvent,
-        activeChord,
-        nextChord,
-        isApproachingNextChord: false,
-        currentBpm: this.bpm,
-        effectiveBpm,
-        timeScale: this.timeScale,
-        loopIteration: this.loopIteration,
-        soundfontStatus: this.soundfontStatus,
-      };
-    }
-
-    const now = this.ctx.currentTime;
-    const span = this.findCurrentSpan();
-
-    if (!span) {
-      const mIdx = this.nextMeasureIndex;
-      const measure = this.doc.measures[mIdx];
-      const activeChord = measure?.chords[0];
-      const nextEvent = findNextPlayableNoteEvent(
-        this.doc,
-        (idx) => this.getMeasureBassEvents(idx),
-        mIdx,
-        0,
-        null,
-        this.loop,
-        { isBeforeMeasureStart: true },
-      );
-      return {
-        status: this.status,
-        isCountingIn: false,
-        countInBeat: 0,
-        currentMeasureIndex: mIdx,
-        currentBeat: 0,
-        activeEventId: null,
-        activeEvent: null,
-        activeLeftEvent: null,
-        nextEvent,
-        activeChord,
-        nextChord: this.findUpcomingChord(mIdx, activeChord),
-        isApproachingNextChord: false,
-        currentBpm: this.bpm,
-        effectiveBpm,
-        timeScale: this.timeScale,
-        loopIteration: this.loopIteration,
-        soundfontStatus: this.soundfontStatus,
-      };
-    }
-
-    const elapsedSec = Math.max(0, now - span.startTime);
-    const beatInMeasure = Math.min(
-      span.quarterBeats - 0.0001,
-      Math.max(span.fromBeat, elapsedSec * (span.effectiveBpm / 60)),
-    );
-
-    if (span.isCountIn) {
-      const beatNum = Math.floor(beatInMeasure / this.doc.time.beatUnitQuarter) + 1;
-      const upcomingMeasure = this.doc.measures[span.measureIndex];
-      const activeChord = upcomingMeasure?.chords[0];
-      const nextEvent = findNextPlayableNoteEvent(
-        this.doc,
-        (idx) => this.getMeasureBassEvents(idx),
-        span.measureIndex,
-        0,
-        null,
-        this.loop,
-        { isBeforeMeasureStart: true },
-      );
-      return {
-        status: this.status,
-        isCountingIn: true,
-        countInBeat: Math.max(1, Math.min(this.doc.time.numerator, beatNum)),
-        currentMeasureIndex: span.measureIndex,
-        currentBeat: 0,
-        activeEventId: null,
-        activeEvent: null,
-        activeLeftEvent: null,
-        nextEvent,
-        activeChord,
-        nextChord: this.findUpcomingChord(span.measureIndex, activeChord),
-        isApproachingNextChord: true,
-        currentBpm: span.bpm,
-        effectiveBpm: Math.round(span.effectiveBpm),
-        timeScale: span.timeScale,
-        loopIteration: span.loopIteration,
-        soundfontStatus: this.soundfontStatus,
-      };
-    }
-
-    // After a live document swap the sounding measure still comes from the previous document
-    const isStaleSpan = span.doc !== this.doc;
-    const upcomingIndex = isStaleSpan ? this.getUpcomingMeasureIndex(span) : span.measureIndex;
-    const chords = span.doc.measures[span.measureIndex]?.chords ?? [];
-    const bassEvents = isStaleSpan
-      ? span.bassEvents
-      : this.getMeasureBassEvents(span.measureIndex);
-    const activeEvent = findActiveEvent(bassEvents, beatInMeasure);
-    const nextEvent = findNextPlayableNoteEvent(
-      this.doc,
-      (idx) => this.getMeasureBassEvents(idx),
-      upcomingIndex,
-      isStaleSpan ? 0 : beatInMeasure,
-      isStaleSpan ? null : activeEvent,
-      this.loop,
-      { isBeforeMeasureStart: isStaleSpan },
-    );
-    const activeChord = findActiveChord(chords, beatInMeasure);
-    const nextChord = isStaleSpan
-      ? (chords[activeChord ? chords.indexOf(activeChord) + 1 : 0] ??
-        this.doc.measures[upcomingIndex]?.chords[0])
-      : this.findUpcomingChord(span.measureIndex, activeChord);
-
-    let isApproachingNextChord = false;
-    if (activeChord && nextChord && nextChord.symbol !== activeChord.symbol) {
-      const chordEndBeat = activeChord.startBeat + activeChord.durationBeats;
-      const anticipationWindow = Math.min(1.0, activeChord.durationBeats * 0.4);
-      isApproachingNextChord = beatInMeasure >= chordEndBeat - anticipationWindow - EPSILON;
-    }
-
-    return {
-      status: this.status,
-      isCountingIn: false,
-      countInBeat: 0,
-      currentMeasureIndex: span.measureIndex,
-      currentBeat: beatInMeasure,
-      activeEventId: activeEvent?.id ?? null,
-      activeEvent,
-      activeLeftEvent: findActiveEvent(
-        span.doc.measures[span.measureIndex]?.leftEvents ?? [],
-        beatInMeasure,
-      ),
-      nextEvent,
-      activeChord,
-      nextChord,
-      isApproachingNextChord,
-      currentBpm: span.bpm,
-      effectiveBpm: Math.round(span.effectiveBpm),
-      timeScale: span.timeScale,
-      loopIteration: span.loopIteration,
-      soundfontStatus: this.soundfontStatus,
-    };
-  }
-}
-
-function isPlayableNote(ev: ResolvedNoteEvent): boolean {
-  return ev.kind === 'note' && ev.midi !== undefined;
-}
-
-/**
- * Finds the next bass note to be attacked on the fretboard, skipping rests,
- * ghost notes, and tied continuations of the currently sustained note, while
- * respecting loop bounds across measures.
- */
-export function findNextPlayableNoteEvent(
-  doc: EpartDocument,
-  getMeasureEvents: (measureIndex: number) => ResolvedNoteEvent[],
-  measureIndex: number,
-  beat: number,
-  activeEvent: ResolvedNoteEvent | null,
-  loop: LoopConfig,
-  options?: { isBeforeMeasureStart?: boolean },
-): ResolvedNoteEvent | null {
-  const totalMeasures = doc.measures.length;
-  if (totalMeasures === 0) return null;
-
-  const safeMeasureIdx = Math.max(0, Math.min(totalMeasures - 1, measureIndex));
-  const currentEvents = getMeasureEvents(safeMeasureIdx);
-
-  let carriesTieAcrossBarline = false;
-  let tiedMidi: number | undefined;
-
-  if (options?.isBeforeMeasureStart) {
-    for (const ev of currentEvents) {
-      if (isPlayableNote(ev)) return ev;
-    }
-  } else if (activeEvent) {
-    const activeIdx = currentEvents.findIndex((e) => e.id === activeEvent.id);
-    if (activeIdx >= 0) {
-      let cursor = activeIdx;
-      if (activeEvent.kind === 'note' && activeEvent.midi !== undefined) {
-        while (
-          currentEvents[cursor].tie &&
-          cursor + 1 < currentEvents.length &&
-          currentEvents[cursor + 1].kind === 'note' &&
-          currentEvents[cursor + 1].midi === activeEvent.midi
-        ) {
-          cursor += 1;
-        }
-        if (cursor === currentEvents.length - 1 && currentEvents[cursor].tie) {
-          carriesTieAcrossBarline = true;
-          tiedMidi = activeEvent.midi;
-        }
-      }
-
-      for (let i = cursor + 1; i < currentEvents.length; i++) {
-        if (isPlayableNote(currentEvents[i])) {
-          return currentEvents[i];
-        }
-      }
-    }
-  } else {
-    for (const ev of currentEvents) {
-      if (ev.startBeat >= beat - EPSILON && isPlayableNote(ev)) {
-        return ev;
-      }
-    }
-  }
-
-  // Scan subsequent measures respecting loop boundaries
-  const candidateMeasures: number[] = [];
-  if (loop.enabled) {
-    const startBound = Math.max(0, Math.min(totalMeasures - 1, loop.startMeasure));
-    const endBound = Math.max(startBound, Math.min(totalMeasures - 1, loop.endMeasure));
-    if (safeMeasureIdx >= startBound && safeMeasureIdx <= endBound) {
-      const spanLen = endBound - startBound + 1;
-      for (let step = 1; step <= spanLen; step++) {
-        const nextIdx =
-          safeMeasureIdx + step <= endBound
-            ? safeMeasureIdx + step
-            : startBound + ((safeMeasureIdx + step - startBound) % spanLen);
-        candidateMeasures.push(nextIdx);
-      }
-    } else {
-      for (let idx = safeMeasureIdx + 1; idx < totalMeasures; idx++) {
-        candidateMeasures.push(idx);
-      }
-    }
-  } else {
-    for (let idx = safeMeasureIdx + 1; idx < totalMeasures; idx++) {
-      candidateMeasures.push(idx);
-    }
-  }
-
-  for (const nextIdx of candidateMeasures) {
-    const evts = getMeasureEvents(nextIdx);
-    if (evts.length === 0) {
-      carriesTieAcrossBarline = false;
-      continue;
-    }
-
-    let startIdx = 0;
-    if (
-      carriesTieAcrossBarline &&
-      tiedMidi !== undefined &&
-      evts[0].kind === 'note' &&
-      evts[0].midi === tiedMidi
-    ) {
-      let cursor = 0;
-      while (
-        evts[cursor].tie &&
-        cursor + 1 < evts.length &&
-        evts[cursor + 1].kind === 'note' &&
-        evts[cursor + 1].midi === tiedMidi
-      ) {
-        cursor += 1;
-      }
-      carriesTieAcrossBarline = cursor === evts.length - 1 && evts[cursor].tie;
-      startIdx = cursor + 1;
-    } else {
-      carriesTieAcrossBarline = false;
-    }
-
-    for (let i = startIdx; i < evts.length; i++) {
-      if (isPlayableNote(evts[i])) {
-        return evts[i];
-      }
-    }
-  }
-
-  return null;
-}
-
-function findActiveEvent(
-  events: ResolvedNoteEvent[],
-  beat: number,
-): ResolvedNoteEvent | null {
-  for (const ev of events) {
-    if (
-      beat >= ev.startBeat - EPSILON &&
-      beat < ev.startBeat + ev.durationBeats - EPSILON
-    ) {
-      return ev;
-    }
-  }
-  return null;
-}
-
-function findActiveChord(
-  chords: ChordSegment[],
-  beat: number,
-): ChordSegment | undefined {
-  if (chords.length === 0) return undefined;
-  for (const seg of chords) {
-    if (
-      beat >= seg.startBeat - EPSILON &&
-      beat < seg.startBeat + seg.durationBeats - EPSILON
-    ) {
-      return seg;
-    }
-  }
-  return chords[chords.length - 1];
 }

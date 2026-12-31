@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { validateEpartYaml, type EpartDocument } from '@epart/core';
-import { beatLabel, findTriplets, layoutScoreRows, showsAsChart, tickAtX, xAtTick } from './score-layout';
+import {
+  beatLabel,
+  chordIndexAt,
+  cursorX,
+  findTriplets,
+  layoutScoreRows,
+  showsAsChart,
+  tickAtX,
+  xAtTick,
+} from './score-layout';
 import type { ScaffoldingSettings } from './types/studies';
 
 const SHOW_ALL: ScaffoldingSettings = {
@@ -117,5 +126,44 @@ describe('findTriplets', () => {
     expect(findTriplets(study('bass_4_eadg', 'C2/4@A3 C2@A3 C2/2@A3', 1).measures[0].events)).toEqual([]);
     const triplet = { denom: 8, dotted: false, triplet: true, beats: 1 / 3, raw: '/8t' } as const;
     expect(findTriplets([{ duration: triplet }, { duration: triplet }])).toEqual([]);
+  });
+});
+
+describe('what the music points at in a measure', () => {
+  const drawn = { noteStartX: 50, noteEndX: 250, eventPositions: { right: 120, left: 90 } };
+  const { measures } = study('piano_88', 'C3/1', 1);
+  const now = {
+    status: 'playing' as const,
+    currentBeat: 1,
+    activeEventId: null as string | null,
+    activeLeftEvent: null as (typeof measures)[0]['events'][0] | null,
+  };
+
+  it('is the note being played, or the place of the beat when there is none', () => {
+    expect(cursorX(now, drawn, 4)).toBe(100);
+    expect(cursorX({ ...now, currentBeat: 9 }, drawn, 4)).toBe(250);
+    // It waits on the note, instead of moving on every frame
+    expect(cursorX({ ...now, activeEventId: 'right' }, drawn, 4)).toBe(120);
+    expect(cursorX({ ...now, currentBeat: 3, activeEventId: 'right' }, drawn, 4)).toBe(120);
+    expect(cursorX({ ...now, activeEventId: 'elsewhere' }, drawn, 4)).toBe(100);
+    // With two hands, the one furthest ahead
+    const activeLeftEvent = { ...measures[0].events[0], id: 'left' };
+    expect(cursorX({ ...now, activeLeftEvent }, drawn, 4)).toBe(90);
+    expect(cursorX({ ...now, activeEventId: 'right', activeLeftEvent }, drawn, 4)).toBe(120);
+  });
+
+  it('is only a note that was picked while the music is not playing', () => {
+    expect(cursorX({ ...now, status: 'stopped' }, drawn, 4)).toBeNull();
+    expect(cursorX({ ...now, status: 'paused', activeEventId: 'right' }, drawn, 4)).toBe(120);
+  });
+
+  it('is the chord of the beat', () => {
+    const chords = [0, 2].map((startBeat) => ({
+      ...measures[0].chords[0],
+      startBeat,
+      durationBeats: 2,
+    }));
+    expect([0, 1.9, 2, 3.9, 4].map((beat) => chordIndexAt(chords, beat))).toEqual([0, 0, 1, 1, -1]);
+    expect(chordIndexAt([], 0)).toBe(-1);
   });
 });

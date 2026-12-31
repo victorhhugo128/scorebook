@@ -4,6 +4,7 @@ import {
   validateEpartYaml,
   type ValidationIssue,
 } from '@epart/core';
+import type { MeasureRange } from '../src/parts';
 import { converseUntilValid, reviewValidation, splitReply, type SendMessage } from './study-generator';
 
 export const MAX_HISTORY_TURNS = 12;
@@ -12,12 +13,6 @@ const MAX_TURN_CHARS = 4000;
 export interface ChatTurn {
   role: 'user' | 'assistant';
   text: string;
-}
-
-/** Measures being edited, 0-based and inclusive. */
-export interface MeasureRange {
-  start: number;
-  end: number;
 }
 
 export interface StudyEdit {

@@ -16,7 +16,6 @@ import {
   type ProgressionPresetCategory,
   type ProgressionPresetInfo,
 } from '@epart/core';
-import type { SaveStudyResponse } from '../hooks/useStudies';
 import { formatKey } from '../library';
 import {
   buildLabDocument,
@@ -32,6 +31,7 @@ import {
   type LabSound,
   type LiveLabState,
 } from '../live-lab';
+import type { StudyResult } from '../studies-api';
 import { Icon } from './Icon';
 import { Popover } from './Popover';
 
@@ -50,7 +50,7 @@ export interface LiveLabProps {
   /** YAML of what is playing right now. */
   yaml: string;
   /** Saves what is playing; undefined when there is no local server to write files. */
-  onSave?: (title: string) => Promise<SaveStudyResponse>;
+  onSave?: (title: string) => Promise<StudyResult>;
   /** Score and fretboard of the current progression. */
   children: React.ReactNode;
 }
@@ -205,7 +205,7 @@ export const LiveLab: React.FC<LiveLabProps> = ({
     const result = await onSave(saveName?.trim() || current.title);
     setSaving(false);
     // Success is announced by the notice every change in data/studies/ gets
-    setSaveError(result.ok ? null : (result.error ?? 'Não foi possível salvar.'));
+    setSaveError(result.ok ? null : result.error);
     if (result.ok) setSaveName(null);
   };
 

@@ -9,11 +9,12 @@ import {
   AudioEngine,
   type LoopConfig,
   type MixerState,
-  type PlaybackSnapshot,
+  type PlaybackStatus,
   type PlayOptions,
   type RampConfig,
 } from '../audio/AudioEngine';
 import { changeSettings } from '../practice-data';
+import { createPlaybackStore, type PlaybackStore } from '../playback-store';
 import { practiceStore } from '../practice-store';
 import {
   applyStored,
@@ -21,6 +22,7 @@ import {
   defaultSettings,
   type StudySettings,
 } from '../study-settings';
+import { usePlaybackValue } from './usePlaybackValue';
 
 const COUNT_IN_STORAGE_KEY = 'epart-count-in-v1';
 
@@ -44,7 +46,10 @@ export interface UsePlaybackOptions {
 }
 
 export interface UsePlaybackReturn {
-  snapshot: PlaybackSnapshot;
+  /** Where the music is, for each component to follow only what it shows. */
+  store: PlaybackStore;
+  /** Changes only when the music starts, pauses or stops, never on every frame. */
+  status: PlaybackStatus;
   bpm: number;
   setBpm: (bpm: number) => void;
   timeScale: TimeScaleMultiplier;
@@ -94,6 +99,7 @@ export function usePlayback(
   options: UsePlaybackOptions = {},
 ): UsePlaybackReturn {
   const engineRef = useRef<AudioEngine | null>(null);
+  const storeRef = useRef<PlaybackStore | null>(null);
   const onLoopWrapRef = useRef(options.onLoopWrap);
   onLoopWrapRef.current = options.onLoopWrap;
 
@@ -116,25 +122,6 @@ export function usePlayback(
     targetBpm: 120,
   });
   const [mixer, setMixerState] = useState<MixerState>(DEFAULT_MIXER);
-  const [snapshot, setSnapshot] = useState<PlaybackSnapshot>({
-    status: 'stopped',
-    isCountingIn: false,
-    countInBeat: 0,
-    currentMeasureIndex: 0,
-    currentBeat: 0,
-    activeEventId: null,
-    activeEvent: null,
-    activeLeftEvent: null,
-    nextEvent: null,
-    activeChord: undefined,
-    nextChord: undefined,
-    isApproachingNextChord: false,
-    currentBpm: 80,
-    effectiveBpm: 80,
-    timeScale: 1,
-    loopIteration: 1,
-    soundfontStatus: 'idle',
-  });
 
   // Only called by the player's own changes: the tempo a ramp reaches is not a setting
   const rememberRef = useRef<(changed: Partial<StudySettings>) => void>(() => {});
@@ -147,21 +134,22 @@ export function usePlayback(
   };
 
   // Lazily instantiate engine once
-  if (!engineRef.current) {
-    engineRef.current = new AudioEngine({
+  if (!engineRef.current || !storeRef.current) {
+    const engine = new AudioEngine({
       onBpmChange: (nextBpm) => {
         setBpmState(nextBpm);
       },
-      onStatusChange: () => {
-        if (engineRef.current) {
-          setSnapshot(engineRef.current.getSnapshot());
-        }
-      },
+      onStatusChange: () => store.refresh(),
       onLoopWrap: (iteration) => {
         onLoopWrapRef.current?.(iteration);
       },
     });
+    const store = createPlaybackStore(() => engine.getSnapshot());
+    engineRef.current = engine;
+    storeRef.current = store;
   }
+  const store = storeRef.current;
+  const status = usePlaybackValue(store, (now) => now.status);
 
   const lastStudyKeyRef = useRef<string>('');
 
@@ -258,28 +246,9 @@ export function usePlayback(
       engine.setGuideBassMode(guideBassMode);
     }
 
-    setSnapshot(engine.getSnapshot());
+    store.refresh();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc, studyKey]);
-
-  // requestAnimationFrame loop while playing for smooth 60fps cursor & fretboard sync
-  useEffect(() => {
-    if (snapshot.status !== 'playing') return;
-    let rafId = 0;
-
-    const tick = () => {
-      if (engineRef.current) {
-        const next = engineRef.current.getSnapshot();
-        setSnapshot(next);
-        if (next.status === 'playing') {
-          rafId = window.requestAnimationFrame(tick);
-        }
-      }
-    };
-
-    rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [snapshot.status]);
 
   const setBpm = useCallback((nextBpm: number) => {
     setBpmState(nextBpm);
@@ -290,10 +259,8 @@ export function usePlayback(
   const setTimeScale = useCallback((scale: TimeScaleMultiplier) => {
     setTimeScaleState(scale);
     engineRef.current?.setTimeScale(scale);
-    if (engineRef.current) {
-      setSnapshot(engineRef.current.getSnapshot());
-    }
-  }, []);
+    store.refresh();
+  }, [store]);
 
   const setCountIn = useCallback((enabled: boolean) => {
     preferredRef.current.countIn = enabled;
@@ -363,22 +330,22 @@ export function usePlayback(
     const engine = engineRef.current;
     if (!engine) return;
     engine.play(fromMeasure, playOptions);
-    setSnapshot(engine.getSnapshot());
-  }, []);
+    store.refresh();
+  }, [store]);
 
   const pause = useCallback(() => {
     const engine = engineRef.current;
     if (!engine) return;
     engine.pause();
-    setSnapshot(engine.getSnapshot());
-  }, []);
+    store.refresh();
+  }, [store]);
 
   const stop = useCallback(() => {
     const engine = engineRef.current;
     if (!engine) return;
     engine.stop();
-    setSnapshot(engine.getSnapshot());
-  }, []);
+    store.refresh();
+  }, [store]);
 
   const togglePlayPause = useCallback(() => {
     const engine = engineRef.current;
@@ -388,18 +355,19 @@ export function usePlayback(
     } else {
       engine.play();
     }
-    setSnapshot(engine.getSnapshot());
-  }, []);
+    store.refresh();
+  }, [store]);
 
   const seekMeasure = useCallback((measureIndex: number, beat?: number) => {
     const engine = engineRef.current;
     if (!engine) return;
     engine.seekMeasure(measureIndex, beat);
-    setSnapshot(engine.getSnapshot());
-  }, []);
+    store.refresh();
+  }, [store]);
 
   return {
-    snapshot,
+    store,
+    status,
     bpm,
     setBpm,
     timeScale,

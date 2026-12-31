@@ -94,7 +94,7 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
   - 8 temas prontos: cinco escuros (**Vaporwave Dark**, o padrão, Jazz Club, Studio Slate, Bossa Forest e Midnight Ocean) e três claros (Light Paper, Real Book Vintage e Nord Frost), com troca instantânea no menu do topo e persistência em `localStorage`.
 - **Motor de Áudio & Ferramentas de Prática:**
   - Scheduler Web Audio com *lookahead* preciso e sincronização visual via `requestAnimationFrame`.
-  - Timbres SoundFont via `smplr` (baixo, guitarra, violão, piano e Rhodes) com **fallback sintetizado offline** automático (baixo com fundamental firme até `B0`, Rhodes/Violão e bateria sintetizada).
+  - Timbres SoundFont via `smplr` (baixo, guitarra, violão, piano e Rhodes) com **fallback sintetizado offline** automático (baixo com fundamental firme até `B0`, Rhodes/Violão e bateria sintetizada). Se a internet voltar, os timbres são buscados de novo no próximo play.
   - **Mixer:** volume + *Mute* independentes para **Instrumento**, **Harmonia** (Rhodes/Violão), **Ritmo** (bateria/metrônomo) e, nas músicas transcritas, **Gravação**.
   - **Ferramentas de treino:** atalho `Espaço` (Play/Pause; `Shift + Espaço` pula a contagem), controle de BPM (40%–150%) e **Loop de compassos** sempre à mão; no painel `Treino`, **Contagem inicial (*count-in*)** de 1 compasso, metade/dobro do tempo, modo de ritmo e **Rampa de BPM** (`+N BPM` automático a cada volta do loop até o alvo).
 - **Treino de ouvido:**
