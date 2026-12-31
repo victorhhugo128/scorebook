@@ -82,6 +82,12 @@ describe('practice streak', () => {
     expect(streak(1, 2)).toBe(2);
     expect(streak(2, 3)).toBe(0);
   });
+
+  it('leaves out a day without any practice time, as the charts do', () => {
+    const played = session('a', at(1), 60);
+    expect(practiceStreak(byId(session('a', at(0), 0, { maxBpm: 240 }), played), now)).toBe(1);
+    expect(practiceStreak(byId(session('a', at(0), 0, { maxBpm: 240 })), now)).toBe(0);
+  });
 });
 
 describe('tempo history', () => {
