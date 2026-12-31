@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import { Command } from 'commander';
+import { Command, InvalidArgumentError } from 'commander';
 import { INSTRUMENT_IDS, type BackingStyle, type CompInstrument, type InstrumentId } from '@epart/core';
 import {
   runFromChordsCommand,
@@ -7,6 +7,18 @@ import {
   runMidiInspectCommand,
   runValidateCommand,
 } from './commands.js';
+
+const wholeFrom = (lowest: number) => (text: string) => {
+  const value = Number(text.trim() || Number.NaN);
+  if (Number.isInteger(value) && value >= lowest) return value;
+  throw new InvalidArgumentError(`Expected a whole number from ${lowest} up.`);
+};
+
+function parseBpm(text: string): number {
+  const value = Number(text.trim() || Number.NaN);
+  if (Number.isFinite(value) && value > 0) return value;
+  throw new InvalidArgumentError('Expected a number above zero.');
+}
 
 const program = new Command();
 
@@ -50,7 +62,7 @@ program
     'pop_rock',
   )
   .option('--comp <comp>', 'Instrumento harmônico (rhodes | acoustic_guitar | none)')
-  .option('--tempo <bpm>', 'Andamento padrão em BPM', (v) => Number.parseInt(v, 10), 90)
+  .option('--tempo <bpm>', 'Andamento padrão em BPM', parseBpm, 90)
   .option('--time <sig>', 'Fórmula de compasso (ex.: 4/4, 3/4, 6/8)', '4/4')
   .option('--title <title>', 'Título do estudo')
   .option('--out <file>', 'Salva o .epart.yaml no caminho informado, se ainda não existir')
@@ -84,8 +96,8 @@ program
   .command('midi-inspect')
   .description('Inspeciona um arquivo .mid e gera resumo compacto de faixas, acordes e linha de baixo')
   .argument('<file>', 'Caminho do arquivo .mid')
-  .option('--track <n>', 'Índice (0-based) da faixa de baixo', (v) => Number.parseInt(v, 10))
-  .option('--max-measures <n>', 'Limita a quantidade de compassos', (v) => Number.parseInt(v, 10))
+  .option('--track <n>', 'Índice (0-based) da faixa de baixo', wholeFrom(0))
+  .option('--max-measures <n>', 'Limita a quantidade de compassos', wholeFrom(1))
   .option('--out <file>', 'Salva o resumo no arquivo informado, se ainda não existir')
   .option('--force', 'Com --out, sobrescreve o arquivo se ele já existir')
   .option('--json', 'Retorna resultado em JSON estruturado')

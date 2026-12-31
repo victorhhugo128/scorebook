@@ -200,6 +200,35 @@ describe('the epart program', () => {
     }
   });
 
+  it('refuses numbers it cannot use', async () => {
+    const midi = makeMidi(makeTempDir());
+    for (const args of [
+      ['midi-inspect', midi, '--track', 'abc'],
+      ['midi-inspect', midi, '--track', '-1'],
+      ['midi-inspect', midi, '--track', '0.5'],
+      ['midi-inspect', midi, '--max-measures', 'abc'],
+      ['midi-inspect', midi, '--max-measures', '-1'],
+      ['midi-inspect', midi, '--max-measures', '0'],
+      ['from-chords', '| Dm7 |', '--tempo', 'abc'],
+      ['from-chords', '| Dm7 |', '--tempo', '90bpm'],
+      ['from-chords', '| Dm7 |', '--tempo', '0'],
+    ]) {
+      const { exitCode, stdout, stderr } = await runCli(...args);
+      expect([args, exitCode, stdout]).toEqual([args, 1, '']);
+      expect(stderr).toContain(`option '${args[2]}`);
+    }
+    const exact = await runCli('from-chords', '| Dm7 |', '--tempo', '92.5');
+    expect(exact.stdout).toContain('default: 92.5');
+  });
+
+  it('does not inspect another track when the one asked for does not exist', async () => {
+    const midi = makeMidi(makeTempDir());
+    const missing = await runCli('midi-inspect', midi, '--track', '99');
+    expect(missing).toMatchObject({ exitCode: 1, stdout: '' });
+    expect(missing.stderr).toContain('0 (Bass)');
+    expect((await runCli('midi-inspect', midi, '--track', '0')).exitCode).toBe(0);
+  });
+
   it('has a file for npx to link that is there before the build', () => {
     const cli = fileURLToPath(new URL('..', import.meta.url));
     const { bin } = JSON.parse(fs.readFileSync(path.join(cli, 'package.json'), 'utf8'));

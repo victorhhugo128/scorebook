@@ -260,6 +260,14 @@ export function runMidiInspectCommand(
     maxMeasures: options.maxMeasures,
   });
 
+  if (options.track !== undefined && !report.tracks[options.track]) {
+    const known = report.tracks.map(({ index, name }) => `${index} (${name})`).join(', ');
+    return {
+      exitCode: 1,
+      output: `Error: track ${options.track} not found. The file has: ${known || 'no tracks'}.`,
+    };
+  }
+
   const formatted = options.json
     ? JSON.stringify(report, null, 2)
     : formatMidiInspectionSummary(report);
