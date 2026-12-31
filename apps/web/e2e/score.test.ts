@@ -35,6 +35,20 @@ const THIRTY_SECONDS =
   'D#2@A6 F2@D3 C#2@A4 A1@E5 Ab2@D6 C#2@A4 D2@A5 G#1@E4 r F1@E1 A1@E5 E1@E0 B1@A2 C3@G5 E1@E0 G2@D5';
 const QUARTERS = 'D2/4@A5 E2@A7 D2 E2';
 
+const equal = (figure: string, count: number) => `G1/${figure}@E3${' B1@A2'.repeat(count - 1)}`;
+
+/** The music of a study in each time signature, and how many notes each beam joins. */
+const BEAMS: ReadonlyArray<readonly [time: string, measures: string[], expected: number[][]]> = [
+  ['3/8', [equal('8', 3), equal('16', 6)], [[3], [6]]],
+  ['6/8', [equal('8', 6), equal('16', 12), 'G1/4@E3 B1/8@A2 D2/4.@A5'], [[3, 3], [6, 6], []]],
+  ['9/8', [equal('8', 9)], [[3, 3, 3]]],
+  ['12/8', [equal('8', 12)], [[3, 3, 3, 3]]],
+  ['3/4', [equal('8', 6)], [[2, 2, 2]]],
+  ['4/4', [equal('8', 8), equal('16', 16), equal('8t', 12)], [[2, 2, 2, 2], [4, 4, 4, 4], [3, 3, 3, 3]]],
+  ['2/2', [equal('8', 8), equal('16', 16), 'G1/4@E3 B1/8@A2 B1 B1 B1 D2/4@A5'], [[4, 4], [8, 8], [2, 2]]],
+];
+const beamsId = (time: string) => `barras-${time.replace('/', '-')}`;
+
 let app: TestApp;
 let page: Page;
 let crashes: string[];
@@ -43,6 +57,9 @@ beforeAll(async () => {
   app = await startApp({
     semicolcheias: study({ key: 'G' }, times(6, SIXTEENTHS)),
     fusas: study({ key: 'Eb' }, [`chord: E7, notes: "${THIRTY_SECONDS}"`]),
+    ...Object.fromEntries(
+      BEAMS.map(([time, measures]) => [beamsId(time), study({ time }, measures)]),
+    ),
     simples: study({}, times(5, QUARTERS)),
     cheios: study({ key: 'E' }, [
       ...times(3, CHROMATIC),
@@ -54,6 +71,16 @@ beforeAll(async () => {
 });
 
 afterAll(() => app?.stop());
+
+/** How many notes each beam of a measure joins, in order. */
+const beams = (number: number) =>
+  measure(number).evaluate((el) => {
+    const stems = Array.from(el.querySelectorAll('.vf-stem'), (s) => s.getBoundingClientRect().x);
+    return Array.from(el.querySelectorAll('.vf-beam'), (beam) => {
+      const { left, right } = beam.getBoundingClientRect();
+      return new Set(stems.filter((x) => x > left - 2 && x < right + 2).map(Math.round)).size;
+    });
+  });
 
 const measure = (number: number) => page.locator(`.score-card [data-measure="${number - 1}"]`);
 
@@ -94,6 +121,15 @@ beforeEach(async () => {
 afterEach(async () => {
   await page.context().close();
   expect(crashes).toEqual([]);
+});
+
+describe('beams', () => {
+  it.each(BEAMS)('join the notes of each beat in %s', async (time, _, expected) => {
+    await open(beamsId(time));
+    for (const [idx, sizes] of expected.entries()) {
+      expect(await beams(idx + 1), `measure ${idx + 1}`).toEqual(sizes);
+    }
+  });
 });
 
 describe('spacing of the notes', () => {

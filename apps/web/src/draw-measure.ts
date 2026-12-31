@@ -7,6 +7,7 @@ import {
   Dot,
   Flow,
   Formatter,
+  Fraction,
   type RenderContext,
   Renderer,
   Stave,
@@ -157,20 +158,9 @@ function normalizeKeyForVexFlow(key?: string): string | null {
   return VALID_VEXFLOW_KEYS.has(candidate) ? candidate : null;
 }
 
-function durationToVex(denom: DurationDenom, dotted: boolean, isRest: boolean): string {
-  const baseMap: Record<DurationDenom, string> = {
-    1: 'w',
-    2: 'h',
-    4: 'q',
-    8: '8',
-    16: '16',
-    32: '32',
-  };
-  let dur = baseMap[denom] ?? 'q';
-  if (dotted) dur += 'd';
-  if (isRest) dur += 'r';
-  return dur;
-}
+/** In numbers: written as "q", a quarter would take the beam from the eighths beside it. */
+const durationToVex = (denom: DurationDenom, dotted: boolean, isRest: boolean): string =>
+  `${denom}${dotted ? 'd' : ''}${isRest ? 'r' : ''}`;
 
 function parsePitchParts(pitch: string): { letter: string; accidental: string; octave: number } | null {
   const match = /^([A-Ga-g])([#b]{0,2})(-?\d+)$/.exec(pitch.trim());
@@ -482,6 +472,14 @@ function linksOf(
   ];
 }
 
+/** How the notes are beamed: by the beat, which in 6/8, 9/8 and 12/8 is a dotted quarter. */
+function beaming({ numerator, denominator }: EpartDocument['time']) {
+  if (denominator >= 8 && numerator % 3 === 0) return { groups: [new Fraction(3, denominator)] };
+  // Four eighths together, but of the sixteenths only the first beam goes on
+  if (denominator === 2) return { groups: [new Fraction(1, 2)], secondary_breaks: '4' };
+  return { groups: [new Fraction(1, 4)] };
+}
+
 /** The notes of every staff, which share the accidentals already written in the measure. */
 function createParts(
   plan: Plan,
@@ -515,7 +513,7 @@ function createPart<S extends Stave, N extends DrawnNote>(
     (group) => new Tuplet(group.map((idx) => notes[idx]), { num_notes: 3, notes_occupied: 2 }),
   );
   // Before the notes are spaced, or each one would get room for a flag that is not drawn
-  const beams = stave instanceof TabStave ? [] : Beam.generateBeams(notes);
+  const beams = stave instanceof TabStave ? [] : Beam.generateBeams(notes, beaming(time));
   notes.forEach((note) => note.setStave(stave));
   const voice = new Voice({ num_beats: time.numerator, beat_value: time.denominator });
   voice.setStrict(false).addTickables(notes);
