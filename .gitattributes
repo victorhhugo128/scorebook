@@ -1,0 +1,2 @@
+# npm takes the CR out of the file when it links the command, and Git would call it a change
+packages/cli/bin/*.js text eol=lf
