@@ -10,7 +10,7 @@ import {
   type SubstituteGroup,
 } from '@epart/core';
 import type { LabComparison, LabSwap } from '../live-lab';
-import { POSITION_LABELS, positionLabel, voicingNotes } from '../voicing-text';
+import { bassLabel, POSITION_LABELS, positionLabel, voicingNotes } from '../voicing-text';
 import { Icon } from './Icon';
 
 export interface ChordCompareProps {
@@ -32,6 +32,8 @@ const GROUPS: ReadonlyArray<[SubstituteGroup, string]> = [
   ['diatonic', 'Do tom'],
   ['borrowed', 'Emprestados'],
   ['dominant', 'Dominantes'],
+  ['color', 'Outra cor'],
+  ['bass', 'Outro baixo'],
 ];
 
 const isSameSwap = (a: LabSwap | null, b: LabSwap) =>
@@ -181,14 +183,16 @@ export const ChordCompare: React.FC<ChordCompareProps> = ({
             found.length > 0 && (
               <div key={group} className="compare-group" role="group" aria-label={label}>
                 <span className="builder-label">{label}</span>
-                {found.map(({ symbol, roman }) => chip({ type: 'chord', symbol }, symbol, roman))}
+                {found.map(({ symbol, roman, bass }) =>
+                  chip({ type: 'chord', symbol }, symbol, bass ? bassLabel(bass) : roman),
+                )}
               </div>
             )
           );
         })}
         {hasComping && (
-          <div className="compare-group" role="group" aria-label="Mesmo acorde">
-            <span className="builder-label">Mesmo acorde</span>
+          <div className="compare-group" role="group" aria-label="Outra posição">
+            <span className="builder-label">Outra posição</span>
             {otherPositions(chord).map((position) =>
               chip({ type: 'position', position }, POSITION_LABELS[position]),
             )}

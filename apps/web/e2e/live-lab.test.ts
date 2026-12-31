@@ -266,6 +266,20 @@ describe('Toque Livre', () => {
       await expectPosition(page, /^6 \/ 6/);
     });
 
+    it('hears another bass and another color', async () => {
+      const played = chart().locator('[data-measure="2"] .backing-voicing');
+      await compare(3, 'Comparar C com…');
+      const before = await played.textContent();
+      await pick('C/E 3ª no baixo').click();
+      await version('B').click();
+      await expectChords(['F', 'G', 'C/E', 'F', 'Dm', 'G']);
+      expect(await played.textContent()).toBe(before);
+      expect(await guideBass().inputValue()).toBe('roots');
+
+      await pick(/^Csus4/).click();
+      await expectChords(['F', 'G', 'Csus4', 'F', 'Dm', 'G']);
+    });
+
     it('gives back the guide bass, unless the player picked another', async () => {
       await compare(3, 'Comparar C com…');
       await pick(/^Am/).click();

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { voiceInPosition } from '@epart/core';
-import { positionLabel, voicingNotes } from './voicing-text';
+import { bassLabel, positionLabel, voicingNotes } from './voicing-text';
 
 const chord = (symbol: string, midis: Array<[string, number]>) => ({
   symbol,
@@ -22,5 +22,14 @@ describe('text of the voicings', () => {
       'Ré embaixo',
     );
     expect(positionLabel(chord('C', []))).toBeNull();
+  });
+
+  it('tells what is at the bass', () => {
+    expect(['1P', '3m', '5d', '7M'].map(bassLabel)).toEqual([
+      'tônica no baixo',
+      '3ª no baixo',
+      '5ª no baixo',
+      '7ª no baixo',
+    ]);
   });
 });

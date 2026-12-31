@@ -20,3 +20,7 @@ export function positionLabel(chord: Pick<ChordSegment, 'symbol' | 'voicing'>): 
   const name = position ? POSITION_LABELS[position] : `${voicingNotes(chord).split(' ')[0]} embaixo`;
   return hasRoot ? name : `${name}, sem a tônica`;
 }
+
+/** What is at the bass, by its interval from the root: "3ª no baixo". */
+export const bassLabel = (interval: string): string =>
+  interval === '1P' ? 'tônica no baixo' : `${parseInt(interval, 10)}ª no baixo`;
