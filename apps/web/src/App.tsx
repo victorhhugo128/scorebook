@@ -24,7 +24,7 @@ import { useStudies, type DeletedStudy } from './hooks/useStudies';
 import { useStudyTools } from './hooks/useStudyTools';
 import { uniqueTitle } from './live-lab';
 import { shortcutLabels } from './player-shortcuts';
-import { favoriteIds, toggleFavorite } from './practice-data';
+import { clearChoices, favoriteIds, toggleFavorite } from './practice-data';
 import { practiceStore } from './practice-store';
 import { isSong } from './repertoire';
 import { REVIEW_SHORTCUTS } from './review-shortcuts';
@@ -296,6 +296,7 @@ export function App() {
                 <RecordingForm
                   onCreated={async (songId, notice) => {
                     setSongNotice(notice);
+                    practiceStore().change((data) => clearChoices(data, songId, Date.now()));
                     await refresh();
                     if (pageRef.current !== 'repertoire') return;
                     setReviewOpen(true);

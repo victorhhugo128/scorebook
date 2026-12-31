@@ -1,4 +1,4 @@
-import { isMap, isSeq, LineCounter, parseDocument as parseYamlDocument } from 'yaml';
+import { isMap, isSeq, LineCounter, parseDocument as parseYamlDocument, visit, type Document } from 'yaml';
 import { z } from 'zod';
 import { inferProgressionScales } from './chord-scales.js';
 import {
@@ -174,6 +174,19 @@ function extractMeasureLineNumbers(yamlText: string): Map<number, number> {
   return map;
 }
 
+/** Where the first `*name` without an anchor of that name is, if there is one. */
+function looseAliasOffset(doc: Document.Parsed): number | undefined {
+  let offset: number | undefined;
+  visit(doc, {
+    Alias: (_key, alias) => {
+      if (alias.resolve(doc)) return;
+      offset = alias.range?.[0];
+      return visit.BREAK;
+    },
+  });
+  return offset;
+}
+
 /**
  * Parses a `.epart.yaml` string into a resolved `EpartDocument` along with any structural,
  * rhythmic, harmonic, or instrument-physics errors.
@@ -196,7 +209,25 @@ export function parseEpartYaml(yamlText: string): InternalParseOutcome {
     return { errors };
   }
 
-  const rawJs = yamlDoc.toJS();
+  let rawJs: unknown;
+  try {
+    rawJs = yamlDoc.toJS();
+  } catch (error) {
+    // Aliases are only followed here, and text that begins with an asterisk is read as one
+    const offset = looseAliasOffset(yamlDoc);
+    errors.push({
+      severity: 'error',
+      code: 'YAML_SYNTAX',
+      message: error instanceof Error ? error.message : String(error),
+      ...(offset === undefined
+        ? {}
+        : {
+            line: lineCounter.linePos(offset).line,
+            suggestion: 'Put text that begins with an asterisk in quotes.',
+          }),
+    });
+    return { errors };
+  }
   const schemaResult = EpartRawSchema.safeParse(rawJs);
   if (!schemaResult.success) {
     for (const issue of schemaResult.error.issues) {

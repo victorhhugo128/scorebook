@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { Page } from 'playwright-core';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { openPage, startApp, type TestApp } from './app';
-import { bassStudy, expectPosition, expectStopped, pauseButton } from './player';
+import { bassStudy, bpm, expectPosition, expectStopped, pauseButton } from './player';
 
 const STUDIES: Record<string, string> = {
   // The comment and the line endings must come back too
@@ -55,6 +55,7 @@ beforeEach(async () => {
   expect(path.basename(app.dataDir)).toMatch(/^epart-e2e-/);
   for (const [id, yaml] of Object.entries(STUDIES)) fs.writeFileSync(fileOf(id), yaml);
   for (const id of ['x', 'y']) fs.rmSync(songFile(id), { force: true });
+  fs.rmSync(path.join(app.dataDir, 'progress.json'), { force: true });
   crashes = [];
   page = await openPage(app, crashes);
   page.setDefaultTimeout(8000);
@@ -192,6 +193,43 @@ describe('deleting a study', () => {
     await heading('Primeiro').waitFor();
     await expectAddress('#/praticar/a');
     expect(files()).toEqual(ALL);
+  });
+
+  it('leaves nothing of its settings to a new one with the same name', async () => {
+    for (const id of ['b', 'c']) fs.rmSync(fileOf(id));
+    await expectCards(['Primeiro']);
+    await open('Primeiro');
+    const favorite = () => page.locator('.workspace-main .favorite-button');
+    const loopStart = () => page.getByLabel('Compasso inicial do loop');
+    await bpm(page).fill('150');
+    await loopStart().selectOption({ label: '2' });
+    await favorite().click();
+    await expect.poll(() => favorite().getAttribute('aria-pressed')).toBe('true');
+    const progress = () => fs.readFileSync(path.join(app.dataDir, 'progress.json'), 'utf-8');
+    await expect.poll(progress, { timeout: 8000 }).toContain('"bpm": 150');
+    await deleteOpenStudy();
+    await page.getByText('Nenhum estudo ainda').waitFor();
+
+    const yaml = bassStudy('A', 80, ['G2/1@D5', 'F2/1@A8']);
+    await page.route('**/api/generate', (route) =>
+      route.fulfill({ json: { ok: true, title: 'A', yaml } }),
+    );
+    await link('Biblioteca').click();
+    await button('Gerar estudo com IA').click();
+    await page.getByLabel('Descreva o estudo').fill('Outro');
+    await button('Gerar e abrir').click();
+    await heading('A').waitFor();
+    expect(files()).toEqual(ALL.slice(0, 1));
+    const expectNew = async () => {
+      await expect.poll(() => bpm(page).inputValue(), { timeout: 8000 }).toBe('80');
+      expect(await loopStart().inputValue()).toBe('0');
+      expect(await favorite().getAttribute('aria-pressed')).toBe('false');
+    };
+    await expectNew();
+    await expect.poll(progress, { timeout: 8000 }).not.toContain('"bpm": 150');
+    await page.reload();
+    await heading('A').waitFor();
+    await expectNew();
   });
 
   it('leaves the page empty when it was the only one, until it is undone', async () => {

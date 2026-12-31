@@ -173,8 +173,9 @@ export function usePlayback(
     const isNewStudy = lastStudyKeyRef.current !== studyKey;
     const prevMaxIdx = lastMaxMeasureIdxRef.current;
     const prevComp = lastCompRef.current;
-    // A study that cannot be read yet still has to load its settings once it is fixed
-    if (doc) lastStudyKeyRef.current = studyKey;
+    // A study that cannot be read yet still has to load its settings once it is fixed. With no
+    // study at all, the next one is new even if it has the name of the last
+    if (doc || !studyKey) lastStudyKeyRef.current = studyKey;
 
     const preservePlayback = !isNewStudy && Boolean(options.preservePlaybackOnDocChange);
     const { currentMeasureIndex } = engine.getSnapshot();

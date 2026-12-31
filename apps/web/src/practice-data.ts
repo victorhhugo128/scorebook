@@ -273,6 +273,19 @@ export function changeSettings(
   };
 }
 
+/**
+ * Forgets the settings and the favorite of a study, for a new one that gets the name of a deleted
+ * one. They are choices made now, and not taken out, or another copy of the data would bring them
+ * back. What was practiced stays.
+ */
+export function clearChoices(data: PracticeData, studyId: string, now: number): PracticeData {
+  const unmarked = data.favorites[studyId]?.value ? toggleFavorite(data, studyId, now) : data;
+  const previous = data.settings[studyId];
+  if (!previous || Object.keys(previous.value).length === 0) return unmarked;
+  const settings = { value: {}, at: nextDate(previous, now) };
+  return { ...unmarked, settings: { ...data.settings, [studyId]: settings } };
+}
+
 /** Brings what earlier versions kept in the browser, under a key for each subject. */
 export function importLegacy(legacy: {
   progress: unknown;

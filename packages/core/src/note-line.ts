@@ -59,7 +59,8 @@ export function readNoteLine(doc: EpartDocument): LineNote[] {
       } else {
         line.push({ start, length, kind: event.kind, tones, techniques: event.techniques });
       }
-      tied = event.tie;
+      // A dead note does not sound, so nothing holds it
+      tied = event.tie && event.kind === 'note';
     }
   }
   return line;
@@ -135,6 +136,13 @@ export function splitInFigures(
   return out;
 }
 
+/** The only figure of a dead note, as each one is another attack; what is left over is silence. */
+function deadFigure(at: number, length: number, time: TimeSignature): ReturnType<typeof splitInFigures> {
+  const whole = [...STRAIGHT, ...TRIPLETS].find(([ticks]) => ticks === length);
+  if (whole) return [{ ticks: whole[0], figure: whole[1] }];
+  return splitInFigures(at, length, time)?.slice(0, 1) ?? null;
+}
+
 /**
  * Writes one measure of the line in the DSL. Notes held from the previous measure, or into the
  * next one, are tied. Returns null when a duration has no figure.
@@ -151,11 +159,17 @@ export function writeMeasureNotes(
   let lastFigure = '';
   let failed = false;
 
-  const write = (at: number, length: number, token: (figure: string, first: boolean, last: boolean) => string) => {
-    const figures = splitInFigures(at - from, length, time);
+  /** Returns where what was written ends. */
+  const write = (
+    at: number,
+    length: number,
+    token: (figure: string, first: boolean, last: boolean) => string,
+    split = splitInFigures,
+  ): number => {
+    const figures = split(at - from, length, time);
     if (!figures) {
       failed = true;
-      return;
+      return at + length;
     }
     figures.forEach(({ figure }, idx) => {
       // The DSL repeats the last duration when none is written
@@ -163,6 +177,7 @@ export function writeMeasureNotes(
       lastFigure = figure;
       tokens.push(token(written, idx === 0, idx === figures.length - 1));
     });
+    return figures.reduce((end, { ticks }) => end + ticks, at);
   };
 
   let cursor = from;
@@ -170,6 +185,8 @@ export function writeMeasureNotes(
     const end = note.start + note.length;
     if (end <= from) continue;
     if (note.start >= to) break;
+    const isDead = note.kind === 'ghost';
+    if (isDead && note.start < from) continue;
     const start = Math.max(from, note.start);
     if (start > cursor) write(cursor, start - cursor, (figure) => `r${figure}`);
 
@@ -177,17 +194,17 @@ export function writeMeasureNotes(
     const place = (tone: LineNote['tones'][number]) =>
       (tone.position ? `@${tone.position.string}${tone.position.fret}` : '') +
       (tone.finger === undefined ? '' : `:${tone.finger}`);
-    const head = note.kind === 'ghost' ? 'x' : (first.pitch ?? '');
+    const head = isDead ? 'x' : (first.pitch ?? '');
     const chord = others.map((tone) => `+${tone.pitch}${place(tone)}`).join('');
-    write(start, Math.min(end, to) - start, (figure, isFirst, isLast) => {
+    const token = (figure: string, isFirst: boolean, isLast: boolean) => {
       const attack = isFirst && start === note.start;
       const techniques = attack ? note.techniques.map((t) => `[${t}]`).join('') : '';
       const held = !isLast || end > to;
       // A dead note cannot be held, and a tie on it would mean nothing
-      const tie = held && note.kind === 'note' ? '_' : '';
+      const tie = held && !isDead ? '_' : '';
       return `${head}${figure}${place(first)}${chord}${techniques}${tie}`;
-    });
-    cursor = Math.min(end, to);
+    };
+    cursor = write(start, Math.min(end, to) - start, token, isDead ? deadFigure : splitInFigures);
   }
   if (cursor < to) write(cursor, to - cursor, (figure) => `r${figure}`);
   return failed ? null : tokens.join(' ');
