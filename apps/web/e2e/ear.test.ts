@@ -112,3 +112,19 @@ describe('holding Enter down', () => {
     await page.getByText(/^1 de \d notas$/).waitFor();
   });
 });
+
+describe('a page left open', () => {
+  it('tells what there is to review once the day turns', async () => {
+    await page.clock.install({ time: new Date().setHours(22, 0, 0, 0) });
+    await page.reload();
+    await button(/^Treinar Intervalos/).click();
+    await page.keyboard.press('1');
+    await page.locator('.ear-feedback').waitFor();
+    await button('Sair da rodada').click();
+    await button(/^Treinar Intervalos/).waitFor();
+    const toReview = page.getByText(/para rever/);
+    expect(await toReview.count()).toBe(0);
+    await page.clock.fastForward('11:00:00');
+    await toReview.first().waitFor();
+  });
+});

@@ -3,6 +3,7 @@ import { earOverview } from '../../ear/ear-review';
 import { DEFAULT_EAR_SETTINGS } from '../../ear/ear-session';
 import { useEarData, useEarRound } from '../../hooks/useEar';
 import { useStored } from '../../hooks/useStored';
+import { useToday } from '../../hooks/useToday';
 import { EarHome } from './EarHome';
 import { EarQuestionView } from './EarQuestionView';
 import { EarSummary } from './EarSummary';
@@ -16,7 +17,8 @@ export const EarPage: React.FC = () => {
   const controls = useEarRound(settings);
   const [finishedId, setFinishedId] = useState<string | null>(null);
   const { session, start, leave } = controls;
-  const overview = useMemo(() => earOverview(rounds, Date.now()), [rounds]);
+  const today = useToday();
+  const overview = useMemo(() => earOverview(rounds, today), [rounds, today]);
 
   // Each step gives the focus to the button of the next one, and holding Enter would press them all
   useEffect(() => {
