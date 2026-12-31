@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
-import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { IncomingMessage } from 'node:http';
 import type { Logger, Plugin } from 'vite';
 import {
   getInstrument,
@@ -13,15 +13,13 @@ import {
   type FretRange,
   type HeardNote,
 } from '@epart/core';
+import { BadRequestError, sendJson } from './server/http';
 import { REPERTOIRE_PREFIX } from './src/repertoire';
 import { sanitizeStudyFilename } from './vite-plugin-studies';
 
 /** Half an hour of stereo audio at 48 kHz and 24 bits. */
 const MAX_AUDIO_BYTES = 512 * 1024 * 1024;
 const AUDIO_NAME = /^[\w-]+\.wav$/i;
-
-/** A request the player has to fix; the message can be shown as is. */
-class BadRequestError extends Error {}
 
 export interface TranscribeRequest {
   title: string;
@@ -142,14 +140,6 @@ export function recordingsPlugin(options: { repertoireDir: string; toolDir: stri
   const isReady = () => fs.existsSync(pythonOf(toolDir));
   let busy = false;
 
-  const send = (res: ServerResponse, status: number, body: unknown) => {
-    if (res.destroyed) return;
-    res.statusCode = status;
-    res.setHeader('Content-Type', 'application/json; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-store');
-    res.end(JSON.stringify(body));
-  };
-
   const transcribe = async (req: IncomingMessage, signal: AbortSignal, logger: Logger) => {
     const request = readTranscribeRequest(new URL(req.url ?? '/', 'http://localhost').searchParams);
     const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'epart-'));
@@ -192,7 +182,7 @@ export function recordingsPlugin(options: { repertoireDir: string; toolDir: stri
         const name = (req.url ?? '').replace(/^\//, '').replace(/\?.*$/, '');
         const file = path.join(repertoireDir, name);
         if (!AUDIO_NAME.test(name) || !fs.existsSync(file)) {
-          return send(res, 404, { ok: false, error: 'Gravação não encontrada.' });
+          return sendJson(res, 404, { ok: false, error: 'Gravação não encontrada.' });
         }
         res.setHeader('Content-Type', 'audio/wav');
         res.setHeader('Content-Length', fs.statSync(file).size);
@@ -202,30 +192,30 @@ export function recordingsPlugin(options: { repertoireDir: string; toolDir: stri
       });
 
       server.middlewares.use('/api/transcribe', (req, res, next) => {
-        if (req.method === 'GET') return send(res, 200, { ready: isReady() });
+        if (req.method === 'GET') return sendJson(res, 200, { ready: isReady() });
         if (req.method !== 'POST') return next();
         // This type forces a CORS preflight, so other sites cannot start a transcription
         if (req.headers['content-type'] !== 'audio/wav') {
-          return send(res, 415, { ok: false, error: 'Envie a gravação em WAV.' });
+          return sendJson(res, 415, { ok: false, error: 'Envie a gravação em WAV.' });
         }
         if (!isReady()) {
-          return send(res, 503, {
+          return sendJson(res, 503, {
             ok: false,
             error: 'Falta instalar o transcritor: rode npm run transcribe:setup.',
           });
         }
-        if (busy) return send(res, 409, { ok: false, error: 'Já há uma transcrição em andamento.' });
+        if (busy) return sendJson(res, 409, { ok: false, error: 'Já há uma transcrição em andamento.' });
 
         busy = true;
         const abort = new AbortController();
         res.on('close', () => abort.abort());
         transcribe(req, abort.signal, server.config.logger)
-          .then((song) => song && send(res, 200, { ok: true, ...song }))
+          .then((song) => song && sendJson(res, 200, { ok: true, ...song }))
           .catch((error: unknown) => {
             if (abort.signal.aborted) return;
             const known = error instanceof BadRequestError;
             if (!known) server.config.logger.error(String(error));
-            send(res, known ? 400 : 500, {
+            sendJson(res, known ? 400 : 500, {
               ok: false,
               error: known ? error.message : 'A transcrição falhou. O motivo está no terminal.',
             });

@@ -17,7 +17,7 @@ import {
 } from './ai/study-editor';
 import { isAiEffort, type AiEffort } from './ai/effort';
 import type { ProviderEnv } from './ai/provider';
-import { readJsonBody } from './vite-plugin-studies';
+import { BadRequestError, isJson, readJsonBody, sendJson } from './server/http';
 
 /** The shared DSL guide followed by the ones written for the instrument's family. */
 export function loadGuides(knowledgeDir: string, instrument: InstrumentId): string[] {
@@ -33,16 +33,6 @@ export function loadGuides(knowledgeDir: string, instrument: InstrumentId): stri
   ];
 }
 
-function sendJson(res: ServerResponse, status: number, body: unknown): void {
-  if (res.destroyed) return;
-  res.statusCode = status;
-  res.setHeader('Content-Type', 'application/json; charset=utf-8');
-  res.end(JSON.stringify(body));
-}
-
-/** A request the player has to fix; the message can be shown as is. */
-class BadRequestError extends Error {}
-
 type ProviderModule = typeof import('./ai/provider');
 type JsonHandler = (
   body: Record<string, unknown>,
@@ -54,8 +44,8 @@ type JsonHandler = (
 function aiRoute(handler: JsonHandler, logError: (message: string) => void) {
   return (req: IncomingMessage, res: ServerResponse, next: () => void) => {
     if (req.method !== 'POST') return next();
-    // Requiring JSON forces a CORS preflight, so other sites cannot spend the user's credits
-    if (!/^application\/json\b/i.test(req.headers['content-type'] ?? '')) {
+    // So that other sites cannot spend the user's credits
+    if (!isJson(req)) {
       return sendJson(res, 415, { ok: false, error: 'Envie o pedido como JSON.' });
     }
 

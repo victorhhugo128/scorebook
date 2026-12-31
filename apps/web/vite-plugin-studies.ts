@@ -1,9 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { setTimeout } from 'node:timers/promises';
-import type { IncomingMessage } from 'node:http';
 import type { Plugin, ViteDevServer } from 'vite';
 import { validateEpartYaml, type ValidationResult } from '@epart/core';
+import { isJson, readJsonBody, sendJson } from './server/http';
 import { REPERTOIRE_PREFIX } from './src/repertoire';
 
 export interface StudyEntry {
@@ -242,36 +242,6 @@ export function restoreStudyFile(
   return { ok: true, targetPath };
 }
 
-export function readJsonBody(req: IncomingMessage, maxBytes = 256 * 1024): Promise<Record<string, unknown>> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    let total = 0;
-    req.on('data', (chunk: Buffer) => {
-      total += chunk.length;
-      if (total > maxBytes) {
-        reject(new Error('Payload too large'));
-        req.destroy();
-        return;
-      }
-      chunks.push(chunk);
-    });
-    req.on('end', () => {
-      try {
-        const raw = Buffer.concat(chunks).toString('utf-8');
-        const parsed = JSON.parse(raw || '{}');
-        if (typeof parsed !== 'object' || parsed === null) {
-          reject(new Error('JSON body must be an object'));
-          return;
-        }
-        resolve(parsed as Record<string, unknown>);
-      } catch (err) {
-        reject(err);
-      }
-    });
-    req.on('error', reject);
-  });
-}
-
 function collectYamlFiles(dir: string, baseDir: string): string[] {
   if (!fs.existsSync(dir)) return [];
   const entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -429,34 +399,22 @@ export function studiesPlugin(options: { studiesDir: string; repertoireDir?: str
       server.watcher.on('change', (p) => notifyChange('change', p));
       server.watcher.on('unlink', (p) => notifyChange('unlink', p));
 
+      const errorText = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
       server.middlewares.use('/api/studies', (req, res, next) => {
         if (req.method === 'GET') {
           try {
-            const payload = loadStudiesFromDisk(studiesDir, repertoireDir);
-            res.statusCode = 200;
-            res.setHeader('Content-Type', 'application/json; charset=utf-8');
-            res.setHeader('Cache-Control', 'no-store');
-            res.end(JSON.stringify(payload));
+            sendJson(res, 200, loadStudiesFromDisk(studiesDir, repertoireDir));
           } catch (err) {
-            res.statusCode = 500;
-            res.setHeader('Content-Type', 'application/json; charset=utf-8');
-            res.end(
-              JSON.stringify({
-                error: err instanceof Error ? err.message : String(err),
-              }),
-            );
+            sendJson(res, 500, { error: errorText(err) });
           }
           return;
         }
 
         if (req.method === 'POST') {
-          // Requiring JSON forces a CORS preflight, so other sites cannot create studies. The
-          // other methods always have one
-          if (!/^application\/json\b/i.test(req.headers['content-type'] ?? '')) {
-            res.statusCode = 415;
-            res.setHeader('Content-Type', 'application/json; charset=utf-8');
-            res.end(JSON.stringify({ ok: false, error: 'Envie o estudo como JSON.' }));
-            return;
+          // So that other sites cannot create studies; the other methods always have a preflight
+          if (!isJson(req)) {
+            return sendJson(res, 415, { ok: false, error: 'Envie o estudo como JSON.' });
           }
           void (async () => {
             try {
@@ -470,23 +428,15 @@ export function studiesPlugin(options: { studiesDir: string; repertoireDir?: str
                     : 'backing-custom';
 
               if (!yaml.trim()) {
-                res.statusCode = 400;
-                res.setHeader('Content-Type', 'application/json; charset=utf-8');
-                res.end(JSON.stringify({ error: 'YAML content is required.' }));
-                return;
+                return sendJson(res, 400, { error: 'YAML content is required.' });
               }
 
               const validation = validateEpartYaml(yaml);
               if (!validation.valid) {
-                res.statusCode = 400;
-                res.setHeader('Content-Type', 'application/json; charset=utf-8');
-                res.end(
-                  JSON.stringify({
-                    error: 'YAML inválido segundo o validador @epart/core.',
-                    errors: validation.errors,
-                  }),
-                );
-                return;
+                return sendJson(res, 400, {
+                  error: 'YAML inválido segundo o validador @epart/core.',
+                  errors: validation.errors,
+                });
               }
 
               const safeFilename = uniqueStudyFilename(
@@ -495,10 +445,7 @@ export function studiesPlugin(options: { studiesDir: string; repertoireDir?: str
               );
               const targetPath = path.resolve(studiesDir, safeFilename);
               if (!targetPath.startsWith(studiesDir + path.sep)) {
-                res.statusCode = 400;
-                res.setHeader('Content-Type', 'application/json; charset=utf-8');
-                res.end(JSON.stringify({ error: 'Nome de arquivo inválido.' }));
-                return;
+                return sendJson(res, 400, { error: 'Nome de arquivo inválido.' });
               }
 
               if (!fs.existsSync(studiesDir)) {
@@ -512,25 +459,9 @@ export function studiesPlugin(options: { studiesDir: string; repertoireDir?: str
               const relativePath = path.relative(studiesDir, targetPath).replace(/\\/g, '/');
               const id = relativePath.replace(/\.epart\.yaml$/i, '');
               notifyChange('add', targetPath);
-
-              res.statusCode = 201;
-              res.setHeader('Content-Type', 'application/json; charset=utf-8');
-              res.end(
-                JSON.stringify({
-                  ok: true,
-                  id,
-                  filename: safeFilename,
-                  relativePath,
-                }),
-              );
+              sendJson(res, 201, { ok: true, id, filename: safeFilename, relativePath });
             } catch (err) {
-              res.statusCode = 500;
-              res.setHeader('Content-Type', 'application/json; charset=utf-8');
-              res.end(
-                JSON.stringify({
-                  error: err instanceof Error ? err.message : String(err),
-                }),
-              );
+              sendJson(res, 500, { error: errorText(err) });
             }
           })();
           return;
@@ -538,11 +469,6 @@ export function studiesPlugin(options: { studiesDir: string; repertoireDir?: str
 
         if (req.method === 'PUT') {
           void (async () => {
-            const reply = (status: number, body: unknown) => {
-              res.statusCode = status;
-              res.setHeader('Content-Type', 'application/json; charset=utf-8');
-              res.end(JSON.stringify(body));
-            };
             try {
               const { relativePath, yaml, expectedYaml } = await readJsonBody(req);
               if (
@@ -551,7 +477,7 @@ export function studiesPlugin(options: { studiesDir: string; repertoireDir?: str
                 (expectedYaml !== null && typeof expectedYaml !== 'string') ||
                 (expectedYaml !== null && !yaml.trim())
               ) {
-                return reply(400, { ok: false, error: 'Pedido de alteração incompleto.' });
+                return sendJson(res, 400, { ok: false, error: 'Pedido de alteração incompleto.' });
               }
               // Not validated here: undoing a fix must be able to restore a study with errors
               const { dir, target } = locate(relativePath);
@@ -559,11 +485,13 @@ export function studiesPlugin(options: { studiesDir: string; repertoireDir?: str
                 expectedYaml === null
                   ? restoreStudyFile(dir, target, yaml)
                   : await updateStudyFile(dir, target, yaml, expectedYaml);
-              if (!result.ok) return reply(result.status, { ok: false, error: result.error });
+              if (!result.ok) {
+                return sendJson(res, result.status, { ok: false, error: result.error });
+              }
               notifyChange(expectedYaml === null ? 'add' : 'change', result.targetPath);
-              reply(200, { ok: true });
+              sendJson(res, 200, { ok: true });
             } catch (err) {
-              reply(500, { ok: false, error: err instanceof Error ? err.message : String(err) });
+              sendJson(res, 500, { ok: false, error: errorText(err) });
             }
           })();
           return;
@@ -579,10 +507,7 @@ export function studiesPlugin(options: { studiesDir: string; repertoireDir?: str
               try {
                 pathPart = decodeURIComponent(reqUrl.pathname.replace(/^\/+/, ''));
               } catch {
-                res.statusCode = 400;
-                res.setHeader('Content-Type', 'application/json; charset=utf-8');
-                res.end(JSON.stringify({ ok: false, error: 'URL inválida.' }));
-                return;
+                return sendJson(res, 400, { ok: false, error: 'URL inválida.' });
               }
 
               let target = queryTarget.trim() || pathPart.trim();
@@ -598,34 +523,19 @@ export function studiesPlugin(options: { studiesDir: string; repertoireDir?: str
               const { prefix, ...place } = locate(target);
               const result = deleteStudyFile(place.dir, place.target);
               if (!result.ok) {
-                res.statusCode = result.status;
-                res.setHeader('Content-Type', 'application/json; charset=utf-8');
-                res.end(JSON.stringify({ ok: false, error: result.error }));
-                return;
+                return sendJson(res, result.status, { ok: false, error: result.error });
               }
 
               notifyChange('unlink', result.targetPath);
-
-              res.statusCode = 200;
-              res.setHeader('Content-Type', 'application/json; charset=utf-8');
-              res.end(
-                JSON.stringify({
-                  ok: true,
-                  id: prefix + result.id,
-                  filename: result.filename,
-                  relativePath: prefix + result.relativePath,
-                  yaml: result.yaml,
-                }),
-              );
+              sendJson(res, 200, {
+                ok: true,
+                id: prefix + result.id,
+                filename: result.filename,
+                relativePath: prefix + result.relativePath,
+                yaml: result.yaml,
+              });
             } catch (err) {
-              res.statusCode = 500;
-              res.setHeader('Content-Type', 'application/json; charset=utf-8');
-              res.end(
-                JSON.stringify({
-                  ok: false,
-                  error: err instanceof Error ? err.message : String(err),
-                }),
-              );
+              sendJson(res, 500, { ok: false, error: errorText(err) });
             }
           })();
           return;

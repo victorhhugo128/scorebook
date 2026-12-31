@@ -185,6 +185,10 @@ sequenceDiagram
     Web->>Web: Atualiza LibraryPage, ScoreView, FretboardView ou DiagnosticsPanel
 ```
 
+As rotas ficam nos plugins `vite-plugin-*.ts`. O que eles têm em comum fica em `server/`:
+
+- **`http.ts`**: resposta em JSON, leitura do corpo com limite de tamanho, a exigência de JSON e `BadRequestError`, cuja mensagem pode ser mostrada ao usuário.
+
 Endpoints expostos durante `npm run dev`:
 - **`GET /api/studies`**: lê, valida e retorna todos os `.epart.yaml` ordenados naturalmente.
 - **`POST /api/studies`**: recebe `{ title?, filename?, yaml }` em JSON (senão, `415`: exigir esse tipo impede que outro site aberto no navegador crie estudos), executa `validateEpartYaml(yaml)` (retorna `400` se inválido), sanitiza o nome do arquivo (`sanitizeStudyFilename`) com verificação estrita de contenção de caminho (`targetPath.startsWith(studiesDir + path.sep)`), grava em `data/studies/` e dispara `epart:studies-updated`.
