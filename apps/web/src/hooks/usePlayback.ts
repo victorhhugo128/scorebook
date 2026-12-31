@@ -180,6 +180,8 @@ export function usePlayback(
     const preservePlayback = !isNewStudy && Boolean(options.preservePlaybackOnDocChange);
     const { currentMeasureIndex } = engine.getSnapshot();
     const cuedBeat = engine.getCuedBeat();
+    // A pause is of the study it was made in: the next one begins from the start
+    if (isNewStudy) engine.stop();
     engine.setDocument(doc, { preservePlayback });
     // An edit to the open study does not lose the place
     if (!isNewStudy && engine.getStatus() !== 'playing') {

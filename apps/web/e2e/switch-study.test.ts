@@ -126,6 +126,18 @@ describe('changing studies', () => {
       .toMatch(/^D2, casa 5 da corda A/);
   });
 
+  it('begins the new study with its count-in after the last one was only paused', async () => {
+    await page.keyboard.press('Shift+Space');
+    await expectPosition(page, /^2 \/ 3/);
+    // Without a player there, the library pauses the music
+    await link('Biblioteca').click();
+    await page.getByRole('link', { name: /^Segundo/ }).click();
+    await expectSecond();
+    await expectStopped(page);
+    await playButton(page).click();
+    await expectPosition(page, /^Contagem/);
+  });
+
   it('keeps the tempo, the loop and the mixer of each one', async () => {
     await bpm(page).fill('85');
     await loopStart().selectOption({ label: '2' });
