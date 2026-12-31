@@ -1394,6 +1394,83 @@ export function transposeChordSymbol(
   return `${result}${beatSuffix}`;
 }
 
+/** Changes the chords of a chart, preserving barlines, `%`, and `[Section]` tags. */
+function mapChords(
+  progressionText: string,
+  change: (chord: string, next: string | undefined) => string,
+): string {
+  const chunks = progressionText.split(/(\s+|\|+|\[[^\]]+\])/);
+  const withoutBeats = (chunk: string) => chunk.replace(/\(\d+(?:\.\d+)?\)$/, '');
+  const isChord = (chunk: string) =>
+    /^[A-G]/.test(chunk) && resolveChord(withoutBeats(chunk)).valid;
+  return chunks
+    .map((chunk, idx) => {
+      if (!isChord(chunk)) return chunk;
+      const next = chunks.slice(idx + 1).find(isChord);
+      return change(chunk, next && withoutBeats(next));
+    })
+    .join('');
+}
+
+/** Intervals from the tonic; a degree outside the major scale is either raised or lowered. */
+const DEGREE_INTERVALS: ReadonlyArray<readonly [raised: string, lowered?: string]> = [
+  ['1P'],
+  ['1A', '2m'],
+  ['2M'],
+  ['2A', '3m'],
+  ['3M'],
+  ['4P'],
+  ['4A', '5d'],
+  ['5P'],
+  ['5A', '6m'],
+  ['6M'],
+  ['6A', '7m'],
+  ['7M'],
+];
+
+const CHORD_TO_TRANSPOSE = /^([A-G][#b]?)(.*?)(?:\/([A-G][#b]?))?(\(\d+(?:\.\d+)?\))?$/;
+
+/** A note at an interval, without names such as Cb, E# or F##. */
+const nameAbove = (note: string, interval: string) =>
+  Note.simplify(Note.transpose(note, interval));
+
+/**
+ * Takes a chord chart from a key to another (e.g. "Am" to "Dm"). Chords are spelled by their
+ * degree: the subV7 is a bII in every key, as Db7 in C and Eb7 in D.
+ */
+export function transposeProgressionToKey(
+  progressionText: string,
+  fromKey: string,
+  toKey: string,
+): string {
+  const from = parseKeyCenter(fromKey)?.tonic;
+  const to = parseKeyCenter(toKey)?.tonic;
+  if (!from || !to || from === to) return progressionText;
+  const above = (low: string, high: string) =>
+    ((Note.chroma(high) ?? 0) - (Note.chroma(low) ?? 0) + 12) % 12;
+
+  const move = (note: string, isRaisedByDefault: boolean) => {
+    const [raised, lowered] = DEGREE_INTERVALS[above(from, note)];
+    if (!lowered) return nameAbove(to, raised);
+    // As it was written, unless both names became the same: in Db, E is the #II and the bIII
+    const isRaised = nameAbove(from, raised) === note;
+    const isLowered = nameAbove(from, lowered) === note;
+    return nameAbove(to, (isRaised === isLowered ? isRaisedByDefault : isRaised) ? raised : lowered);
+  };
+
+  return mapChords(progressionText, (symbol, next) => {
+    const [, root, quality, bass, beats = ''] = CHORD_TO_TRANSPOSE.exec(symbol)!;
+    const chord = resolveChord(`${root}${quality}`);
+    // Diminished chords rise to the next one, except when it is a semitone below
+    const falls = next !== undefined && above(resolveChord(next).root, root) === 1;
+    const isDiminished = ['dim', 'm7b5'].includes(classifyChordQuality(chord.symbol));
+    const newRoot = move(root, isDiminished && !falls);
+    if (!bass) return `${newRoot}${quality}${beats}`;
+    const tone = chord.intervals[chord.notes.findIndex((note) => above(note, bass) === 0)];
+    return `${newRoot}${quality}/${tone ? nameAbove(newRoot, tone) : move(bass, false)}${beats}`;
+  });
+}
+
 /**
  * Transposes an entire chord chart progression string (preserving barlines, `%`, and `[Section]` tags).
  */

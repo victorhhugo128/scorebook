@@ -33,6 +33,7 @@ import {
   suggestPosition,
   toDisplayPitch,
   transposeChordProgressionText,
+  transposeProgressionToKey,
   validateEpartYaml,
 } from './index.js';
 import {
@@ -927,6 +928,57 @@ describe('harmonic function analysis', () => {
       'A mixolydian',
       'D ionian',
     ]);
+  });
+
+  it('spells transposed chords by their degree in the new key', () => {
+    const minor = '| Am7 | Bm7b5 E7/G# | Cmaj7 | Dm7 G7 | Fmaj7 | % |';
+    const to = (key: string) => transposeProgressionToKey(minor, 'Am', key);
+    expect(to('Dm')).toBe('| Dm7 | Em7b5 A7/C# | Fmaj7 | Gm7 C7 | Bbmaj7 | % |');
+    expect(to('Gm')).toBe('| Gm7 | Am7b5 D7/F# | Bbmaj7 | Cm7 F7 | Ebmaj7 | % |');
+    expect(to('Cm')).toBe('| Cm7 | Dm7b5 G7/B | Ebmaj7 | Fm7 Bb7 | Abmaj7 | % |');
+    expect(to('Fm')).toBe('| Fm7 | Gm7b5 C7/E | Abmaj7 | Bbm7 Eb7 | Dbmaj7 | % |');
+    expect(to('Em')).toBe('| Em7 | F#m7b5 B7/D# | Gmaj7 | Am7 D7 | Cmaj7 | % |');
+    expect(to('Bm')).toBe('| Bm7 | C#m7b5 F#7/A# | Dmaj7 | Em7 A7 | Gmaj7 | % |');
+    expect(to('F#m')).toBe('| F#m7 | G#m7b5 C#7/F | Amaj7 | Bm7 E7 | Dmaj7 | % |');
+    expect(to('G#m')).toBe('| G#m7 | A#m7b5 D#7/G | Bmaj7 | C#m7 F#7 | Emaj7 | % |');
+    // Borrowed chords and substitutes are flat degrees, and rising diminished ones are sharp
+    const major = '[A] | Cmaj7 C#dim | Db7(9)(2) Abmaj7(2) | F#m7b5 Bb7 |';
+    expect(transposeProgressionToKey(major, 'C', 'D')).toBe(
+      '[A] | Dmaj7 D#dim | Eb7(9)(2) Bbmaj7(2) | G#m7b5 C7 |',
+    );
+    expect(transposeProgressionToKey(major, 'C', 'Eb')).toBe(
+      '[A] | Ebmaj7 Edim | E7(9)(2) Bmaj7(2) | Am7b5 Db7 |',
+    );
+    expect(transposeProgressionToKey('| Dm7(9)(2) G7(b9/b13)(2) | C7M/E | C7/9/13 |', 'C', 'D')).toBe(
+      '| Em7(9)(2) A7(b9/b13)(2) | D7M/F# | D7/9/13 |',
+    );
+  });
+
+  it('tells rising and falling diminished chords apart in keys that write both the same', () => {
+    const viaDb = (chart: string) =>
+      transposeProgressionToKey(transposeProgressionToKey(chart, 'C', 'Db'), 'Db', 'C');
+    for (const chart of ['| Em7(2) Ebdim(2) | Dm7(2) G7(2) |', '| Dm7 D#dim | Em7 Ebdim | Dm7 |']) {
+      expect(viaDb(chart)).toBe(chart);
+    }
+  });
+
+  it('comes back to the same names after going through every key', () => {
+    for (const { id, isMinor } of PROGRESSION_PRESETS) {
+      // These go through several keys by themselves, each with its own accidentals
+      if (id.startsWith('march_')) continue;
+      for (const step of [1, 5, 7, 11]) {
+        const mode = isMinor ? 'm' : '';
+        const first = buildPresetProgression(id, 'C');
+        let [text, at] = [first, 0];
+        for (let i = 0; i < 12; i++) {
+          const next = (at + step) % 12;
+          text = transposeProgressionToKey(text, MUSICAL_KEYS[at] + mode, MUSICAL_KEYS[next] + mode);
+          at = next;
+          expect(text, `${id} in ${MUSICAL_KEYS[at]}`).not.toMatch(/Cb|Fb|E#|B#|##|bb/);
+        }
+        expect(text, `${id}, ${step} semitones at a time`).toBe(first);
+      }
+    }
   });
 
   it('transposes progression text while preserving section headers and barlines', () => {
