@@ -44,6 +44,7 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
 - `epart midi-inspect <arquivo.mid>` — analisa arquivos MIDI (`@tonejs/midi`), identifica BPM, fórmula de compasso, faixas disponíveis, extrai a faixa de baixo quantizada (em semicolcheias ou, nos tempos em que couber melhor, em tercinas de colcheia) e estima acordes por compasso em formato compacto para consumo por IA. Se a fórmula de compasso ou o andamento mudar no meio do arquivo, o relatório avisa: ele usa só os primeiros.
 - `epart info <arquivo.epart.yaml>` — exibe resumo estruturado de compassos, duração estimada, acordes, contagem de notas, extensão de pitches, casas e cordas utilizadas.
 - Em `from-chords` e `midi-inspect`, `--out <arquivo>` grava o resultado. Se o arquivo já existir, o comando para sem tocar nele; `--force` sobrescreve.
+- Com `--json` (em `validate`, `midi-inspect` e `info`), os erros também saem em JSON, na saída padrão: `{ "valid": false, "error": "…" }`. O código de saída é 1.
 
 ### 3. Estúdio Web (`@epart/web`)
 - **Seis páginas**, cada uma com endereço próprio (o botão voltar do navegador funciona e cada estudo tem seu link):

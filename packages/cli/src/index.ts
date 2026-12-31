@@ -8,11 +8,30 @@ import {
   type InstrumentId,
 } from '@epart/core';
 import {
+  failure,
   runFromChordsCommand,
   runInfoCommand,
   runMidiInspectCommand,
   runValidateCommand,
 } from './commands.js';
+
+type Result = { exitCode: number; output: string };
+
+/**
+ * Runs a command and shows its result. Errors go apart from the rest, unless they are in JSON or
+ * are what `validate` was asked to look for.
+ */
+function show(json: boolean | undefined, command: () => Result): void {
+  let result: Result;
+  try {
+    result = command();
+  } catch (error) {
+    result = failure(error instanceof Error ? error.message : String(error), json);
+  }
+  if (result.exitCode === 0 || json || 'reports' in result) console.log(result.output);
+  else console.error(result.output);
+  process.exitCode = result.exitCode;
+}
 
 const wholeFrom = (lowest: number) => (text: string) => {
   const value = Number(text.trim() || Number.NaN);
@@ -40,21 +59,9 @@ program
   .description('Valida um arquivo .epart.yaml ou uma pasta de estudos')
   .argument('<target>', 'Arquivo .epart.yaml ou pasta')
   .option('--json', 'Retorna resultado em JSON estruturado')
-  .action((target: string, opts: { json?: boolean }) => {
-    try {
-      const res = runValidateCommand(target, { json: Boolean(opts.json) });
-      console.log(res.output);
-      process.exitCode = res.exitCode;
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (opts.json) {
-        console.log(JSON.stringify({ valid: false, error: msg }, null, 2));
-      } else {
-        console.error(`Error: ${msg}`);
-      }
-      process.exitCode = 1;
-    }
-  });
+  .action((target: string, opts: { json?: boolean }) =>
+    show(opts.json, () => runValidateCommand(target, opts)),
+  );
 
 program
   .command('from-chords')
@@ -87,15 +94,7 @@ program
         out?: string;
         force?: boolean;
       },
-    ) => {
-      const res = runFromChordsCommand(progression, opts);
-      if (res.exitCode === 0) {
-        console.log(res.output);
-      } else {
-        console.error(res.output);
-      }
-      process.exitCode = res.exitCode;
-    },
+    ) => show(false, () => runFromChordsCommand(progression, opts)),
   );
 
 program
@@ -111,15 +110,7 @@ program
     (
       file: string,
       opts: { track?: number; maxMeasures?: number; out?: string; force?: boolean; json?: boolean },
-    ) => {
-      const res = runMidiInspectCommand(file, opts);
-      if (res.exitCode === 0) {
-        console.log(res.output);
-      } else {
-        console.error(res.output);
-      }
-      process.exitCode = res.exitCode;
-    },
+    ) => show(opts.json, () => runMidiInspectCommand(file, opts)),
   );
 
 program
@@ -127,14 +118,8 @@ program
   .description('Exibe resumo de compassos, acordes, extensão de notas e casas usadas')
   .argument('<file>', 'Arquivo .epart.yaml')
   .option('--json', 'Retorna resumo em JSON')
-  .action((file: string, opts: { json?: boolean }) => {
-    const res = runInfoCommand(file, { json: Boolean(opts.json) });
-    if (res.exitCode === 0) {
-      console.log(res.output);
-    } else {
-      console.error(res.output);
-    }
-    process.exitCode = res.exitCode;
-  });
+  .action((file: string, opts: { json?: boolean }) =>
+    show(opts.json, () => runInfoCommand(file, opts)),
+  );
 
 program.parse();

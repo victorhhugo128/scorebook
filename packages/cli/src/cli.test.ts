@@ -243,6 +243,56 @@ describe('the epart program', () => {
     for (const { id } of BACKING_STYLE_LIST) expect(help.stdout).toContain(id);
   });
 
+  it('explains what went wrong, without the insides of Node', async () => {
+    const tmp = makeTempDir();
+    const notMidi = path.join(tmp, 'texto.mid');
+    fs.writeFileSync(notMidi, 'isto não é MIDI');
+    const missing = path.join(tmp, 'nada');
+    for (const [args, reason] of [
+      [['info', tmp], 'is a folder'],
+      [['info', missing], 'not found'],
+      [['midi-inspect', tmp], 'is a folder'],
+      [['midi-inspect', notMidi], 'not a MIDI file'],
+      [['validate', missing], 'not found'],
+      [['from-chords', '| Dm7 |', '--out', tmp], 'is a folder'],
+      [['from-chords', '| Dm7 |', '--out', tmp, '--force'], 'is a folder'],
+      [['from-chords', '| Dm7 |', '--out', path.join(notMidi, 'a.yaml')], 'Error: '],
+    ] as const) {
+      const { exitCode, stdout, stderr } = await runCli(...args);
+      expect([args, exitCode, stdout]).toEqual([args, 1, '']);
+      expect(stderr).toMatch(/^Error: /);
+      expect(stderr).toContain(reason);
+      expect(stderr.trim().split('\n')).toHaveLength(1);
+    }
+  });
+
+  it('answers in JSON on the standard output, also when something is wrong', async () => {
+    const tmp = makeTempDir();
+    const broken = path.join(tmp, 'broken.epart.yaml');
+    fs.writeFileSync(broken, 'title: [\n');
+    const wrong = path.join(tmp, 'wrong.epart.yaml');
+    fs.writeFileSync(wrong, STUDY.replace('D2/4.@A5:1 ', ''));
+    const missing = path.join(tmp, 'nada');
+    for (const args of [
+      ['info', broken],
+      ['info', missing],
+      ['info', tmp],
+      ['midi-inspect', missing],
+      ['midi-inspect', broken],
+      ['midi-inspect', makeMidi(tmp), '--track', '9'],
+      ['midi-inspect', makeMidi(tmp), '--out', broken],
+      ['validate', missing],
+      ['validate', broken],
+    ]) {
+      const { exitCode, stdout, stderr } = await runCli(...args, '--json');
+      expect([args, exitCode, stderr]).toEqual([args, 1, '']);
+      expect(JSON.parse(stdout)).toMatchObject({ valid: false });
+    }
+    const info = await runCli('info', wrong, '--json');
+    expect(info).toMatchObject({ exitCode: 1, stderr: '' });
+    expect(JSON.parse(info.stdout)).toMatchObject({ valid: false, measures: 3, errorCount: 1 });
+  });
+
   it('has a file for npx to link that is there before the build', () => {
     const cli = fileURLToPath(new URL('..', import.meta.url));
     const { bin } = JSON.parse(fs.readFileSync(path.join(cli, 'package.json'), 'utf8'));
