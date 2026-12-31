@@ -59,6 +59,9 @@ export interface PlayOptions {
   once?: boolean;
 }
 
+/** The right one is of every instrument: only keyboards write the other apart. */
+type Hand = 'right' | 'left';
+
 function soundingMidis(event: ResolvedNoteEvent): number[] {
   return eventTones(event)
     .flatMap((tone) => (tone.midi === undefined ? [] : [tone.midi]))
@@ -106,8 +109,8 @@ export class AudioEngine {
     this.applyMixerGains();
     this.joinRecording();
   });
-  /** Measure whose first note is already sounding, held from the one before. */
-  private heldIntoMeasure: number | null = null;
+  /** Measure whose first note is already sounding, held from the one before, in each hand. */
+  private heldIntoMeasure: Record<Hand, number | null> = { right: null, left: null };
   /** The last measure that was scheduled, which leads into the next one. */
   private lastPlayedMeasure: number | null = null;
 
@@ -421,7 +424,7 @@ export class AudioEngine {
     this.playingOnce = options?.once ?? false;
 
     this.spans = [];
-    this.heldIntoMeasure = null;
+    this.heldIntoMeasure = { right: null, left: null };
     this.lastPlayedMeasure = null;
     this.wrapAnnounced = false;
     this.firstMeasureIndex = startMeasure;
@@ -674,6 +677,11 @@ export class AudioEngine {
     return this.guideBassEvents.get(measureIndex) ?? [];
   }
 
+  private getHandEvents(hand: Hand, measureIndex: number): ResolvedNoteEvent[] {
+    if (hand === 'right') return this.getMeasureBassEvents(measureIndex);
+    return this.doc?.measures[measureIndex]?.leftEvents ?? [];
+  }
+
   private scheduleMusicMeasure(
     measureIndex: number,
     measureStartTime: number,
@@ -686,21 +694,24 @@ export class AudioEngine {
     const isBefore = (beat: number) => beat < fromBeat - EPSILON;
 
     // 1. Written notes (both hands on keyboards) OR Guide Bass events in Backing Mode
-    const alreadyHeld = this.heldIntoMeasure === measureIndex;
-    this.heldIntoMeasure = null;
-    const before =
-      this.lastPlayedMeasure === measureIndex - 1
-        ? this.getMeasureBassEvents(measureIndex - 1).at(-1)
-        : undefined;
+    const previous = this.lastPlayedMeasure;
     this.lastPlayedMeasure = measureIndex;
-    const fromThere = (events: ResolvedNoteEvent[]) => events.filter((ev) => !isBefore(ev.startBeat));
-    this.scheduleVoice(
-      fromThere(this.getMeasureBassEvents(measureIndex)),
-      measureStartTime,
-      secPerQuarter,
-      { measureIndex, alreadyHeld, before },
-    );
-    this.scheduleVoice(fromThere(measure.leftEvents ?? []), measureStartTime, secPerQuarter);
+    for (const hand of ['right', 'left'] as const) {
+      const alreadyHeld = this.heldIntoMeasure[hand] === measureIndex;
+      this.heldIntoMeasure[hand] = null;
+      this.scheduleVoice(
+        this.getHandEvents(hand, measureIndex).filter((ev) => !isBefore(ev.startBeat)),
+        measureStartTime,
+        secPerQuarter,
+        {
+          hand,
+          measureIndex,
+          alreadyHeld,
+          before:
+            previous === measureIndex - 1 ? this.getHandEvents(hand, previous).at(-1) : undefined,
+        },
+      );
+    }
     this.scheduleRecording(measureIndex, measureStartTime, secPerQuarter, fromBeat);
 
     // 2. Cohesive DrumSynth hits
@@ -760,6 +771,7 @@ export class AudioEngine {
    * quarter beats, and the event that comes after it.
    */
   private leadsTo(
+    hand: Hand,
     measureIndex: number,
     last: ResolvedNoteEvent,
   ): { heldBeats: number; from: ResolvedNoteEvent; next?: ResolvedNoteEvent } {
@@ -768,7 +780,7 @@ export class AudioEngine {
     let heldBeats = 0;
     let from = last;
     for (let index = measureIndex + 1; index <= lastIndex; index++) {
-      const events = this.getMeasureBassEvents(index);
+      const events = this.getHandEvents(hand, index);
       if (events.length === 0) break;
       for (const event of events) {
         if (!from.tie || soundingMidis(event).join() !== sound) return { heldBeats, from, next: event };
@@ -783,7 +795,7 @@ export class AudioEngine {
     events: ResolvedNoteEvent[],
     measureStartTime: number,
     secPerQuarter: number,
-    across?: { measureIndex: number; alreadyHeld: boolean; before?: ResolvedNoteEvent },
+    across: { hand: Hand; measureIndex: number; alreadyHeld: boolean; before?: ResolvedNoteEvent },
   ): void {
     let skipUntilIdx = -1;
     for (let i = 0; i < events.length; i++) {
@@ -813,20 +825,21 @@ export class AudioEngine {
 
       let last = events[cursor];
       let next: ResolvedNoteEvent | undefined = events[cursor + 1];
-      if (across && !next) {
-        const after = this.leadsTo(across.measureIndex, last);
-        if (after.heldBeats > 0) this.heldIntoMeasure = across.measureIndex + 1;
+      if (!next) {
+        const { hand, measureIndex } = across;
+        const after = this.leadsTo(hand, measureIndex, last);
+        if (after.heldBeats > 0) this.heldIntoMeasure[hand] = measureIndex + 1;
         totalBeats += after.heldBeats;
         ({ from: last, next } = after);
       }
       // Still sounding since the measure before
-      if (i === 0 && across?.alreadyHeld) continue;
+      if (i === 0 && across.alreadyHeld) continue;
 
       const isStaccato = ev.techniques.includes('.');
       const durFactor = isStaccato ? 0.45 : 0.92;
       const writtenSec = totalBeats * secPerQuarter;
       let durationSec = Math.max(0.06, writtenSec * durFactor);
-      const isLinked = linkInto(i > 0 ? events[i - 1] : across?.before, ev) !== null;
+      const isLinked = linkInto(i > 0 ? events[i - 1] : across.before, ev) !== null;
       const slapped = !isLinked && isSlapped(ev);
       const velocity = isLinked ? LINKED : slapped ? SLAPPED : STRUCK;
 

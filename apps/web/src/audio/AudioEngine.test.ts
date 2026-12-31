@@ -339,13 +339,16 @@ describe('AudioEngine loop changed while a measure sounds', () => {
 
 describe('AudioEngine notes held across a barline', () => {
   /** Pitch and length in seconds of each note struck during one pass of the loop. */
-  function struck(first: string, second: string, loop?: { from: number; to: number }) {
+  function struck(
+    first: string,
+    second: string,
+    loop?: { from: number; to: number },
+    { song = SONG, voice = 'notes' } = {},
+  ) {
     clock = 0;
     const engine = new AudioEngine();
-    engine.setDocument(
-      validateEpartYaml(`${SONG}measures:\n  - { notes: "${first}" }\n  - { notes: "${second}" }\n`)
-        .document!,
-    );
+    const yaml = `${song}measures:\n  - { ${voice}: "${first}" }\n  - { ${voice}: "${second}" }\n`;
+    engine.setDocument(validateEpartYaml(yaml).document!);
     engine.setCountIn(false);
     if (loop) engine.setLoop({ enabled: true, startMeasure: loop.from, endMeasure: loop.to });
     const strike = vi.spyOn(
@@ -363,6 +366,16 @@ describe('AudioEngine notes held across a barline', () => {
   it('holds the note tied from the measure before instead of striking it again', () => {
     expect(struck('C2/2 G2/2', 'G2/2 C2/2').slice(0, 4)).toEqual([[36, 1], [43, 1], [43, 1], [36, 1]]);
     expect(struck('C2/2 G2/2_', 'G2/2 C2/2').slice(0, 3)).toEqual([[36, 1], [43, 2], [36, 1]]);
+  });
+
+  it('holds it in the left hand of the piano too, whatever the right one does', () => {
+    const piano = { song: SONG.replace('bass_4_eadg', 'piano_88'), voice: 'left' };
+    expect(struck('C2/2 G2/2_', 'G2/2 C2/2', undefined, piano)).toEqual([[36, 1], [43, 2], [36, 1]]);
+    expect(struck('C2/2 G2/2_', 'G2/2 C2/2', { from: 1, to: 1 }, piano)[0]).toEqual([43, 1]);
+    // One hand holds and the other does not
+    const both = { ...piano, voice: 'notes: "E4/1", left' };
+    const notes = struck('C2/1_', 'C2/1', undefined, both);
+    expect(notes).toEqual([[64, 2], [36, 4], [64, 2]]);
   });
 
   it('strikes it when the loop begins on it, and lets it go where the loop ends', () => {
