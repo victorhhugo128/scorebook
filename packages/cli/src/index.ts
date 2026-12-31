@@ -1,6 +1,12 @@
 #!/usr/bin/env node
 import { Command, InvalidArgumentError } from 'commander';
-import { INSTRUMENT_IDS, type BackingStyle, type CompInstrument, type InstrumentId } from '@epart/core';
+import {
+  BACKING_STYLE_LIST,
+  INSTRUMENT_IDS,
+  type BackingStyle,
+  type CompInstrument,
+  type InstrumentId,
+} from '@epart/core';
 import {
   runFromChordsCommand,
   runInfoCommand,
@@ -58,12 +64,12 @@ program
   .option('--instrument <id>', `Instrumento (${INSTRUMENT_IDS.join(' | ')})`, 'bass_5_beadg')
   .option(
     '--style <style>',
-    'Estilo de acompanhamento (metronome_only | pop_rock | bossa | funk | jazz_swing | ballad)',
+    `Estilo de acompanhamento (${BACKING_STYLE_LIST.map(({ id }) => id).join(' | ')})`,
     'pop_rock',
   )
   .option('--comp <comp>', 'Instrumento harmônico (rhodes | acoustic_guitar | none)')
-  .option('--tempo <bpm>', 'Andamento padrão em BPM', parseBpm, 90)
-  .option('--time <sig>', 'Fórmula de compasso (ex.: 4/4, 3/4, 6/8)', '4/4')
+  .option('--tempo <bpm>', 'Andamento padrão em BPM (sem ela, o do estilo)', parseBpm)
+  .option('--time <sig>', 'Fórmula de compasso, ex.: 4/4, 3/4, 6/8 (sem ela, a do estilo)')
   .option('--title <title>', 'Título do estudo')
   .option('--out <file>', 'Salva o .epart.yaml no caminho informado, se ainda não existir')
   .option('--force', 'Com --out, sobrescreve o arquivo se ele já existir')
@@ -75,8 +81,8 @@ program
         instrument: InstrumentId;
         style: BackingStyle;
         comp?: CompInstrument;
-        tempo: number;
-        time: string;
+        tempo?: number;
+        time?: string;
         title?: string;
         out?: string;
         force?: boolean;

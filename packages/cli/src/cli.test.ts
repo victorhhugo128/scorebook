@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import midiPkg from '@tonejs/midi';
 import type { Midi as MidiType } from '@tonejs/midi';
+import { BACKING_STYLE_LIST } from '@epart/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   runFromChordsCommand,
@@ -227,6 +228,19 @@ describe('the epart program', () => {
     expect(missing).toMatchObject({ exitCode: 1, stdout: '' });
     expect(missing.stderr).toContain('0 (Bass)');
     expect((await runCli('midi-inspect', midi, '--track', '0')).exitCode).toBe(0);
+  });
+
+  it('takes the time signature and tempo of the style, unless told others', async () => {
+    const blues = ['from-chords', '| Dm7 |', '--style', 'slow_blues_6_8'];
+    const own = await runCli(...blues);
+    expect(own.stdout).toContain('time: 6/8');
+    expect(own.stdout).toContain('default: 62,');
+    const told = await runCli(...blues, '--time', '12/8', '--tempo', '70');
+    expect(told.stdout).toContain('time: 12/8');
+    expect(told.stdout).toContain('default: 70,');
+
+    const help = await runCli('from-chords', '--help');
+    for (const { id } of BACKING_STYLE_LIST) expect(help.stdout).toContain(id);
   });
 
   it('has a file for npx to link that is there before the build', () => {

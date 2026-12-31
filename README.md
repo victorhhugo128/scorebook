@@ -40,7 +40,7 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
 
 ### 2. CLI `epart` e Importadores (`@epart/cli`)
 - `epart validate <arquivo-ou-pasta> [--json]` — valida estudos individualmente ou em lote, reportando linha, compasso, token e sugestão.
-- `epart from-chords "<progressão>"` — converte cifras (ex.: `"| Dm7 | G7 | Cmaj7 | % |"`, incluindo subdivisões `"| Dm7(2) G7(2) | Cmaj7 |"`) em um arquivo `.epart.yaml` pronto em `mode: backing`.
+- `epart from-chords "<progressão>"` — converte cifras (ex.: `"| Dm7 | G7 | Cmaj7 | % |"`, incluindo subdivisões `"| Dm7(2) G7(2) | Cmaj7 |"`) em um arquivo `.epart.yaml` pronto em `mode: backing`. Sem `--time` e `--tempo`, usa o compasso e o andamento do estilo.
 - `epart midi-inspect <arquivo.mid>` — analisa arquivos MIDI (`@tonejs/midi`), identifica BPM, fórmula de compasso, faixas disponíveis, extrai a faixa de baixo quantizada e estima acordes por compasso em formato compacto para consumo por IA.
 - `epart info <arquivo.epart.yaml>` — exibe resumo estruturado de compassos, duração estimada, acordes, contagem de notas, extensão de pitches, casas e cordas utilizadas.
 - Em `from-chords` e `midi-inspect`, `--out <arquivo>` grava o resultado. Se o arquivo já existir, o comando para sem tocar nele; `--force` sobrescreve.
