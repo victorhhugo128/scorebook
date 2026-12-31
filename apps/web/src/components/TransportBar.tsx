@@ -365,32 +365,23 @@ export const TransportBar: React.FC<TransportBarProps> = ({
               <div className="settings-row is-nested">
                 <label>
                   Somar{' '}
-                  <input
-                    type="number"
-                    className="field number-field"
+                  <NumberField
                     min={1}
                     max={30}
+                    whole
                     value={ramp.stepBpm}
-                    onChange={(e) =>
-                      onRampChange({ ...ramp, stepBpm: Math.max(1, Number(e.target.value) || 1) })
-                    }
+                    onChange={(stepBpm) => onRampChange({ ...ramp, stepBpm })}
                     aria-label="Incremento de BPM por volta"
                   />
                 </label>
                 <label>
                   até{' '}
-                  <input
-                    type="number"
-                    className="field number-field"
+                  <NumberField
                     min={40}
-                    max={260}
+                    max={280}
+                    whole
                     value={ramp.targetBpm}
-                    onChange={(e) =>
-                      onRampChange({
-                        ...ramp,
-                        targetBpm: Math.max(40, Number(e.target.value) || defaultBpm),
-                      })
-                    }
+                    onChange={(targetBpm) => onRampChange({ ...ramp, targetBpm })}
                     aria-label="BPM alvo da rampa"
                   />{' '}
                   BPM

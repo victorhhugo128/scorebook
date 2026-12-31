@@ -85,3 +85,40 @@ describe('field of the BPM', () => {
     expect(await bpm(page).inputValue()).toMatch(/^1(45|50)$/);
   });
 });
+
+describe('fields of the BPM ramp', () => {
+  const step = () => page.getByLabel('Incremento de BPM por volta');
+  const target = () => page.getByLabel('BPM alvo da rampa');
+  const summary = () => page.getByTitle('Contagem, subdivisão, rampa de BPM e ritmo').textContent();
+
+  beforeEach(async () => {
+    await page.getByRole('button', { name: /^Treino/ }).click();
+    await page.getByText('Rampa de BPM').click();
+  });
+
+  it('take what is typed', async () => {
+    for (const tempo of ['120', '90']) {
+      await type(target(), tempo);
+      expect(await target().inputValue()).toBe(tempo);
+    }
+    await step().press('End');
+    await step().press('Backspace');
+    expect(await step().inputValue()).toBe('');
+    await step().pressSequentially('8');
+    expect(await step().inputValue()).toBe('8');
+    expect(await summary()).toContain('Rampa +8');
+  });
+
+  it('bring what is out of the limits into them when left', async () => {
+    await type(target(), '4020');
+    await step().focus();
+    expect(await target().inputValue()).toBe('280');
+    await type(step(), '0');
+    await target().focus();
+    expect(await step().inputValue()).toBe('1');
+    // The engine counts whole beats here
+    await type(step(), '2.6');
+    await target().focus();
+    expect(await step().inputValue()).toBe('3');
+  });
+});
