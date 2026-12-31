@@ -2425,7 +2425,9 @@ kbd {
     inset: auto 12px 12px;
   }
 
-  /* Its menus go over the transport bar */
+  /* Their menus go over the transport bar */
+  .topbar:has(.popover-panel),
+  .page-header:has(.popover-panel),
   .review-panel:has(.popover-panel),
   [data-pins-parts] > .parts-bar.is-following:has(.popover-panel) {
     z-index: 21;
