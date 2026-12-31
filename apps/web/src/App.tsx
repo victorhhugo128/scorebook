@@ -672,7 +672,7 @@ export function App() {
           key={selectedId}
           document={activeDocument}
           parts={parts}
-          activeMeasureIndex={playback.snapshot.currentMeasureIndex}
+          playback={playback.store}
           loop={selectedMeasures}
           locked={assessment.locksTempo}
           onPick={pickPart}
