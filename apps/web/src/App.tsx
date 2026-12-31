@@ -215,6 +215,7 @@ export function App() {
       <PracticeLogger
         studyId={isLabMode ? null : selectedId}
         measureCount={activeDocument?.measures.length ?? 0}
+        measureBeats={activeDocument?.time.quarterBeats ?? 4}
         playback={playback.store}
       />
       <TopBar
