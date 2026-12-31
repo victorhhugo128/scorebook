@@ -1,9 +1,10 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import midiPkg from '@tonejs/midi';
 import type { Midi as MidiType } from '@tonejs/midi';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   runFromChordsCommand,
   runInfoCommand,
@@ -42,6 +43,37 @@ afterEach(() => {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+let runs = 0;
+/** Runs the program with these arguments, as the terminal does. */
+async function runCli(...args: string[]) {
+  const out: string[] = [];
+  const err: string[] = [];
+  const { argv, exitCode } = process;
+  const spies = [
+    vi.spyOn(console, 'log').mockImplementation((text) => void out.push(`${text}\n`)),
+    vi.spyOn(console, 'error').mockImplementation((text) => void err.push(`${text}\n`)),
+    vi.spyOn(process.stdout, 'write').mockImplementation((text) => out.push(String(text)) > 0),
+    vi.spyOn(process.stderr, 'write').mockImplementation((text) => err.push(String(text)) > 0),
+    vi.spyOn(process, 'exit').mockImplementation((code) => {
+      process.exitCode = code ?? 0;
+      throw new Error('exit');
+    }),
+  ];
+  process.argv = ['node', 'epart', ...args];
+  process.exitCode = undefined;
+  try {
+    // Another address each time, because the program runs when it is imported
+    await import(/* @vite-ignore */ `./index.ts?run=${runs++}`).catch((error: Error) => {
+      if (error.message !== 'exit') throw error;
+    });
+    return { exitCode: process.exitCode ?? 0, stdout: out.join(''), stderr: err.join('') };
+  } finally {
+    spies.forEach((spy) => spy.mockRestore());
+    process.argv = argv;
+    process.exitCode = exitCode;
+  }
+}
 
 describe('CLI commands', () => {
   it('validates every study of a folder', () => {
@@ -119,5 +151,27 @@ describe('CLI commands', () => {
     expect(res.info?.measures).toBe(3);
     expect(res.info?.stringsUsed).toEqual(['B', 'E', 'A', 'D', 'G']);
     expect(res.info?.valid).toBe(true);
+  });
+});
+
+describe('the epart program', () => {
+  it('refuses arguments it would ignore, as when npm in PowerShell takes the options', async () => {
+    const lost = await runCli('from-chords', '| Dm7 |', 'bossa', '92');
+    expect(lost).toMatchObject({ exitCode: 1, stdout: '' });
+    expect(lost.stderr).toContain('too many arguments');
+    for (const command of ['validate', 'info', 'midi-inspect']) {
+      expect(await runCli(command, 'a.epart.yaml', 'b')).toMatchObject({ exitCode: 1, stdout: '' });
+    }
+
+    const kept = await runCli('from-chords', '| Dm7 |', '--style', 'bossa', '--tempo', '92');
+    expect(kept.exitCode).toBe(0);
+    expect(kept.stdout).toContain('style: bossa');
+  });
+
+  it('has a file for npx to link that is there before the build', () => {
+    const cli = fileURLToPath(new URL('..', import.meta.url));
+    const { bin } = JSON.parse(fs.readFileSync(path.join(cli, 'package.json'), 'utf8'));
+    expect(bin.epart).not.toContain('dist');
+    expect(fs.existsSync(path.join(cli, bin.epart))).toBe(true);
   });
 });

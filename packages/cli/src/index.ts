@@ -13,7 +13,9 @@ const program = new Command();
 program
   .name('epart')
   .description('e-partitura CLI — validador, importador de cifras/MIDI e utilitários para .epart.yaml')
-  .version('0.1.0');
+  .version('0.1.0')
+  // Inherited by the commands. An argument too many is an option that was lost on the way here
+  .allowExcessArguments(false);
 
 program
   .command('validate')

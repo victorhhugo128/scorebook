@@ -205,25 +205,27 @@ npm run transcribe:setup
 
 ### Usar a CLI `epart`
 
-> Certifique-se de ter rodado `npm run build` ao menos uma vez para gerar `packages/cli/dist/index.js`.
+> Certifique-se de ter rodado `npm run build` ao menos uma vez para gerar `packages/cli/dist/index.js`. Rode os comandos na pasta do projeto; se o `npx` não achar o `epart`, rode `npm install` de novo.
 
 ```bash
 # Validar todos os estudos da pasta data/studies/
-npm run epart -- validate data/studies/
+npx epart validate data/studies/
 
 # Validar um arquivo específico com saída em JSON (ideal para agentes de IA)
-npm run epart -- validate data/studies/meu-ii-v-i.epart.yaml --json
+npx epart validate data/studies/meu-ii-v-i.epart.yaml --json
 
 # Exibir resumo detalhado (extensão de notas, casas, cordas, acordes, duração)
-npm run epart -- info data/studies/meu-ii-v-i.epart.yaml
+npx epart info data/studies/meu-ii-v-i.epart.yaml
 
 # Gerar um backing a partir de uma cifra e salvar diretamente em data/studies/
-npm run epart -- from-chords "| Dm7 | G7 | Cmaj7 | A7 |" --key C --instrument bass_5_beadg --style bossa --comp rhodes --tempo 92 --out data/studies/meu-ii-v-i.epart.yaml
+npx epart from-chords "| Dm7 | G7 | Cmaj7 | A7 |" --key C --instrument bass_5_beadg --style bossa --comp rhodes --tempo 92 --out data/studies/meu-ii-v-i.epart.yaml
 
 # Inspecionar um arquivo MIDI para extrair faixas, acordes estimados e linha de baixo
-npm run epart -- midi-inspect caminho/para/musica.mid
-npm run epart -- midi-inspect caminho/para/musica.mid --track 1 --max-measures 16 --json
+npx epart midi-inspect caminho/para/musica.mid
+npx epart midi-inspect caminho/para/musica.mid --track 1 --max-measures 16 --json
 ```
+
+> `npm run epart -- …` também funciona, menos no PowerShell: ele não repassa o `--`, e o npm fica com as opções. Além disso, o npm escreve um cabeçalho antes da saída, o que atrapalha quem vai ler o JSON.
 
 ### Rodar Testes Automatizados
 
