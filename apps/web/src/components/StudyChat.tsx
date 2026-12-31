@@ -53,20 +53,22 @@ export const StudyChat: React.FC<StudyChatProps> = ({
   onUpdate,
 }) => {
   const [conversations, setConversations] = useState<Record<string, ChatMessage[]>>({});
-  const [draft, setDraft] = useState('');
+  /** What is being written, and what went wrong, about each study. */
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [errors, setErrors] = useState<Record<string, string | null>>({});
   const [onlySelection, setOnlySelection] = useState(true);
   const [pending, setPending] = useState<{ id: string; text: string } | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const logRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
   const messages = conversations[entry.id] ?? [];
+  const draft = drafts[entry.id] ?? '';
+  const error = errors[entry.id];
   const pendingHere = pending?.id === entry.id;
   const range = selection && onlySelection ? selection : null;
 
   useEffect(() => () => abortRef.current?.abort(), []);
-  useEffect(() => setError(null), [entry.id]);
   useEffect(() => {
     const log = logRef.current;
     if (log) log.scrollTop = log.scrollHeight;
@@ -82,13 +84,13 @@ export const StudyChat: React.FC<StudyChatProps> = ({
     const abort = new AbortController();
     abortRef.current = abort;
     setPending({ id, text });
-    setDraft('');
-    setError(null);
+    setDrafts((all) => ({ ...all, [id]: '' }));
+    setErrors((all) => ({ ...all, [id]: null }));
 
     const fail = (message: string | null) => {
-      setError(message);
+      setErrors((all) => ({ ...all, [id]: message }));
       // Give the text back, unless the player has already started another message
-      setDraft((current) => current || text);
+      setDrafts((all) => ({ ...all, [id]: all[id] || text }));
     };
     try {
       const res = await fetch('/api/edit', {
@@ -129,8 +131,9 @@ export const StudyChat: React.FC<StudyChatProps> = ({
   };
 
   const undo = async ({ before, after }: { before: string; after: string }) => {
-    const saved = await onUpdate(entry.relativePath, before, after);
-    setError(saved.ok ? null : saved.error);
+    const { id, relativePath } = entry;
+    const saved = await onUpdate(relativePath, before, after);
+    setErrors((all) => ({ ...all, [id]: saved.ok ? null : saved.error }));
   };
 
   return (
@@ -216,7 +219,10 @@ export const StudyChat: React.FC<StudyChatProps> = ({
           aria-label="Mensagem para a IA"
           placeholder="Ex.: deixe mais fácil, com menos saltos de corda"
           value={draft}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={(e) => {
+            const text = e.target.value;
+            setDrafts((all) => ({ ...all, [entry.id]: text }));
+          }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
