@@ -243,6 +243,21 @@ describe('note edits', () => {
     ]);
   });
 
+  it('does not join two notes by a tie that held nothing', () => {
+    const line = song([
+      '  - { notes: "r/2. D2/4@A5_" }',
+      '  - { notes: "E2/4@A7 r/2." }',
+      '  - { notes: "D2/4@A5 r/2." }',
+    ]);
+    const once = edit(line, 4, { type: 'pitch', semitones: -1 }).yaml;
+    const twice = edit(once, 4, { type: 'pitch', semitones: -1 }).yaml;
+    expect(notesOf(twice)).toEqual(['r/2. D2/4@A5', 'D2/4@A5 r/2.', 'D2/4@A5 r/2.']);
+    const closer = removeMeasures(line, read(line), [1]).yaml;
+    expect(notesOf(closer)).toEqual(['r/2. D2/4@A5', 'D2/4@A5 r/2.']);
+    // Far from what changes, it stays as it was written
+    expect(notesOf(edit(line, 8, { type: 'pitch', semitones: 1 }).yaml)[0]).toBe('r/2. D2/4@A5_');
+  });
+
   it('keeps the text of the measures it does not touch', () => {
     const { yaml } = edit(base, 0.5, { type: 'confirm' });
     expect(yaml).toContain('    tip: "fica"\n    notes: "G2/1@D5"');
