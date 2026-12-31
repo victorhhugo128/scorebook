@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { setTimeout } from 'node:timers/promises';
 import type { IncomingMessage } from 'node:http';
 import type { Plugin, ViteDevServer } from 'vite';
 import { validateEpartYaml, type ValidationResult } from '@epart/core';
@@ -150,17 +151,62 @@ export function deleteStudyFile(
 export type UpdateStudyResult = { ok: true; targetPath: string } | { ok: false; status: number; error: string };
 
 /**
+ * Replaces a file in one step, so a crash cannot leave half of it. When it throws, the file is as
+ * it was.
+ */
+function replaceFile(file: string, text: string): void {
+  // The name does not end like a study, so neither the list nor the watcher takes it for one
+  const temporary = `${file}.tmp`;
+  try {
+    fs.writeFileSync(temporary, text, { encoding: 'utf-8', flush: true });
+    fs.renameSync(temporary, file);
+  } catch (error) {
+    try {
+      fs.rmSync(temporary, { force: true });
+    } catch {
+      // The next save writes over it
+    }
+    throw error;
+  }
+}
+
+/** What Windows answers while another program, such as an antivirus, holds the file. */
+const BUSY_CODES = ['EPERM', 'EACCES', 'EBUSY'];
+const REPLACE_ATTEMPTS = 5;
+const REPLACE_RETRY_MS = 100;
+
+/**
  * Rewrites an existing study, only if the file still holds the text the change was based on,
  * so an edit made meanwhile in another program is never lost.
  */
-export function updateStudyFile(
+export async function updateStudyFile(
   studiesDir: string,
   idOrRelativePath: string,
   yaml: string,
   expectedYaml: string,
-): UpdateStudyResult {
+): Promise<UpdateStudyResult> {
   const targetPath = resolveStudyFilePath(studiesDir, idOrRelativePath);
   if (!targetPath) return { ok: false, status: 400, error: 'Caminho de estudo inválido.' };
+
+  for (let attempt = 1; ; attempt++) {
+    try {
+      // Compared again each time: whoever held the file may have changed it
+      return replaceExpected(targetPath, yaml, expectedYaml);
+    } catch (error) {
+      if (!BUSY_CODES.includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
+      if (attempt === REPLACE_ATTEMPTS) {
+        return {
+          ok: false,
+          status: 423,
+          error: 'O arquivo está protegido ou em uso por outro programa. Nada foi salvo; tente de novo.',
+        };
+      }
+    }
+    await setTimeout(REPLACE_RETRY_MS);
+  }
+}
+
+function replaceExpected(targetPath: string, yaml: string, expectedYaml: string): UpdateStudyResult {
   if (!fs.existsSync(targetPath) || !fs.lstatSync(targetPath).isFile()) {
     return { ok: false, status: 404, error: 'Estudo não encontrado na pasta data/studies/.' };
   }
@@ -176,7 +222,7 @@ export function updateStudyFile(
   }
 
   const next = normalize(yaml);
-  fs.writeFileSync(targetPath, current.includes('\r\n') ? next.replace(/\n/g, '\r\n') : next, 'utf-8');
+  replaceFile(targetPath, current.includes('\r\n') ? next.replace(/\n/g, '\r\n') : next);
   return { ok: true, targetPath };
 }
 
@@ -504,7 +550,7 @@ export function studiesPlugin(options: { studiesDir: string; repertoireDir?: str
               const result =
                 expectedYaml === null
                   ? restoreStudyFile(dir, target, yaml)
-                  : updateStudyFile(dir, target, yaml, expectedYaml);
+                  : await updateStudyFile(dir, target, yaml, expectedYaml);
               if (!result.ok) return reply(result.status, { ok: false, error: result.error });
               notifyChange(expectedYaml === null ? 'add' : 'change', result.targetPath);
               reply(200, { ok: true });

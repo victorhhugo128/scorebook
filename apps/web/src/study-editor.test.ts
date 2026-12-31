@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { editStudy, sanitizeHistory } from '../ai/study-editor';
 import { updateStudyFile } from '../vite-plugin-studies';
 
@@ -70,23 +70,74 @@ describe('study editor', () => {
 });
 
 describe('updateStudyFile', () => {
+  const ORIGINAL = 'title: A\r\nkey: C\r\n';
   let dir: string;
   beforeEach(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epart-'));
-    fs.writeFileSync(path.join(dir, 'a.epart.yaml'), 'title: A\r\nkey: C\r\n');
+    fs.writeFileSync(path.join(dir, 'a.epart.yaml'), ORIGINAL);
   });
-  afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+  afterEach(() => {
+    vi.restoreAllMocks();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
   const read = () => fs.readFileSync(path.join(dir, 'a.epart.yaml'), 'utf-8');
 
-  it('rewrites the file keeping its line endings', () => {
-    expect(updateStudyFile(dir, 'a', 'title: B\nkey: C\n', 'title: A\nkey: C\n').ok).toBe(true);
-    expect(read()).toBe('title: B\r\nkey: C\r\n');
+  it('rewrites the file keeping its line endings and comments', async () => {
+    const yaml = '# Ré maior: é só um "teste"\ntitle: B # fica\nkey: D\n';
+    expect((await updateStudyFile(dir, 'a', yaml, 'title: A\nkey: C\n')).ok).toBe(true);
+    expect(read()).toBe(yaml.replace(/\n/g, '\r\n'));
+    expect(fs.readdirSync(dir)).toEqual(['a.epart.yaml']);
   });
 
-  it('refuses when the file changed meanwhile, does not exist or is outside data/studies/', () => {
-    expect(updateStudyFile(dir, 'a', 'x', 'title: Z\n')).toMatchObject({ status: 409 });
-    expect(updateStudyFile(dir, 'b', 'x', '')).toMatchObject({ status: 404 });
-    expect(updateStudyFile(dir, '../a', 'x', '')).toMatchObject({ status: 400 });
-    expect(read()).toBe('title: A\r\nkey: C\r\n');
+  it('refuses when the file changed meanwhile, does not exist or is outside data/studies/', async () => {
+    expect(await updateStudyFile(dir, 'a', 'x', 'title: Z\n')).toMatchObject({ status: 409 });
+    expect(await updateStudyFile(dir, 'b', 'x', '')).toMatchObject({ status: 404 });
+    expect(await updateStudyFile(dir, '../a', 'x', '')).toMatchObject({ status: 400 });
+    expect(read()).toBe(ORIGINAL);
+  });
+
+  /** Another program holds the file; `onTry` runs each time the save tries to replace it. */
+  const holdFile = (onTry: (attempt: number) => void = () => {}) => {
+    let attempt = 0;
+    return vi.spyOn(fs, 'renameSync').mockImplementation(() => {
+      onTry(++attempt);
+      throw Object.assign(new Error('held'), { code: 'EPERM' });
+    });
+  };
+
+  it('never leaves half of a file when it is interrupted', async () => {
+    vi.spyOn(fs, 'renameSync').mockImplementation(() => {
+      // Everything was written already, and the study is still the old one
+      expect(read()).toBe(ORIGINAL);
+      throw new Error('crash');
+    });
+    await expect(updateStudyFile(dir, 'a', 'title: B\n', ORIGINAL)).rejects.toThrow('crash');
+    expect(read()).toBe(ORIGINAL);
+    expect(fs.readdirSync(dir)).toEqual(['a.epart.yaml']);
+  });
+
+  it('waits for another program to let go of the file', async () => {
+    const rename = holdFile((attempt) => {
+      if (attempt === 2) rename.mockRestore();
+    });
+    expect((await updateStudyFile(dir, 'a', 'title: B\n', ORIGINAL)).ok).toBe(true);
+    expect(read()).toBe('title: B\r\n');
+    expect(fs.readdirSync(dir)).toEqual(['a.epart.yaml']);
+  });
+
+  it('gives up without touching the file when it stays held', async () => {
+    holdFile();
+    expect(await updateStudyFile(dir, 'a', 'title: B\n', ORIGINAL)).toMatchObject({ status: 423 });
+    expect(read()).toBe(ORIGINAL);
+    expect(fs.readdirSync(dir)).toEqual(['a.epart.yaml']);
+  });
+
+  it('keeps what the other program wrote while it held the file', async () => {
+    const rename = holdFile(() => {
+      rename.mockRestore();
+      fs.writeFileSync(path.join(dir, 'a.epart.yaml'), 'title: Outro\n');
+    });
+    expect(await updateStudyFile(dir, 'a', 'title: B\n', ORIGINAL)).toMatchObject({ status: 409 });
+    expect(read()).toBe('title: Outro\n');
   });
 });
