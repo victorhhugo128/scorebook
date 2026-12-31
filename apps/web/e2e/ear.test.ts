@@ -79,3 +79,36 @@ describe('rhythm exercise', () => {
     expect(await button('Desfazer').isDisabled()).toBe(true);
   });
 });
+
+describe('holding Enter down', () => {
+  /** The second time the key goes down without having gone up, as the keyboard repeats it. */
+  const hold = async () => {
+    await page.keyboard.down('Enter');
+    await page.keyboard.down('Enter');
+    await page.waitForTimeout(200);
+    await page.keyboard.up('Enter');
+  };
+  const number = (n: number) => page.getByText(`Pergunta ${n} de 10`);
+
+  it('neither skips the correction nor begins another round', async () => {
+    await button(/^Treinar Ritmo/).click();
+    for (let n = 1; n <= 10; n++) {
+      await number(n).waitFor();
+      for (let beat = 0; beat < 4; beat++) await page.keyboard.press('1');
+      await hold();
+      expect(await number(n).count()).toBe(1);
+      expect(await page.locator('.ear-feedback').count()).toBe(1);
+      if (n < 10) await page.keyboard.press('Enter');
+    }
+    await hold();
+    expect(await page.getByRole('heading', { name: 'de 10 certas' }).count()).toBe(1);
+  });
+
+  it('plays a single note on the neck', async () => {
+    await page.getByLabel('Nível de Tirar de ouvido').selectOption('8');
+    await button(/^Treinar Tirar de ouvido/).click();
+    await page.locator('.ear-pick-area').focus();
+    await hold();
+    await page.getByText(/^1 de \d notas$/).waitFor();
+  });
+});

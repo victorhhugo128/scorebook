@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { earOverview } from '../../ear/ear-review';
 import { DEFAULT_EAR_SETTINGS } from '../../ear/ear-session';
 import { useEarData, useEarRound } from '../../hooks/useEar';
@@ -17,6 +17,15 @@ export const EarPage: React.FC = () => {
   const [finishedId, setFinishedId] = useState<string | null>(null);
   const { session, start, leave } = controls;
   const overview = useMemo(() => earOverview(rounds, Date.now()), [rounds]);
+
+  // Each step gives the focus to the button of the next one, and holding Enter would press them all
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Enter' && e.repeat) e.preventDefault();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   if (!session) {
     return (

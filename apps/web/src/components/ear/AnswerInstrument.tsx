@@ -163,6 +163,7 @@ const PickArea: React.FC<PickAreaProps> = ({
           e.preventDefault();
           // The page has its own use for them
           e.stopPropagation();
+          if (e.repeat) return;
           setFocused(true);
           onPick(cursor);
           return;
