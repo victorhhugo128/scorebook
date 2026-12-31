@@ -66,7 +66,7 @@ export class RecordingTrack {
   connect(ctx: AudioContext, output: GainNode): void {
     this.ctx = ctx;
     this.output = output;
-    this.voices = null;
+    this.voices = replaceVoiceBus(ctx, null, output);
   }
 
   /** Silences what is scheduled; what comes next goes through a new bus. */

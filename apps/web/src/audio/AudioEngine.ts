@@ -1,15 +1,12 @@
-import { Soundfont } from 'smplr';
 import {
   eventTones,
   generateBackingEvents,
   generateGuideBassEvents,
   linkInto,
   type BackingTrackEvents,
-  type CompInstrument,
   type EpartDocument,
   type EventLink,
   type GuideBassMode,
-  type InstrumentId,
   type ResolvedNoteEvent,
   type RhythmTrainingMode,
   type TimeScaleMultiplier,
@@ -25,6 +22,7 @@ import {
   type PlaybackStatus,
 } from './playback-snapshot';
 import { RecordingTrack } from './RecordingTrack';
+import { isSlapped, StudyInstruments } from './StudyInstruments';
 
 export type { LoopConfig, PlaybackSnapshot, PlaybackStatus };
 
@@ -61,35 +59,10 @@ export interface PlayOptions {
   once?: boolean;
 }
 
-/** Sound of the player's own instrument. */
-const LEAD_SOUNDS: Record<InstrumentId, { name: string; volume: number }> = {
-  bass_5_beadg: { name: 'electric_bass_finger', volume: 115 },
-  bass_4_eadg: { name: 'electric_bass_finger', volume: 115 },
-  electric_guitar_6: { name: 'electric_guitar_clean', volume: 100 },
-  acoustic_guitar_6: { name: 'acoustic_guitar_nylon', volume: 105 },
-  piano_88: { name: 'acoustic_grand_piano', volume: 105 },
-};
-
-/** Bass struck with the thumb or pulled with a finger. Only songs that use it load it. */
-const SLAP_SOUND = { name: 'slap_bass_1', volume: 115 };
-
-const isSlapped = ({ techniques }: ResolvedNoteEvent) => techniques.includes('S') || techniques.includes('P');
-
-/** The sounds a study needs for its own instrument. */
-function leadSoundsOf(doc: EpartDocument): Array<{ name: string; volume: number }> {
-  const slaps =
-    doc.instrumentProfile.family === 'bass' && doc.measures.some((m) => m.events.some(isSlapped));
-  return [LEAD_SOUNDS[doc.instrument], ...(slaps ? [SLAP_SOUND] : [])];
-}
-
 function soundingMidis(event: ResolvedNoteEvent): number[] {
   return eventTones(event)
     .flatMap((tone) => (tone.midi === undefined ? [] : [tone.midi]))
     .sort((a, b) => a - b);
-}
-
-function midiToFreq(midi: number): number {
-  return 440 * Math.pow(2, (midi - 69) / 12);
 }
 
 /** How hard a note is struck. One that is only reached by the left hand has no attack of its own. */
@@ -116,20 +89,11 @@ export class AudioEngine {
   private drumsGain: GainNode | null = null;
   private recordingGain: GainNode | null = null;
   private countInGain: GainNode | null = null;
-  // Synthesized voices go through these buses, replaced on stop to cut what is scheduled
-  private bassVoices: GainNode | null = null;
-  private compVoices: GainNode | null = null;
+  // The clicks go through this bus, replaced on stop to cut what is scheduled
   private countInVoices: GainNode | null = null;
-  private noiseBuffer: AudioBuffer | null = null;
   private drumSynth: DrumSynth | null = null;
 
-  /** Lead instrument sounds by name, loaded the first time a study needs them. */
-  private leadSounds = new Map<string, { sf: Soundfont; ready: boolean }>();
-  private rhodesSf: Soundfont | null = null;
-  private guitarSf: Soundfont | null = null;
-  private rhodesSfReady = false;
-  private guitarSfReady = false;
-  private soundfontStatus: PlaybackSnapshot['soundfontStatus'] = 'idle';
+  private instruments: StudyInstruments | null = null;
 
   private doc: EpartDocument | null = null;
   private backingEvents: BackingTrackEvents = { drums: [], comp: [] };
@@ -203,25 +167,10 @@ export class AudioEngine {
     this.onLoopWrap = callbacks?.onLoopWrap;
   }
 
-  /** Loads the sounds of the open study's instrument; a synthesizer covers for them meanwhile. */
-  private async loadLeadSounds(): Promise<void> {
-    const { ctx, bassGain, doc } = this;
-    if (!ctx || !bassGain || !doc) return;
-    const loads = leadSoundsOf(doc).map(async ({ name, volume }) => {
-      if (this.leadSounds.has(name)) return;
-      const sf = new Soundfont(ctx, { instrument: name, destination: bassGain, volume });
-      const sound = { sf, ready: false };
-      this.leadSounds.set(name, sound);
-      await sf.load;
-      sound.ready = true;
-    });
-    await Promise.all(loads);
-  }
-
   private rebuildDerivedTracks(): void {
     void this.recording.load(this.doc?.recording?.file);
     // Offline or blocked: the synthesizer keeps playing
-    void this.loadLeadSounds().catch(() => undefined);
+    void this.instruments?.loadLead(this.doc).catch(() => undefined);
     if (!this.doc) {
       this.backingEvents = { drums: [], comp: [] };
       this.guideBassEvents = new Map();
@@ -407,12 +356,12 @@ export class AudioEngine {
       this.masterGain.connect(compressor);
       compressor.connect(this.ctx.destination);
 
+      this.instruments = new StudyInstruments(this.ctx, this.bassGain, this.compGain);
+      this.countInVoices = replaceVoiceBus(this.ctx, null, this.countInGain);
       this.recording.connect(this.ctx, this.recordingGain);
-      this.renewVoiceBuses();
-      this.noiseBuffer = this.createNoiseBuffer(this.ctx);
       this.drumSynth = new DrumSynth(this.ctx, this.drumsGain);
       this.applyMixerGains();
-      this.initSoundfontsLazy();
+      void this.instruments.loadAll(this.doc);
     }
     void this.recording.load(this.doc?.recording?.file);
 
@@ -420,59 +369,6 @@ export class AudioEngine {
       void this.ctx.resume();
     }
     return this.ctx;
-  }
-
-  private createNoiseBuffer(ctx: AudioContext): AudioBuffer {
-    const length = ctx.sampleRate * 1.5;
-    const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < length; i++) {
-      data[i] = Math.random() * 2 - 1;
-    }
-    return buffer;
-  }
-
-  private initSoundfontsLazy(): void {
-    if (!this.ctx || !this.bassGain || !this.compGain) return;
-    if (this.soundfontStatus !== 'idle') return;
-    this.soundfontStatus = 'loading';
-
-    const ctx = this.ctx;
-    const compOut = this.compGain;
-
-    try {
-      const rhodes = new Soundfont(ctx, {
-        instrument: 'electric_piano_1',
-        destination: compOut,
-        volume: 95,
-      });
-      this.rhodesSf = rhodes;
-
-      const guitar = new Soundfont(ctx, {
-        instrument: 'acoustic_guitar_nylon',
-        destination: compOut,
-        volume: 98,
-      });
-      this.guitarSf = guitar;
-
-      Promise.allSettled([
-        this.loadLeadSounds(),
-        rhodes.load.then(() => {
-          this.rhodesSfReady = true;
-        }),
-        guitar.load.then(() => {
-          this.guitarSfReady = true;
-        }),
-      ]).then(([lead]) => {
-        if (lead.status === 'fulfilled' || this.rhodesSfReady || this.guitarSfReady) {
-          this.soundfontStatus = 'ready';
-        } else {
-          this.soundfontStatus = 'fallback';
-        }
-      });
-    } catch {
-      this.soundfontStatus = 'fallback';
-    }
   }
 
   private applyMixerGains(): void {
@@ -616,24 +512,13 @@ export class AudioEngine {
     }
   }
 
-  private renewVoiceBuses(): void {
-    if (!this.ctx || !this.bassGain || !this.compGain || !this.countInGain) return;
-    this.bassVoices = replaceVoiceBus(this.ctx, this.bassVoices, this.bassGain);
-    this.compVoices = replaceVoiceBus(this.ctx, this.compVoices, this.compGain);
-    this.countInVoices = replaceVoiceBus(this.ctx, this.countInVoices, this.countInGain);
-    this.recording.cut();
-  }
-
   private stopActiveVoices(): void {
-    this.renewVoiceBuses();
-    this.drumSynth?.silence();
-    try {
-      this.leadSounds.forEach(({ sf }) => sf.stop());
-      this.rhodesSf?.stop();
-      this.guitarSf?.stop();
-    } catch {
-      // ignore if not loaded yet
+    this.instruments?.cut();
+    if (this.ctx && this.countInGain) {
+      this.countInVoices = replaceVoiceBus(this.ctx, this.countInVoices, this.countInGain);
     }
+    this.recording.cut();
+    this.drumSynth?.silence();
   }
 
   private scheduleTick(): void {
@@ -810,19 +695,18 @@ export class AudioEngine {
     }
 
     // 3. Harmonic Comping (Rhodes or Acoustic Guitar in C3-G4 mid register)
-    const compInst: CompInstrument = this.doc.backing.comp;
-    if (compInst !== 'none') {
+    const { comp } = this.doc.backing;
+    if (comp !== 'none') {
       for (const hit of this.backingEvents.comp) {
         if (hit.measureIndex !== measureIndex || isBefore(hit.beat)) continue;
         const hitTime = measureStartTime + hit.beat * secPerQuarter;
         const durSec = Math.max(0.12, hit.durationBeats * secPerQuarter * 0.95);
-        this.triggerCompChord(
-          compInst,
-          hit.notes.map((n) => n.midi),
-          hitTime,
-          durSec,
-          hit.velocity,
-        );
+        this.instruments?.playComp(comp, {
+          midis: hit.notes.map((n) => n.midi),
+          time: hitTime,
+          durationSec: durSec,
+          velocity: hit.velocity,
+        });
       }
     }
   }
@@ -890,7 +774,7 @@ export class AudioEngine {
       const hitTime = measureStartTime + ev.startBeat * secPerQuarter;
 
       if (ev.kind === 'ghost') {
-        this.triggerGhostNote(hitTime, 0.55);
+        this.instruments?.playGhostNote(hitTime, 0.55);
         continue;
       }
 
@@ -966,224 +850,9 @@ export class AudioEngine {
     velocity: number,
     slapped = false,
   ): void {
-    if (!this.doc || !this.bassVoices) return;
-    const { family } = this.doc.instrumentProfile;
-    // Chords share the headroom of a single note
-    const noteVelocity = velocity / Math.pow(midis.length, 0.25);
-    const strumSec = family === 'guitar' ? 0.012 : 0;
-
-    const isSlap = slapped && family === 'bass';
-    const { name } = isSlap ? SLAP_SOUND : LEAD_SOUNDS[this.doc.instrument];
-    const sound = this.leadSounds.get(name);
-    if (sound?.ready) {
-      try {
-        midis.forEach((note, idx) =>
-          sound.sf.start({
-            note,
-            time: time + idx * strumSec,
-            duration: durationSec,
-            velocity: Math.round(noteVelocity * 120),
-          }),
-        );
-        return;
-      } catch {
-        // fall through to synth
-      }
-    }
-
-    if (family === 'bass') {
-      midis.forEach((midi) => this.synthBassNote(midi, time, durationSec, noteVelocity, isSlap));
-      if (isSlap) this.synthSlapClick(time, noteVelocity);
-    } else {
-      this.synthChord(midis, family === 'guitar', time, durationSec, velocity * 1.6, this.bassVoices);
-    }
-  }
-
-  private synthBassNote(
-    midi: number,
-    time: number,
-    durationSec: number,
-    velocity: number,
-    slapped = false,
-  ): void {
-    if (!this.ctx || !this.bassVoices) return;
-
-    const ctx = this.ctx;
-    const freq = midiToFreq(midi);
-
-    const oscSub = ctx.createOscillator();
-    oscSub.type = 'triangle';
-    oscSub.frequency.setValueAtTime(freq, time);
-
-    const oscBody = ctx.createOscillator();
-    oscBody.type = 'sawtooth';
-    oscBody.frequency.setValueAtTime(freq, time);
-
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    // A slapped string hits the frets, and begins much brighter
-    filter.frequency.setValueAtTime(slapped ? 5200 : Math.min(1800, freq * 7.5), time);
-    filter.frequency.exponentialRampToValueAtTime(
-      Math.max(180, freq * (slapped ? 5 : 2.4)),
-      time + (slapped ? 0.09 : 0.14),
-    );
-    filter.Q.value = slapped ? 2.4 : 1.4;
-
-    const subGain = ctx.createGain();
-    subGain.gain.value = 0.72;
-    const bodyGain = ctx.createGain();
-    bodyGain.gain.value = slapped ? 0.6 : 0.34;
-
-    const amp = ctx.createGain();
-    const peak = 0.65 * velocity;
-    amp.gain.setValueAtTime(0.0001, time);
-    amp.gain.linearRampToValueAtTime(peak, time + 0.008);
-    amp.gain.exponentialRampToValueAtTime(peak * 0.68, time + Math.min(0.12, durationSec * 0.5));
-    amp.gain.setValueAtTime(peak * 0.62, time + Math.max(0.02, durationSec - 0.03));
-    amp.gain.exponentialRampToValueAtTime(0.0001, time + durationSec + 0.045);
-
-    oscSub.connect(subGain);
-    oscBody.connect(bodyGain);
-    subGain.connect(filter);
-    bodyGain.connect(filter);
-    filter.connect(amp);
-    amp.connect(this.bassVoices);
-
-    oscSub.start(time);
-    oscBody.start(time);
-    oscSub.stop(time + durationSec + 0.06);
-    oscBody.stop(time + durationSec + 0.06);
-  }
-
-  /** The string against the frets, at the instant of a slap. */
-  private synthSlapClick(time: number, velocity: number): void {
-    if (!this.ctx || !this.bassVoices || !this.noiseBuffer) return;
-    const src = this.ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'highpass';
-    filter.frequency.setValueAtTime(2200, time);
-    const amp = this.ctx.createGain();
-    amp.gain.setValueAtTime(0.16 * velocity, time);
-    amp.gain.exponentialRampToValueAtTime(0.0001, time + 0.02);
-    src.connect(filter);
-    filter.connect(amp);
-    amp.connect(this.bassVoices);
-    src.start(time);
-    src.stop(time + 0.03);
-  }
-
-  private triggerGhostNote(time: number, velocity: number): void {
-    if (!this.ctx || !this.bassVoices || !this.noiseBuffer) return;
-    const ctx = this.ctx;
-
-    const src = ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
-
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(240, time);
-    filter.Q.value = 2.2;
-
-    const amp = ctx.createGain();
-    amp.gain.setValueAtTime(0.0001, time);
-    amp.gain.linearRampToValueAtTime(0.42 * velocity, time + 0.004);
-    amp.gain.exponentialRampToValueAtTime(0.0001, time + 0.055);
-
-    src.connect(filter);
-    filter.connect(amp);
-    amp.connect(this.bassVoices);
-
-    src.start(time);
-    src.stop(time + 0.07);
-  }
-
-  private triggerCompChord(
-    instrument: CompInstrument,
-    midis: number[],
-    time: number,
-    durationSec: number,
-    velocity: number,
-  ): void {
-    const output = this.compVoices;
-    if (!this.ctx || !output || midis.length === 0) return;
-
-    const isGuitar = instrument === 'acoustic_guitar';
-    const sf = isGuitar ? this.guitarSf : this.rhodesSf;
-    const sfReady = isGuitar ? this.guitarSfReady : this.rhodesSfReady;
-
-    if (sf && sfReady) {
-      try {
-        midis.forEach((midi, idx) => {
-          const strumOffset = isGuitar ? idx * 0.014 : idx * 0.004;
-          sf.start({
-            note: midi,
-            time: time + strumOffset,
-            duration: durationSec,
-            velocity: Math.round(velocity * 88),
-          });
-        });
-        return;
-      } catch {
-        // fall through to synth
-      }
-    }
-    this.synthChord(midis, isGuitar, time, durationSec, velocity, output);
-  }
-
-  private synthChord(
-    midis: number[],
-    isGuitar: boolean,
-    time: number,
-    durationSec: number,
-    velocity: number,
-    output: GainNode,
-  ): void {
-    if (!this.ctx) return;
-    const ctx = this.ctx;
-    const perNoteGain = (0.32 / Math.sqrt(midis.length)) * velocity;
-
-    midis.forEach((midi, idx) => {
-      const noteTime = time + (isGuitar ? idx * 0.015 : idx * 0.004);
-      const freq = midiToFreq(midi);
-
-      const osc = ctx.createOscillator();
-      osc.type = isGuitar ? 'triangle' : 'sine';
-      osc.frequency.setValueAtTime(freq, noteTime);
-
-      const harmonic = ctx.createOscillator();
-      harmonic.type = isGuitar ? 'sawtooth' : 'sine';
-      harmonic.frequency.setValueAtTime(freq * (isGuitar ? 2 : 3), noteTime);
-
-      const harmGain = ctx.createGain();
-      harmGain.gain.setValueAtTime(isGuitar ? 0.25 : 0.16, noteTime);
-      harmGain.gain.exponentialRampToValueAtTime(0.001, noteTime + (isGuitar ? 0.18 : 0.25));
-
-      const filter = ctx.createBiquadFilter();
-      filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(isGuitar ? 2100 : 2600, noteTime);
-      filter.frequency.exponentialRampToValueAtTime(isGuitar ? 700 : 1100, noteTime + durationSec);
-
-      const amp = ctx.createGain();
-      amp.gain.setValueAtTime(0.0001, noteTime);
-      amp.gain.linearRampToValueAtTime(perNoteGain, noteTime + 0.01);
-      amp.gain.exponentialRampToValueAtTime(
-        perNoteGain * 0.45,
-        noteTime + Math.max(0.08, durationSec * 0.65),
-      );
-      amp.gain.exponentialRampToValueAtTime(0.0001, noteTime + durationSec + 0.08);
-
-      osc.connect(filter);
-      harmonic.connect(harmGain);
-      harmGain.connect(filter);
-      filter.connect(amp);
-      amp.connect(output);
-
-      osc.start(noteTime);
-      harmonic.start(noteTime);
-      osc.stop(noteTime + durationSec + 0.1);
-      harmonic.stop(noteTime + durationSec + 0.1);
-    });
+    if (!this.doc) return;
+    const strike = { midis, time, durationSec, velocity };
+    this.instruments?.playLead(this.doc.instrumentProfile, strike, slapped);
   }
 
   private findCurrentSpan(): MeasureSpan | undefined {
@@ -1200,7 +869,7 @@ export class AudioEngine {
       effectiveBpm: this.getEffectiveBpm(),
       timeScale: this.timeScale,
       loopIteration: this.loopIteration,
-      soundfontStatus: this.soundfontStatus,
+      soundfontStatus: this.instruments?.status ?? 'idle',
       bassEventsOf: (measureIndex) => this.getMeasureBassEvents(measureIndex),
       idle: {
         measureIndex: this.idleMeasureIndex,

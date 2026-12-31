@@ -248,7 +248,8 @@ flowchart LR
 
 Detalhes-chave do `AudioEngine.ts`:
 - **Grafo de áudio:** 5 barramentos independentes (`bassGain`, `compGain`, `drumsGain`, `recordingGain`, `countInGain`) somados em `masterGain` → `DynamicsCompressorNode` (proteção contra clipping em acordes densos + graves de `B0`) → saída.
-- **Carregamento resiliente de timbres:** instancia `Soundfont` (`smplr`) de forma preguiçosa na primeira interação do usuário (respeitando políticas de *autoplay* dos navegadores). Enquanto os SoundFonts carregam ou em ambiente offline, os osciladores/filtros Web Audio embutidos assumem transparentemente.
+- **O que o motor faz e o que ele pede:** o motor guarda o transporte, o mixer e o agendador, e decide o que soa e quando. Quem faz soar são `StudyInstruments.ts` (o instrumento do estudo e o acompanhamento), `RecordingTrack.ts` (a gravação) e `DrumSynth.ts` (bateria e cliques), sempre em um horário já calculado.
+- **Carregamento resiliente de timbres** (`timbres.ts` e `synth.ts`)**:** instancia `Soundfont` (`smplr`) de forma preguiçosa na primeira interação do usuário (respeitando políticas de *autoplay* dos navegadores). Enquanto os SoundFonts carregam ou em ambiente offline, os osciladores/filtros Web Audio embutidos assumem transparentemente.
 - **Recursos de treino integrados ao scheduler:**
   - *Count-in* de 1 compasso antes de iniciar a música.
   - Loop preciso de compassos (`startMeasure..endMeasure`) sem lacunas temporais.
@@ -385,7 +386,7 @@ A separação atual foi desenhada para evoluir sem refatoração do núcleo:
 1. **Novos Temas:** basta adicionar uma entrada em `apps/web/src/theme/themes.ts` respeitando `ThemeTokens` e registrá-la em `ThemeId`.
 2. **Novos Instrumentos:**
    - Adicionar o id em `INSTRUMENT_IDS` (`types.ts`) e o `InstrumentProfile` em `instruments.ts`; seletores, CLI e validador o reconhecem a partir daí.
-   - Escolher o timbre em `LEAD_SOUNDS` (`AudioEngine.ts`).
+   - Escolher o timbre em `LEAD_SOUNDS` (`StudyInstruments.ts`).
    - Para uma família nova, criar `knowledge/<família>/`, carregada pela IA junto com os guias comuns (`dsl-spec.md` e `harmony.md`).
 3. **Painel de IA Embutido (Fase 2 — Visão A):**
    - `vite-plugin-ai.ts` expõe `POST /api/generate` e `POST /api/edit` no servidor dev e monta o prompt com os guias do instrumento; `ai/provider.ts` é o único arquivo que conhece o serviço de IA usado; fala o protocolo *chat completions* e é configurado por `AI_API_KEY`, `AI_BASE_URL`, `AI_MODEL` e `AI_EFFORT`, lidos do `.env` da raiz por `vite.config.ts`. As duas rotas aceitam `effort` (níveis em `ai/effort.ts`), que tem prioridade sobre `AI_EFFORT`.
