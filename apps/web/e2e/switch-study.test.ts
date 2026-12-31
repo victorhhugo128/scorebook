@@ -1,0 +1,172 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import type { Page } from 'playwright-core';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { openPage, startApp, type TestApp } from './app';
+import {
+  bassStudy,
+  bpm,
+  expectPosition,
+  expectStopped,
+  pauseButton,
+  playButton,
+  position,
+  stopButton,
+} from './player';
+
+const STUDIES = {
+  a: bassStudy('Primeiro', 100, ['E1/1@E0', 'G1/1@E3', 'A1/1@E5']),
+  b: bassStudy('Segundo', 120, ['D2/1@A5', 'E2/1@A7']),
+};
+const SONGS = {
+  x: bassStudy('Canção', 90, ['G2/1@D5', 'F2/1@A8', 'G2/1@D5', 'F2/1@A8']),
+  y: bassStudy('Outra canção', 80, ['C2/1@A3']),
+};
+
+let app: TestApp;
+let page: Page;
+let crashes: string[];
+
+beforeAll(async () => {
+  app = await startApp(STUDIES);
+  for (const [id, yaml] of Object.entries(SONGS)) {
+    fs.writeFileSync(path.join(app.dataDir, 'repertoire', `${id}.epart.yaml`), yaml);
+  }
+});
+
+afterAll(() => app?.stop());
+
+const button = (name: string | RegExp) => page.getByRole('button', { name, exact: true });
+const link = (name: string) => page.getByRole('link', { name, exact: true });
+const loopStart = () => page.getByLabel('Compasso inicial do loop');
+const frets = () => page.locator('.score-card .vf-tabnote text').allTextContents();
+
+/** The title, the score and the player all have to be of the same study. */
+async function expectOpen(title: string, tab: string[], tempo: string): Promise<void> {
+  await page.getByRole('heading', { name: title, exact: true, level: 1 }).waitFor();
+  await expect.poll(frets, { timeout: 8000 }).toEqual(tab);
+  await expect.poll(() => bpm(page).inputValue(), { timeout: 8000 }).toBe(tempo);
+  await expectPosition(page, new RegExp(` / ${tab.length}$`));
+}
+const expectFirst = (tempo = '100') => expectOpen('Primeiro', ['0', '3', '5'], tempo);
+const expectSecond = () => expectOpen('Segundo', ['5', '7'], '120');
+
+beforeEach(async () => {
+  // The settings and the practice that the last test left
+  fs.rmSync(path.join(app.dataDir, 'progress.json'), { force: true });
+  crashes = [];
+  page = await openPage(app, crashes);
+  page.setDefaultTimeout(8000);
+  await page.goto(`${app.url}#/praticar/a`);
+  await expectFirst();
+});
+
+afterEach(async () => {
+  await page.context().close();
+  expect(crashes).toEqual([]);
+});
+
+describe('changing studies', () => {
+  it('shows the right score by the arrows, the list, the address and the back button', async () => {
+    expect(await button('Estudo anterior').isDisabled()).toBe(true);
+    await link('Próximo estudo: Segundo').click();
+    await expectSecond();
+    expect(await button('Próximo estudo').isDisabled()).toBe(true);
+    await page.goBack();
+    await expectFirst();
+
+    await button('Trocar de estudo').click();
+    const list = page.getByRole('dialog', { name: 'Trocar de estudo' });
+    // The songs are in a list of their own
+    expect(await list.locator('.study-card-title').allTextContents()).toEqual([
+      'Primeiro',
+      'Segundo',
+    ]);
+    await list.getByRole('link', { name: /^Segundo/ }).click();
+    await expectSecond();
+    expect(await list.count()).toBe(0);
+
+    await page.evaluate(() => {
+      window.location.hash = '#/praticar/a';
+    });
+    await expectFirst();
+    // One that does not exist leads to the last one open
+    await page.evaluate(() => {
+      window.location.hash = '#/praticar/nenhum';
+    });
+    await expect.poll(() => new URL(page.url()).hash, { timeout: 8000 }).toBe('#/praticar/a');
+    await expectFirst();
+  });
+
+  it('goes through the songs apart from the studies', async () => {
+    await link('Repertório').click();
+    await page.getByRole('link', { name: /^Canção/ }).click();
+    await expectOpen('Canção', ['5', '8', '5', '8'], '90');
+    expect(await button('Música anterior').isDisabled()).toBe(true);
+    await link('Próxima música: Outra canção').click();
+    await expectOpen('Outra canção', ['3'], '80');
+    expect(await button('Próxima música').isDisabled()).toBe(true);
+  });
+
+  it('stops the music, and plays the new study from its beginning', async () => {
+    await page.keyboard.press('Shift+Space');
+    await expectPosition(page, /^2 \/ 3/);
+    await link('Próximo estudo: Segundo').click();
+    await expectSecond();
+    await expectStopped(page);
+    await expectPosition(page, '1 / 2');
+
+    await page.keyboard.press('Shift+Space');
+    await pauseButton(page).waitFor();
+    // The neck follows the notes of this one
+    await expect
+      .poll(() => page.locator('.fretboard-status').textContent(), { timeout: 8000 })
+      .toMatch(/^D2, casa 5 da corda A/);
+  });
+
+  it('keeps the tempo, the loop and the mixer of each one', async () => {
+    await bpm(page).fill('85');
+    await loopStart().selectOption({ label: '2' });
+    await button('Mixer').click();
+    await page.getByTitle('Mutar Ritmo').click();
+    await page.keyboard.press('Escape');
+    await link('Próximo estudo: Segundo').click();
+    await expectSecond();
+    expect(await loopStart().inputValue()).toBe('0');
+    await button('Mixer').waitFor();
+
+    await link('Estudo anterior: Primeiro').click();
+    await expectFirst('85');
+    expect(await loopStart().inputValue()).toBe('1');
+    await button('Mixer Mudo: Ritmo').waitFor();
+    // It waits where its loop begins
+    await expectPosition(page, '2 / 3');
+  });
+
+  it('keeps the review and the subdivision, which are not of one study', async () => {
+    await button('Revisar notas').click();
+    const review = page.getByRole('region', { name: 'Revisar notas' });
+    await review.waitFor();
+    await page.keyboard.press('h');
+    await page.getByText('soa a 50').waitFor();
+    await link('Próximo estudo: Segundo').click();
+    await expectSecond();
+    await review.waitFor();
+    await page.getByText('soa a 60').waitFor();
+  });
+
+  it('pauses in the other pages, and comes back to the same place', async () => {
+    await button('Revisar notas').click();
+    await button('Tocar').click();
+    await expectPosition(page, /^2 \/ 3/);
+    await link('Biblioteca').click();
+    await page.getByText('Continuar de onde parou').waitFor();
+    await page.getByRole('link', { name: /^Continuar de onde parou.*Primeiro/ }).click();
+    await playButton(page).waitFor();
+    expect(await stopButton(page).isDisabled()).toBe(false);
+    expect(await position(page).textContent()).toMatch(/^[23] \/ 3/);
+    await page.getByRole('region', { name: 'Revisar notas' }).waitFor();
+    // What was played counts as practice
+    await page.locator('.workspace-main').getByText(/^Praticado hoje/).waitFor();
+  });
+});
