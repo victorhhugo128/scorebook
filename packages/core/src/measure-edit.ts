@@ -9,7 +9,13 @@ function readMeasureList(measuresYaml: string): Record<string, unknown>[] {
   if (doc.errors.length > 0) {
     throw new MeasureEditError(`Invalid YAML: ${doc.errors[0].message}`);
   }
-  const root: unknown = doc.toJS();
+  let root: unknown;
+  try {
+    root = doc.toJS();
+  } catch (error) {
+    // An alias without its anchor, such as text that begins with an asterisk
+    throw new MeasureEditError(`Invalid YAML: ${(error as Error).message}`);
+  }
   const list = Array.isArray(root) ? root : (root as { measures?: unknown } | null)?.measures;
   if (
     !Array.isArray(list) ||

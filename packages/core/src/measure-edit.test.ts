@@ -54,6 +54,7 @@ describe('replaceMeasures', () => {
     expect(() => replaceMeasures(SOURCE, 2, 3, '- chord: C\n- chord: C')).toThrow(MeasureEditError);
     expect(() => replaceMeasures(SOURCE, 0, 0, 'chord: C')).toThrow(MeasureEditError);
     expect(() => replaceMeasures(SOURCE, 0, 0, '- "x: [')).toThrow(MeasureEditError);
+    expect(() => replaceMeasures(SOURCE, 0, 0, '- chord: C\n  tip: *leve*')).toThrow(MeasureEditError);
   });
 });
 
