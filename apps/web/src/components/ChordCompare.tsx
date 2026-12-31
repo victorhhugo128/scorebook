@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  capitalizeChords,
   chordChange,
   describeVoicing,
   isChordSymbol,
@@ -204,7 +205,7 @@ export const ChordCompare: React.FC<ChordCompareProps> = ({
           className="compare-group"
           onSubmit={(e) => {
             e.preventDefault();
-            const symbol = written.trim();
+            const symbol = capitalizeChords(written.trim());
             setWrong(!isChordSymbol(symbol));
             if (isChordSymbol(symbol)) choose({ type: 'chord', symbol });
           }}

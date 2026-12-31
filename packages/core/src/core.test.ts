@@ -2,6 +2,7 @@ import midiPkg from '@tonejs/midi';
 import type { Midi as MidiType } from '@tonejs/midi';
 import { describe, expect, it } from 'vitest';
 import {
+  capitalizeChords,
   analyzeChordFunction,
   analyzeProgression,
   BACKING_STYLE_LIST,
@@ -254,6 +255,14 @@ describe('chord notation used in Brazil', () => {
     const notes = (symbol: string) => [...resolveChord(symbol).notes].sort();
     expect(resolveChord(brazilian)).toMatchObject({ valid: true, symbol: brazilian });
     expect(notes(brazilian)).toEqual(notes(international));
+  });
+
+  it('writes roots and basses in capitals, and nothing else', () => {
+    expect(capitalizeChords('[a] | c/e | am7/g(2) bb7M(2) |\n| % | f#m7b5 |')).toBe(
+      '[a] | C/E | Am7/G(2) Bb7M(2) |\n| % | F#m7b5 |',
+    );
+    expect(capitalizeChords('c7/bb C7(b9/b13) G7/b9')).toBe('C7/Bb C7(b9/b13) G7/b9');
+    expect(capitalizeChords('| Dm7 | xyz | dim |')).toBe('| Dm7 | xyz | dim |');
   });
 
   it('tells tensions from durations', () => {

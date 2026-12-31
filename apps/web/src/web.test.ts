@@ -355,6 +355,13 @@ describe('Toque Livre (live lab)', () => {
     expect(writtenProgression(lab, text).title).toBe('Cifra livre em Cm');
   });
 
+  it('understands chords written without capitals', () => {
+    const lab = createInitialLiveLabState();
+    const written = enterProgression(lab, writtenProgression(lab, '| am7/g | c/e |'));
+    expect(written.current.text).toBe('| Am7/G | C/E |');
+    expect(changeLabKey(written, 'D', false).current.text).toBe('| Bm7/A | D/F# |');
+  });
+
   describe('comparing chords', () => {
     const withText = (text: string) => {
       const lab = createInitialLiveLabState();

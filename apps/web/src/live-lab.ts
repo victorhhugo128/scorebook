@@ -1,6 +1,7 @@
 import {
   buildBackingYamlFromChords,
   buildPresetProgression,
+  capitalizeChords,
   compareWith,
   generateChordProgression,
   getBackingStyleInfo,
@@ -220,7 +221,9 @@ export function changeLabKey(
 }
 
 /** The progression of chords written by the player, in the key and the mode in use. */
-export function writtenProgression(state: LiveLabState, text: string): LabProgression {
+export function writtenProgression(state: LiveLabState, written: string): LabProgression {
+  // Otherwise neither the bass nor a change of key would find them
+  const text = capitalizeChords(written);
   const { key } = state;
   const isMinor = state.modePicked ? isMinorMode(state.mode) : chosenProgression(state).isMinor;
   return { text, title: `Cifra livre em ${labKeyLabel({ key, isMinor })}`, key, isMinor };
