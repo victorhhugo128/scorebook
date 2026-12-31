@@ -43,6 +43,7 @@ import { usePlayback } from './hooks/usePlayback';
 import { usePractice } from './hooks/usePractice';
 import { useProgress } from './hooks/useProgress';
 import { useRoute } from './hooks/useRoute';
+import { useScaffolding } from './hooks/useScaffolding';
 import { useStudies, type DeletedStudy } from './hooks/useStudies';
 import {
   advanceOnLoop,
@@ -59,34 +60,9 @@ import { loopAfterClick } from './loop-selection';
 import { partTarget, pasteTarget, type MeasureRange } from './parts';
 import { isSong } from './repertoire';
 import { REVIEW_SHORTCUTS } from './review-shortcuts';
-import type { ScaffoldingSettings, StudyEntry } from './types/studies';
+import type { StudyEntry } from './types/studies';
 
-const SCAFFOLDING_STORAGE_KEY = 'epart-scaffolding-v1';
 const LAST_STUDY_STORAGE_KEY = 'epart-last-study-v1';
-
-const DEFAULT_SCAFFOLDING: ScaffoldingSettings = {
-  showScore: true,
-  showTab: true,
-  showFretboard: true,
-  showNoteNames: true,
-  showDegrees: true,
-  showFingering: true,
-  showChordsAndTips: true,
-  showHarmonicFunction: true,
-};
-
-function loadScaffolding(): ScaffoldingSettings {
-  try {
-    const raw = window.localStorage.getItem(SCAFFOLDING_STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<ScaffoldingSettings>;
-      return { ...DEFAULT_SCAFFOLDING, ...parsed };
-    }
-  } catch {
-    // ignore storage errors
-  }
-  return DEFAULT_SCAFFOLDING;
-}
 
 function loadLastStudyId(): string | null {
   try {
@@ -121,7 +97,7 @@ export function App() {
   const [chatOpen, setChatOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [assessmentOpen, setAssessmentOpen] = useState(false);
-  const [scaffolding, setScaffolding] = useState<ScaffoldingSettings>(loadScaffolding);
+  const [scaffolding, toggleScaffolding] = useScaffolding();
   const [aiEffort, setAiEffort] = useAiEffort();
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
@@ -176,14 +152,6 @@ export function App() {
     setDrawerOpen(false);
     setFileError(null);
   }, [route.page, selectedId]);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(SCAFFOLDING_STORAGE_KEY, JSON.stringify(scaffolding));
-    } catch {
-      // ignore storage errors
-    }
-  }, [scaffolding]);
 
   // Toque Livre: the document only exists in memory
   const labDocument = useMemo(
@@ -384,10 +352,6 @@ export function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   });
-
-  const handleToggleScaffolding = useCallback((key: keyof ScaffoldingSettings) => {
-    setScaffolding((prev) => ({ ...prev, [key]: !prev[key] }));
-  }, []);
 
   const handleMeasureClick = useCallback(
     (measureIndex: number, shiftKey: boolean) => {
@@ -744,7 +708,7 @@ export function App() {
         studyId={selectedId}
         instrument={hasPlayer ? (activeDocument?.instrumentProfile ?? null) : null}
         scaffolding={scaffolding}
-        onToggleScaffolding={handleToggleScaffolding}
+        onToggleScaffolding={toggleScaffolding}
       />
       <div className="toast-region" role="status">
         {deletedStudy ? (
