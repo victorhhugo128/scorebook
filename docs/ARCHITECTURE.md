@@ -273,6 +273,8 @@ O que é do usuário fica por estudo (chave: o `id`, ou seja, o caminho do arqui
 - `src/progress.ts` e `src/hooks/useProgress.ts`: registro da prática e totais por estudo (tempo, última vez e maior BPM), somados das sessões. Também calcula o que a página Progresso mostra: tempo por dia ou semana, dias seguidos, BPM por dia, precisão por dia e estudos parados. O que veio das versões anteriores (`imported`) não tem data certa e fica fora do gráfico de tempo.
 - `src/hooks/useStored.ts`: preferências que ficam só no navegador (ordem da biblioteca, ajustes do braço), sincronizadas entre abas.
 
+A página fala com `/api/studies` só por `src/studies-api.ts`, que também dá as mensagens de erro; `useStudies` guarda a lista e a atualiza depois de cada mudança.
+
 Ao recarregar a lista, `useStudies` mantém os objetos dos arquivos que não mudaram (`reuseUnchanged`): um objeto novo contaria como edição do estudo aberto e pararia a música. A rolagem automática fica em `src/score-follow.ts` (cálculo) e `src/hooks/useFollowPlayhead.ts`.
 
 Componentes em `src/components/`:
@@ -361,6 +363,7 @@ Configuração central em `vitest.config.ts`, apontando o alias `@epart/core` di
 - **`apps/web/src/progress.test.ts`:** testa os cálculos da página Progresso e a junção das avaliações.
 - **`apps/web/src/score-layout.test.ts`:** testa a divisão da partitura em linhas e a escolha entre pauta e grade de acordes.
 - **`apps/web/src/score-links.test.ts`:** testa a forma dos arcos e das linhas das técnicas, e o encontro das metades na barra de compasso.
+- **`apps/web/src/studies-api.test.ts`:** testa os pedidos da página ao servidor e as mensagens quando ele recusa ou não responde.
 - **`apps/web/src/studies-server.test.ts`:** sobe um servidor próprio e testa a gravação de um estudo pela API, com o aviso à página, e a recusa de pedidos de outros sites.
 - **`apps/web/src/web.test.ts`:** testa integridade da paleta de temas e tokens de intervalo, carregamento/validação do módulo virtual em `vite-plugin-studies.ts`, sanitização de nomes de arquivo (`sanitizeStudyFilename`, em `server/study-files.ts`) e geração em memória do `LiveLab`.
 

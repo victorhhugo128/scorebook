@@ -1,13 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { INSTRUMENT_LIST, type InstrumentId } from '@epart/core';
 import type { AiEffort } from '../../ai/effort';
-import type { SaveStudyResponse } from '../hooks/useStudies';
+import type { StudyResult } from '../studies-api';
 import { EffortSelect } from './EffortSelect';
 
 export interface StudyGeneratorProps {
   effort: AiEffort | null;
   onEffortChange: (effort: AiEffort | null) => void;
-  onSave: (title: string, yaml: string) => Promise<SaveStudyResponse>;
+  onSave: (title: string, yaml: string) => Promise<StudyResult<{ filename: string }>>;
   /** Called with the filename once the study is in data/studies/. */
   onCreated: (filename: string) => void;
 }
@@ -53,8 +53,8 @@ export const StudyGenerator: React.FC<StudyGeneratorProps> = ({
         return;
       }
       const saved = await onSave(data.title, data.yaml);
-      if (!saved.ok || !saved.filename) {
-        setError(saved.error ?? 'Não foi possível salvar o estudo.');
+      if (!saved.ok) {
+        setError(saved.error);
         return;
       }
       setRequest('');

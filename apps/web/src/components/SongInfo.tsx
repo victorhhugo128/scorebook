@@ -1,13 +1,13 @@
 import React, { useState } from 'react';
 import { setSongField, SONG_STATUSES, type EpartDocument, type SongStatus } from '@epart/core';
-import type { UpdateStudyResponse } from '../hooks/useStudies';
 import { songStatus, STATUS_LABELS, today } from '../repertoire';
+import type { StudyResult } from '../studies-api';
 import type { StudyEntry } from '../types/studies';
 
 export interface SongInfoProps {
   song: StudyEntry;
   document: EpartDocument;
-  onUpdate: (relativePath: string, yaml: string, expected: string) => Promise<UpdateStudyResponse>;
+  onUpdate: (relativePath: string, yaml: string, expected: string) => Promise<StudyResult>;
 }
 
 /** What the player notes down about the open song; each change is saved to its file. */
@@ -20,7 +20,7 @@ export const SongInfo: React.FC<SongInfoProps> = ({ song, document: doc, onUpdat
     setBusy(true);
     const saved = await onUpdate(song.relativePath, yaml, song.rawYaml);
     setBusy(false);
-    setError(saved.ok ? null : (saved.error ?? 'Não foi possível salvar.'));
+    setError(saved.ok ? null : saved.error);
   };
 
   const changeStatus = (status: SongStatus) => {

@@ -290,7 +290,7 @@ export function App() {
       setDeletingId(null);
 
       if (!res.ok) {
-        setFileError(res.error ?? 'Não foi possível deletar o estudo.');
+        setFileError(res.error);
         return;
       }
       reopenIdRef.current = isDeletingCurrent && route.page === 'practice' ? entry.id : null;
@@ -308,7 +308,7 @@ export function App() {
   const handleUndoDelete = async (deleted: DeletedStudy) => {
     setFileError(null);
     const res = await restoreStudy(deleted);
-    if (!res.ok) setFileError(res.error ?? 'Não foi possível restaurar o estudo.');
+    if (!res.ok) setFileError(res.error);
     else if (reopenIdRef.current === deleted.id && route.page === 'practice') {
       navigate({ page: 'practice', studyId: deleted.id }, { replace: true });
     }
