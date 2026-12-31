@@ -29,6 +29,10 @@ const SIXTEENTHS =
 /** Almost every one with an accidental, in the key of E. */
 const CHROMATIC =
   'E1/16@E0 G1@E3 G#1@E4 A1@E5 A#1@A1 B1@A2 D2@A5 D#2@A6 E2@D2 D#2@A6 D2@A5 B1@A2 A#1@A1 A1@E5 G#1@E4 G1@E3';
+/** VexFlow by itself takes these more than 400 px beyond a measure about 1250 px wide. */
+const THIRTY_SECONDS =
+  'G2/32@D5 E2@D2 F2@D3 E1@E0 B1@A2 A2@D7 B1@A2[S] r G#1@E4[S] F1@E1 E1@E0 G#1@E4 r C#2@A4[S] B1@A2 A1@E5[S] ' +
+  'D#2@A6 F2@D3 C#2@A4 A1@E5 Ab2@D6 C#2@A4 D2@A5 G#1@E4 r F1@E1 A1@E5 E1@E0 B1@A2 C3@G5 E1@E0 G2@D5';
 const QUARTERS = 'D2/4@A5 E2@A7 D2 E2';
 
 let app: TestApp;
@@ -38,6 +42,7 @@ let crashes: string[];
 beforeAll(async () => {
   app = await startApp({
     semicolcheias: study({ key: 'G' }, times(6, SIXTEENTHS)),
+    fusas: study({ key: 'Eb' }, [`chord: E7, notes: "${THIRTY_SECONDS}"`]),
     simples: study({}, times(5, QUARTERS)),
     cheios: study({ key: 'E' }, [
       ...times(3, CHROMATIC),
@@ -111,6 +116,13 @@ describe('spacing of the notes', () => {
     // The simple ones stay as they were
     await open('simples');
     expect(await rows()).toEqual([4, 1]);
+  });
+
+  it('keeps many short notes inside the measure', async () => {
+    await open('fusas', 1333);
+    const [room] = await roomAtTheEnd();
+    expect(room).toBeGreaterThan(5);
+    expect(room).toBeLessThan(100);
   });
 
   it('gives a busy measure the width it needs on paper too', async () => {

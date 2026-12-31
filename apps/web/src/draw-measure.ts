@@ -701,11 +701,34 @@ function joinParts({ main, left, tab }: Parts): { formatter: Formatter; voices: 
   return { formatter, voices: left ? [...voices, left.voice] : voices };
 }
 
+/**
+ * VexFlow looks for the spacing by trial, and with many short notes it may stop far beyond the
+ * width. They come back in proportion to the room between them.
+ */
+function keepInside(formatter: Formatter, width: number): void {
+  const { list, map } = formatter.getTickContexts()!;
+  const columns = list.map((tick) => map[tick]);
+  let closest = 0;
+  const closestX = columns.map((column) => {
+    const x = closest + column.getMetrics().totalLeftPx;
+    closest += column.getWidth();
+    return x;
+  });
+  const last = columns.length - 1;
+  const end = closest + columns[last].getX() - closestX[last];
+  if (end <= width) return;
+  const kept = Math.max(0, (width - closest) / (end - closest));
+  columns.forEach((column, idx) => {
+    column.setX(closestX[idx] + (column.getX() - closestX[idx]) * kept);
+  });
+}
+
 /** Spaces the notes of all staves together, so that what sounds together is in one column. */
 function placeNotes(parts: Parts, width: number): void {
   const joined = joinParts(parts);
   if (!joined) return;
   joined.formatter.format(joined.voices, width);
+  keepInside(joined.formatter, width);
 
   // Guarantee pixel-exact horizontal pairing between each StaveNote and its TabNote
   // (even when accidentals, dots, or multi-digit fret widths introduce small shifts)
