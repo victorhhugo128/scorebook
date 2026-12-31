@@ -3,9 +3,9 @@ import {
   classifyChordQuality,
   findLocalTonics,
   followingChords,
-  normalizeChordSymbol,
   parseKeyCenter,
   resolveChord,
+  resolveChordOverRoot,
   type ParsedKeyCenter,
 } from './harmony.js';
 
@@ -121,7 +121,7 @@ export function inferScaleForChord(
 
   const { kind } = classifyChordQuality(symbol, root);
   // A slash bass is not a tension
-  const upper = resolveChord(normalizeChordSymbol(symbol).replace(/\/[A-G][#b]?$/, ''));
+  const upper = resolveChordOverRoot(symbol);
   const intervals = new Set(upper.notes.map((note) => semitonesAbove(note, rootChroma)));
   const nextChord = next ? resolveChord(next) : undefined;
   const following = nextChord?.valid

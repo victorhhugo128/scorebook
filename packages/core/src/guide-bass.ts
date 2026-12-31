@@ -1,5 +1,5 @@
 import { Note } from 'tonal';
-import { classifyNoteRole, resolveChord } from './harmony.js';
+import { classifyNoteRole, resolveChord, resolveChordOverRoot } from './harmony.js';
 import { midiToPitch, suggestPosition, toDisplayPitch } from './instruments.js';
 import type {
   ChordSegment,
@@ -152,17 +152,23 @@ export function generateGuideBassEvents(
           Math.min(41 + shift, lastMidi),
         ) ?? 36 + shift;
 
-      // Resolve chord tone MIDI targets above root
-      const chordToneMidis: number[] = [rootMidi];
-      for (const noteName of seg.chordNotes.slice(1)) {
-        const tone = pickBassMidiForPitchClass(noteName, rootMidi + 1, Math.min(maxBassMidi, rootMidi + 12), rootMidi + 5);
-        if (tone !== null && !chordToneMidis.includes(tone)) {
-          chordToneMidis.push(tone);
-        }
-      }
-      const thirdMidi = chordToneMidis[1] ?? rootMidi + 4;
-      const fifthMidi = chordToneMidis[2] ?? rootMidi + 7;
-      const seventhMidi = chordToneMidis[3] ?? rootMidi + 10;
+      // Degrees are found by their interval, because the notes may begin with a written bass
+      const chord = resolveChordOverRoot(seg.symbol);
+      const toneMidi = (degree: RegExp) => {
+        const idx = chord.intervals.findIndex((interval) => degree.test(interval));
+        return idx < 0
+          ? null
+          : pickBassMidiForPitchClass(
+              chord.notes[idx],
+              rootMidi + 1,
+              Math.min(maxBassMidi, rootMidi + 12),
+              rootMidi + 5,
+            );
+      };
+      // A suspended chord has a 4th or a 2nd in the place of the 3rd
+      const thirdMidi = toneMidi(/^3/) ?? toneMidi(/^(2|4|11)/) ?? rootMidi + 4;
+      const fifthMidi = toneMidi(/^5/) ?? rootMidi + 7;
+      const seventhMidi = toneMidi(/^[67]/) ?? rootMidi + 10;
 
       const dur = seg.durationBeats;
       const start = seg.startBeat;

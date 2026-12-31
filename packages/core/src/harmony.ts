@@ -131,6 +131,11 @@ export function resolveChord(symbol: string): ChordResolution {
   };
 }
 
+/** The chord without the bass written after the slash, which tonal puts first in its notes. */
+export function resolveChordOverRoot(symbol: string): ChordResolution {
+  return resolveChord(normalizeChordSymbol(symbol).replace(/\/[A-G][#b]?$/, ''));
+}
+
 /**
  * Resolves a scale name (e.g. "D dorian", "C ionian", "G mixolydian", "F# locrian") via tonal.
  */
