@@ -54,7 +54,7 @@ function durationSpecFromBeats(beats: number): {
 }
 
 /** The note under a chord: its root, unless another one is written after the slash. */
-const bassOf = ({ symbol, root }: ChordSegment) =>
+export const bassOf = ({ symbol, root }: Pick<ChordSegment, 'symbol' | 'root'>) =>
   /\/([A-G][#b]?)$/.exec(symbol.trim())?.[1] ?? root;
 
 function findNextBass(
