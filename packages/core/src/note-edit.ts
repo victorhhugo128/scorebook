@@ -764,6 +764,7 @@ export function editNotes(
     throw new NoteEditError('A nota não existe mais.');
   }
   const spans = notes.map(({ start, length }) => ({ start, end: start + length }));
+  const noteOf = new Map(line.map((note) => [note.start, note]));
   let selected = applyToAll(line, notes, edit, doc);
   settleLinks(line, origins, doc);
   if (edit.type === 'split' && edit.by) {
@@ -775,8 +776,13 @@ export function editNotes(
   // How a note is played says nothing about its pitch and place, which are still to be checked
   const isTechnique = ['technique', 'swapLegato', 'ghost'].includes(edit.type);
   // The note selected after a removal was not checked
-  const settled = isTechnique ? [] : edit.type === 'remove' ? starts : [...starts, ...selected];
-  return { yaml: writeLine(yamlText, doc, before, line, settled), starts: selected };
+  const settled = isTechnique || edit.type === 'remove' ? [] : selected;
+  const marks = reviewMarks(doc)
+    .filter((mark) => isTechnique || !starts.includes(mark))
+    // A note that was pushed to another place takes its doubt along
+    .map((mark) => noteOf.get(mark)?.start ?? mark)
+    .filter((mark) => !settled.includes(mark));
+  return { yaml: writeMarkedLine(yamlText, doc, before, line, marks), starts: selected };
 }
 
 /**

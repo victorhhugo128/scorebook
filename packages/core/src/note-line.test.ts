@@ -219,6 +219,30 @@ describe('note edits', () => {
     expect(() => edit(base, 1, { type: 'untie' })).toThrow('ligadura');
   });
 
+  it('takes the doubt of a note along when another one pushes it', () => {
+    const pair = song(['  - { notes: "D2/4@A5 E2/4@A7 r/2", review: [1] }']);
+    for (const push of [
+      { type: 'end', steps: 1 },
+      { type: 'length', ticks: 60 },
+      { type: 'move', steps: 1 },
+    ] satisfies NoteEdit[]) {
+      const pushed = edit(pair, 0, push).yaml;
+      expect(readNoteLine(read(pushed))[1].start).toBe(60);
+      expect(reviewMarks(read(pushed))).toEqual([60]);
+    }
+    // Even when the one that pushes it, with a doubt of its own, takes its place
+    const close = song(['  - { notes: "D2/8@A5 E2/2@A7 r/4.", review: [0, 0.5] }']);
+    const after = edit(close, 0, { type: 'move', steps: 1, by: 'eighth' });
+    expect(after.start).toBe(24);
+    expect(reviewMarks(read(after.yaml))).toEqual([48]);
+    // Across the barline it goes to the next measure
+    const late = song(['  - { notes: "r/2 D2/4.@A5 E2/8@A7_", review: [3.5] }', '  - { notes: "E2/4@A7 r/2." }']);
+    expect(read(edit(late, 2, { type: 'length', ticks: 96 }).yaml).measures.map((m) => m.review)).toEqual([
+      undefined,
+      [0],
+    ]);
+  });
+
   it('keeps the text of the measures it does not touch', () => {
     const { yaml } = edit(base, 0.5, { type: 'confirm' });
     expect(yaml).toContain('    tip: "fica"\n    notes: "G2/1@D5"');
