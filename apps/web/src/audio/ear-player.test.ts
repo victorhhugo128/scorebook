@@ -8,7 +8,6 @@ const sounds = vi.hoisted(() => ({
   asked: [] as string[],
   load: (() => Promise.resolve()) as () => Promise<void>,
   started: [] as Array<{ note: number; time: number }>,
-  stops: 0,
 }));
 
 vi.mock('smplr', () => ({
@@ -18,12 +17,8 @@ vi.mock('smplr', () => ({
       sounds.asked.push(instrument);
       this.load = sounds.load();
     }
-    start(sample: { note: number; time: number }) {
-      sounds.started.push(sample);
-    }
-    stop() {
-      sounds.stops += 1;
-    }
+    group = { regions: [{ sampleName: 'C4', midiPitch: 60 }] };
+    player = { buffers: { C4: {} } };
   },
 }));
 
@@ -62,6 +57,16 @@ class FakeContext {
     start: (time: number) => oscillators.push(time),
     stop: () => {},
   });
+  createBufferSource = () => {
+    const playbackRate = { value: 1 };
+    return {
+      ...this.node(),
+      playbackRate,
+      start: (time: number) =>
+        sounds.started.push({ note: 60 + Math.round(12 * Math.log2(playbackRate.value)), time }),
+      stop: () => {},
+    };
+  };
 }
 
 const note = (midi: number, start = 0, part: EarNote['part'] = 'melody'): EarNote => ({
@@ -72,7 +77,7 @@ const note = (midi: number, start = 0, part: EarNote['part'] = 'melody'): EarNot
 });
 
 beforeEach(() => {
-  Object.assign(sounds, { asked: [], started: [], stops: 0, load: () => Promise.resolve() });
+  Object.assign(sounds, { asked: [], started: [], load: () => Promise.resolve() });
   oscillators.length = 0;
   clicks.length = 0;
   vi.useFakeTimers();

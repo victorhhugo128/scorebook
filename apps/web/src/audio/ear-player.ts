@@ -61,9 +61,7 @@ export class EarPlayer {
 
   stop(): void {
     this.turn += 1;
-    if (!this.ctx) return;
     this.cut();
-    this.timbres?.stop();
   }
 
   private open(): { ctx: AudioContext; timbres: TimbreSet } {
@@ -78,12 +76,12 @@ export class EarPlayer {
     compressor.connect(ctx.destination);
     this.ctx = ctx;
     this.output = output;
-    this.timbres = new TimbreSet(ctx, output);
+    this.timbres = new TimbreSet(ctx);
     this.cut();
     return { ctx, timbres: this.timbres };
   }
 
-  /** Fades what is sounding from the synth and opens a new way out for what comes next. */
+  /** Fades what is sounding and opens a new way out for what comes next. */
   private cut(): void {
     const { ctx, output } = this;
     if (!ctx || !output) return;
@@ -115,8 +113,9 @@ export class EarPlayer {
   }
 
   private sound(timbre: Timbre, { midi, duration, part }: EarNote, time: number): void {
+    if (!this.voices) return;
     const velocity = Math.round(LEVELS[part] * 120);
-    if (timbre.play([{ note: midi, time, duration, velocity }])) return;
+    if (timbre.play([{ note: midi, time, duration, velocity }], this.voices)) return;
     this.synth(midi, time, duration, LEVELS[part] * (part === 'chord' ? 0.16 : 0.3));
   }
 

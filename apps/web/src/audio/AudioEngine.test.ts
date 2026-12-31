@@ -9,16 +9,12 @@ const sounds = vi.hoisted(() => ({ online: false, asked: [] as string[], played:
 vi.mock('smplr', () => ({
   Soundfont: class {
     load = sounds.online ? Promise.resolve(this) : Promise.reject(new Error('offline'));
-    constructor(
-      _context: unknown,
-      private options: { instrument: string },
-    ) {
-      sounds.asked.push(options.instrument);
+    group = { regions: [{ sampleName: 'A1', midiPitch: 33 }] };
+    player: { buffers: Record<string, unknown> };
+    constructor(_context: unknown, { instrument }: { instrument: string }) {
+      sounds.asked.push(instrument);
+      this.player = { buffers: { A1: { instrument } } };
     }
-    start({ note }: { note: number }) {
-      sounds.played.push(`${this.options.instrument} ${note}`);
-    }
-    stop() {}
   },
 }));
 
@@ -34,7 +30,7 @@ class FakeParam {
 }
 
 class FakeNode {
-  buffer: ReturnType<typeof createSound> | null = null;
+  buffer: (ReturnType<typeof createSound> & { instrument?: string }) | null = null;
   output: FakeNode | null = null;
   startTime = Infinity;
   gain = new FakeParam();
@@ -54,6 +50,9 @@ class FakeNode {
   }
   start(time: number) {
     this.startTime = time;
+    if (!this.buffer?.instrument) return;
+    const note = 33 + Math.round(12 * Math.log2(this.playbackRate.value));
+    sounds.played.push(`${this.buffer.instrument} ${note}`);
   }
   stop() {}
 }
@@ -440,6 +439,21 @@ describe('AudioEngine timbres', () => {
     now = 10 * RETRY_AFTER_MS;
     engine.play();
     expect(sounds.asked).toHaveLength(length);
+  });
+
+  it.each(['stop', 'pause'] as const)('cuts a sampled note that is sounding on %s', async (action) => {
+    const engine = new AudioEngine();
+    sounds.online = true;
+    engine.setDocument(validateEpartYaml(`${SONG}measures:\n  - { notes: "D2/1@A5" }\n`).document!);
+    engine.setCountIn(false);
+    engine.getContext();
+    await settle();
+    engine.play();
+    advanceTo(0.5);
+    const [note] = sources.filter((s) => s.buffer?.instrument);
+    expect(isRoutedToOutput(note)).toBe(true);
+    engine[action]();
+    expect(isRoutedToOutput(note)).toBe(false);
   });
 
   it('does not flood the network while offline', async () => {
