@@ -58,6 +58,8 @@ class FakeNode {
 }
 
 let clock = 0;
+/** What the sound takes to leave the speakers. */
+let outputLatency = 0;
 let sources: FakeNode[] = [];
 let tick: () => void = () => {};
 
@@ -80,6 +82,7 @@ class FakeAudioContext {
   sampleRate = 100;
   state = 'running';
   destination = new FakeNode();
+  outputLatency = outputLatency;
   get currentTime() {
     return clock;
   }
@@ -136,6 +139,7 @@ function createEngine(callbacks?: ConstructorParameters<typeof AudioEngine>[0]):
 
 beforeEach(() => {
   clock = 0;
+  outputLatency = 0;
   sources = [];
   Object.assign(sounds, { online: false, asked: [], played: [] });
   vi.stubGlobal('window', {
@@ -235,6 +239,29 @@ describe('AudioEngine transport', () => {
     engine.play();
     advanceTo(3);
     expect(measures.map((bpm) => Number(bpm.toFixed(3)))).toEqual([97.5, 102.5]);
+  });
+
+  it('shows what is heard, and not what is still on its way to the speakers', () => {
+    outputLatency = 0.4;
+    const starts: number[] = [];
+    const engine = createEngine();
+    engine.onMeasureScheduled = ({ startTime }) => starts.push(startTime);
+    engine.play();
+    advanceTo(0.3);
+    expect(engine.getSnapshot()).toMatchObject({ currentMeasureIndex: 0, currentBeat: 0 });
+    advanceTo(4.3);
+    expect(engine.getSnapshot().currentMeasureIndex).toBe(0);
+    expect(engine.getSnapshot().currentBeat).toBeCloseTo(clock - 0.06 - 0.4);
+    // It pauses where the player is hearing it
+    engine.pause();
+    expect(engine.getSnapshot().currentMeasureIndex).toBe(0);
+    engine.stop();
+    engine.play();
+    advanceTo(clock + 4.6);
+    expect(engine.getSnapshot().currentMeasureIndex).toBe(1);
+    // The sound itself is scheduled as always
+    expect(starts[0]).toBeCloseTo(0.06);
+    expect(starts[1]).toBeCloseTo(4.06);
   });
 
   it('silences the count-in on stop', () => {

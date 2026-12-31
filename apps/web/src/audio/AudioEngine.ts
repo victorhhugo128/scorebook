@@ -887,7 +887,16 @@ export class AudioEngine {
   }
 
   private findCurrentSpan(): MeasureSpan | undefined {
-    return this.ctx ? currentSpan(this.spans, this.ctx.currentTime) : undefined;
+    const now = this.heardTime();
+    return now === null ? undefined : currentSpan(this.spans, now);
+  }
+
+  /**
+   * The moment that is being heard, only to show it: what was just played still takes a while to
+   * leave the speakers, above all by Bluetooth.
+   */
+  private heardTime(): number | null {
+    return this.ctx && this.ctx.currentTime - (this.ctx.outputLatency || 0);
   }
 
   /** Where the music is now. */
@@ -907,7 +916,7 @@ export class AudioEngine {
         beat: this.idleBeat,
         isPlaced: this.status === 'paused' || this.cue !== null,
       },
-      now: this.ctx?.currentTime ?? null,
+      now: this.heardTime(),
       spans: this.spans,
       nextMeasureIndex: this.upcomingMeasure(),
     });

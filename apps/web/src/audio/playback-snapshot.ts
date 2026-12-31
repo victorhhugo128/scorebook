@@ -67,7 +67,7 @@ export interface PlaybackState {
   bassEventsOf: (measureIndex: number) => ResolvedNoteEvent[];
   /** Where the music will begin; `isPlaced` when that is a place of its own, and not just a start. */
   idle: { measureIndex: number; beat: number; isPlaced: boolean };
-  /** The clock of the audio context; null before there is one. */
+  /** What is heard now, on the clock of the audio context; null before there is one. */
   now: number | null;
   /** What was scheduled, in order, and the measure that comes after it. */
   spans: readonly MeasureSpan[];
