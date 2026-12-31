@@ -91,6 +91,8 @@ interface Take {
   isTraining: boolean;
   /** When the player stopped it before the end. */
   stoppedAt: number | null;
+  /** Once it is over, the delay it was judged with, and the devices it is the delay of. */
+  judgedWith: { delay: number; key: string } | null;
 }
 
 /** Time the listener takes to be sure of a note, in seconds. */
@@ -211,15 +213,16 @@ export function useAssessment(
   const openingRef = useRef(0);
 
   const deviceId = input?.deviceId ?? settings.deviceId ?? '';
-  const measured = settings.delays[delayKey(deviceId, output)];
+  const currentKey = delayKey(deviceId, output);
+  const measured = settings.delays[currentKey];
   const outputChanged =
     measured === undefined &&
     Object.keys(settings.delays).some((key) => key === deviceId || key.startsWith(`${deviceId}|`));
   const delay = measured ?? input?.estimatedDelay ?? 0;
   const tolerance = TOLERANCE_SEC[settings.tolerance] ?? TOLERANCE_SEC.normal;
   // The timers read these when they fire
-  const judgingRef = useRef({ delay, tolerance });
-  judgingRef.current = { delay, tolerance };
+  const judgingRef = useRef({ delay, key: currentKey, tolerance });
+  judgingRef.current = { delay, key: currentKey, tolerance };
 
   const range = doc?.instrumentProfile.range;
   const sensitivity = SENSITIVITY[settings.sensitivity] ?? 1;
@@ -245,9 +248,7 @@ export function useAssessment(
     [storeSettings],
   );
 
-  const setDelay = (next: number) => {
-    judgingRef.current.delay = next;
-    const key = delayKey(deviceId, output);
+  const setDelay = (next: number, key = currentKey) => {
     storeSettings((prev) => ({ ...prev, delays: { ...prev.delays, [key]: next } }));
   };
 
@@ -381,7 +382,8 @@ export function useAssessment(
   );
 
   const judge = (take: Take, now: number): Alignment => {
-    const { delay: late, tolerance: allowed } = judgingRef.current;
+    const { tolerance: allowed } = judgingRef.current;
+    const late = (take.judgedWith ?? judgingRef.current).delay;
     const heard = take.heard
       .map((note) => ({ ...note, time: note.time - late }))
       .sort((a, b) => a.time - b.time);
@@ -427,6 +429,7 @@ export function useAssessment(
       bpm: Math.round(bpm * playback.timeScale),
       isTraining,
       stoppedAt: null,
+      judgedWith: null,
     };
     takeRef.current = take;
     onNoteRef.current = (note) => take.heard.push(note);
@@ -469,6 +472,8 @@ export function useAssessment(
     const take = takeRef.current;
     if (!take) return;
     listenerRef.current?.flush();
+    const { delay: late, key } = judgingRef.current;
+    take.judgedWith = { delay: late, key };
     const alignment = judge(take, take.stoppedAt ?? Infinity);
     const result = buildReport(alignment);
     drop();
@@ -583,8 +588,11 @@ export function useAssessment(
 
   const discountBias = () => {
     const take = takeRef.current;
-    if (!take || !report?.bias) return;
-    setDelay(delay + report.bias);
+    if (!take?.judgedWith || !report?.bias) return;
+    // Another output may be in use by now
+    const { delay: late, key } = take.judgedWith;
+    take.judgedWith = { delay: late + report.bias, key };
+    setDelay(take.judgedWith.delay, key);
     const alignment = judge(take, take.stoppedAt ?? Infinity);
     const result = buildReport(alignment);
     show(alignment);

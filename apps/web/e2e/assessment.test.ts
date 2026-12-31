@@ -189,6 +189,34 @@ describe('assessment', () => {
     expect(await bpm(page).inputValue()).toBe('200');
   });
 
+  it('discounts the delay of the output the take was played through', async () => {
+    await openAssessment({ latency: 0.15 });
+    await page.getByTitle('Entrada, atraso e tolerância').click();
+    await field('Atraso do som em milissegundos').fill('80');
+    await page.keyboard.press('Escape');
+    await loopEnd().selectOption({ value: '1' });
+    await playAfter('Começar avaliação', 'right');
+    await score().waitFor();
+    expect(await score().textContent()).toBe('0%');
+    await page.evaluate(() => {
+      window.e2e.output = 'Alto-falantes';
+    });
+    const outputChanged = page.getByText('A saída de som mudou');
+    await outputChanged.waitFor();
+    await button('Descontar e corrigir a nota').click();
+    await expect.poll(() => score().textContent()).toBe('100%');
+    // Nothing was measured with this one
+    expect(await outputChanged.count()).toBe(1);
+    await page.evaluate(() => {
+      window.e2e.output = 'Fones';
+    });
+    await outputChanged.waitFor({ state: 'detached' });
+    await page.getByTitle('Entrada, atraso e tolerância').click();
+    const delay = Number(await field('Atraso do som em milissegundos').inputValue());
+    expect(delay).toBeGreaterThan(130);
+    expect(delay).toBeLessThan(220);
+  });
+
   it('asks for another calibration when the sound goes out through another place', async () => {
     await openAssessment();
     await page.getByTitle('Entrada, atraso e tolerância').click();
