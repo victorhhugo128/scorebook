@@ -165,6 +165,30 @@ describe('AudioEngine transport', () => {
     expect(upcomingVoices().length).toBeGreaterThan(0);
   });
 
+  it.each(['off', 'walking'] as const)(
+    'tells of the same notes and chords with the same objects (guide bass: %s)',
+    (guideBass) => {
+      const engine = createEngine();
+      engine.setGuideBassMode(guideBass);
+      const read = () => {
+        const { activeEvent, nextEvent, activeChord, nextChord } = engine.getSnapshot();
+        return [activeEvent, nextEvent, activeChord, nextChord];
+      };
+      const expectSame = () => {
+        const before = read();
+        clock += 0.01;
+        read().forEach((value, i) => expect(value).toBe(before[i]));
+      };
+      expectSame();
+      engine.play();
+      advanceTo(0.5);
+      expectSame();
+      expect(read()[0] !== null).toBe(guideBass !== 'off');
+      engine.pause();
+      expectSame();
+    },
+  );
+
   it('counts a pass once when paused and resumed on its last measure', () => {
     const wraps: number[] = [];
     const engine = createEngine({ onLoopWrap: (iteration) => wraps.push(iteration) });
