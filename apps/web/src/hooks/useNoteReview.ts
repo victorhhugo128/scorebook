@@ -16,6 +16,7 @@ import {
   type NoteEdit,
   type NoteStep,
 } from '@epart/core';
+import { placesBefore, placesWithout, type MeasurePlaces, type PlacesChange } from '../measure-places';
 import type { StudyResult } from '../studies-api';
 import type { StudyEntry } from '../types/studies';
 
@@ -24,6 +25,8 @@ interface Change {
   after: string;
   /** What was selected before the change, to go back to when it is undone. */
   selected: readonly number[];
+  /** Only when it took measures out. */
+  places?: PlacesChange;
 }
 
 /** A stretch of the music, in ticks since the beginning. */
@@ -88,6 +91,8 @@ export function useNoteReview(
   onUpdate: (relativePath: string, yaml: string, expected: string) => Promise<StudyResult>,
   /** The measures to stay in when going from one doubt to the next. */
   scope: { start: number; end: number } | null = null,
+  /** What else goes by the numbers of the measures, to follow them when some are taken out. */
+  places: { now: MeasurePlaces; goTo: (places: MeasurePlaces) => void } | null = null,
 ): NoteReview {
   const [selected, setSelected] = useState<readonly number[]>([]);
   const [history, setHistory] = useState<Change[]>([]);
@@ -144,6 +149,7 @@ export function useNoteReview(
   /** Saves a change and selects what it says. */
   const commit = async (
     change: (yaml: string, doc: EpartDocument) => { yaml: string; starts: readonly number[] },
+    moved?: PlacesChange | null,
   ): Promise<boolean> => {
     if (!entry || !doc || busy) return false;
     const before = entry.rawYaml;
@@ -151,7 +157,8 @@ export function useNoteReview(
       const { yaml: after, starts: settled } = change(before, doc);
       if (after !== before) {
         if (!(await save(after, before))) return false;
-        setHistory((prev) => [...prev, { before, after, selected }]);
+        setHistory((prev) => [...prev, { before, after, selected, places: moved ?? undefined }]);
+        if (moved) places?.goTo(moved.after);
       }
       // What was picked while it was being saved stays picked
       setSelected((now) => (now === selected ? settled : now));
@@ -185,13 +192,18 @@ export function useNoteReview(
     (a, b) => a - b,
   );
   const canDrop = doc !== null && measures.length > 0 && measures.length < doc.measures.length;
-  const dropMeasures = async () => {
-    await commit((yaml, current) => removeMeasures(yaml, current, measures));
+  const drop = async (removed: readonly number[]) => {
+    const moved = doc && places && placesWithout(places.now, removed, doc.measures.length);
+    await commit((yaml, current) => {
+      const change = removeMeasures(yaml, current, removed);
+      if (measures.some((index) => removed.includes(index))) return change;
+      // What is selected elsewhere goes along with its measure
+      const back = (tick: number) => removed.filter((index) => index * size < tick).length * size;
+      return { ...change, starts: selected.map((tick) => tick - back(tick)) };
+    }, moved);
   };
-
-  const dropMeasure = async (index: number) => {
-    await commit((yaml, current) => removeMeasures(yaml, current, [index]));
-  };
+  const dropMeasures = () => drop(measures);
+  const dropMeasure = (index: number) => drop([index]);
 
   const copy = () => {
     if (notes.length > 0) setCopied(notes);
@@ -208,9 +220,13 @@ export function useNoteReview(
   const last = history[history.length - 1];
   const canUndo = last && entry && sameText(last.after, entry.rawYaml);
   const undo = async () => {
-    if (busy || !(await save(last.before, last.after))) return;
+    if (busy) return;
+    const back =
+      doc && places && last.places && placesBefore(places.now, last.places, doc.measures.length);
+    if (!(await save(last.before, last.after))) return;
     setHistory((prev) => prev.slice(0, -1));
     setSelected(last.selected);
+    if (back) places.goTo(back);
   };
 
   const select = useCallback((tick: number) => {

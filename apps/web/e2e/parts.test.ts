@@ -239,6 +239,57 @@ describe('parts of a song', () => {
     await panel.getByText('Sol · compasso 3').waitFor();
   });
 
+  it('are followed by the loop, the review and the copy when measures are taken out', async () => {
+    const rows = NOTES.map((notes) => `notes: "${notes}"`);
+    rows[0] = `section: "A", ${rows[0]}`;
+    rows[4] = `section: "B", ${rows[4]}, review: [0]`;
+    rows[7] = `section: "", ${rows[7]}`;
+    fs.writeFileSync(file(), HEAD + rows.map((text) => `  - { ${text} }\n`).join(''));
+    await page.reload();
+    const panel = page.getByRole('region', { name: 'Revisar notas' });
+    const loop = async () => [
+      await page.getByLabel('Compasso inicial do loop').inputValue(),
+      await page.getByLabel('Compasso final do loop').inputValue(),
+    ];
+    const expectLoop = (first: number, last: number) =>
+      expect.poll(loop, { timeout: 8000 }).toEqual([`${first - 1}`, `${last - 1}`]);
+
+    await button('Parte B, compassos 5 a 7').click();
+    await button('Copiar parte').click();
+    await page.getByText('Parte B copiada').waitFor();
+    await button('Revisar só esta parte').click();
+    await panel.getByText('Ré · compasso 5').waitFor();
+    await expectLoop(5, 7);
+
+    // One before it, and what is selected stays so
+    await measure(2).locator('.score-measure-num').click({ button: 'right' });
+    await page.getByRole('menuitem').filter({ hasText: 'Apagar compasso' }).click();
+    await button('Parte B, compassos 4 a 6').waitFor();
+    await expectLoop(4, 6);
+    await panel.getByText('1 dúvida na parte B').waitFor();
+    await panel.getByText('Ré · compasso 4').waitFor();
+    await page.getByText('Parte B copiada').waitFor();
+
+    // One of its own
+    await page.keyboard.press('Shift+Delete');
+    await button('Parte B, compassos 4 a 5').waitFor();
+    await expectLoop(4, 5);
+    await panel.getByText('na parte B').waitFor();
+    await page.getByText('Parte B copiada').waitFor();
+
+    await page.keyboard.press('Control+z');
+    await expectLoop(4, 6);
+    await panel.getByText('Ré · compasso 4').waitFor();
+    await page.keyboard.press('Control+z');
+    await button('Parte B, compassos 5 a 7').waitFor();
+    await expectLoop(5, 7);
+    await panel.getByText('1 dúvida na parte B').waitFor();
+    await page.getByText('Parte B copiada').waitFor();
+    // It is kept for the next visit
+    await page.reload();
+    await expectLoop(5, 7);
+  });
+
   it('can be marked and updated with the review open', async () => {
     await markPart(1, 2, 'A');
     await markPart(5, 6, 'A');
