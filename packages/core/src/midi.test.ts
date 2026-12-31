@@ -180,3 +180,50 @@ describe('the grid of a MIDI file', () => {
     ]);
   });
 });
+
+describe('what the report of a MIDI file cannot show', () => {
+  const steady = (): MidiType =>
+    makeMidi([{ name: 'Bass', program: BASS, notes: Array.from({ length: 14 }, (_, i) => [i, 1, 33]) }]);
+  const read = (midi: MidiType) => {
+    const report = inspectMidiBuffer(midi.toArray());
+    return { report, summary: formatMidiInspectionSummary(report) };
+  };
+
+  it('is said when the time signature or the tempo changes along the way', () => {
+    const midi = steady();
+    const { ppq } = midi.header;
+    midi.header.timeSignatures.push({ ticks: 8 * ppq, timeSignature: [3, 4] });
+    midi.header.tempos.push({ ticks: 8 * ppq, bpm: 90 }, { ticks: 12 * ppq, bpm: 100 });
+    midi.header.update();
+    const { report, summary } = read(midi);
+    expect(report).toMatchObject({ bpm: 120, timeSignature: { raw: '4/4' } });
+    expect(report.warnings).toEqual([
+      'The time signature changes to 3/4 in measure 3, but all measures were read as 4/4: ' +
+        'from there on, the barlines are not where they should be.',
+      'The tempo changes 2 times (90 BPM in measure 3, 100 BPM in measure 4), but only the first one is given.',
+    ]);
+    for (const warning of report.warnings) expect(summary).toContain(`**Warning:** ${warning}`);
+  });
+
+  it('is nothing when they are only repeated, or change after the last note', () => {
+    const midi = steady();
+    const { ppq } = midi.header;
+    midi.header.timeSignatures.push({ ticks: 4 * ppq, timeSignature: [4, 4] });
+    midi.header.tempos.push({ ticks: 4 * ppq, bpm: 120.2 }, { ticks: 40 * ppq, bpm: 60 });
+    midi.header.update();
+    const { report, summary } = read(midi);
+    expect(report.warnings).toEqual([]);
+    expect(summary).not.toContain('Warning');
+  });
+
+  it('does not list every step of a tempo that never stands still', () => {
+    const midi = steady();
+    const { ppq } = midi.header;
+    for (let i = 1; i < 14; i++) midi.header.tempos.push({ ticks: i * ppq, bpm: 120 + i });
+    midi.header.update();
+    const [warning] = read(midi).report.warnings;
+    expect(warning).toContain('changes 13 times (121 BPM in measure 1, 122 BPM in measure 1, 123 BPM');
+    expect(warning).toContain('…');
+    expect(warning).not.toContain('125 BPM');
+  });
+});

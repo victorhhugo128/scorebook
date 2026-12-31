@@ -74,6 +74,8 @@ export interface MidiInspectionReport {
   tracks: MidiTrackSummary[];
   selectedBassTrackIndex: number | null;
   measures: MidiMeasureSummary[];
+  /** What the file has and this report does not show. */
+  warnings: string[];
 }
 
 export interface MidiInspectOptions {
@@ -210,6 +212,48 @@ function estimateChordFromPitchClasses(
     return clean;
   }
   return lowestBassPitchClass ?? null;
+}
+
+/** The events that say something other than the one before them, until the music ends. */
+function changesOf<T extends { ticks: number }>(
+  events: readonly T[],
+  valueOf: (event: T) => string,
+  endTicks: number,
+): Array<{ ticks: number; value: string }> {
+  return events
+    .map((event) => ({ ticks: event.ticks, value: valueOf(event) }))
+    .filter(({ ticks, value }, i, all) => i > 0 && value !== all[i - 1].value && ticks < endTicks);
+}
+
+/** How many changes of tempo are named; some files have one in every beat. */
+const NAMED_CHANGES = 4;
+
+function describeChanges(
+  { tempos, timeSignatures }: MidiType['header'],
+  time: TimeSignature,
+  ticksPerMeasure: number,
+  endTicks: number,
+): string[] {
+  const place = ({ ticks, value }: { ticks: number; value: string }) =>
+    `${value} in measure ${Math.floor(ticks / ticksPerMeasure) + 1}`;
+  const warnings: string[] = [];
+
+  const meters = changesOf(timeSignatures, (e) => e.timeSignature.join('/'), endTicks);
+  if (meters.length > 0) {
+    warnings.push(
+      `The time signature changes to ${place(meters[0])}, but all measures were read as ${time.raw}: ` +
+        'from there on, the barlines are not where they should be.',
+    );
+  }
+
+  const speeds = changesOf(tempos, (e) => `${Math.round(e.bpm)} BPM`, endTicks);
+  if (speeds.length > 0) {
+    const named = speeds.slice(0, NAMED_CHANGES).map(place).join(', ');
+    const rest = speeds.length > NAMED_CHANGES ? ', …' : '';
+    const times = speeds.length === 1 ? 'once' : `${speeds.length} times`;
+    warnings.push(`The tempo changes ${times} (${named}${rest}), but only the first one is given.`);
+  }
+  return warnings;
 }
 
 /**
@@ -392,6 +436,12 @@ export function inspectMidiBuffer(
     tracks,
     selectedBassTrackIndex,
     measures,
+    warnings: describeChanges(
+      midi.header,
+      time,
+      ppq * quarterBeats,
+      (lastEnd / TICKS_PER_QUARTER) * ppq,
+    ),
   };
 }
 
@@ -410,6 +460,7 @@ export function formatMidiInspectionSummary(report: MidiInspectionReport): strin
         ? `#${report.selectedBassTrackIndex} (${report.tracks[report.selectedBassTrackIndex]?.name})`
         : 'none'
     }`,
+    ...report.warnings.map((warning) => `- **Warning:** ${warning}`),
     ``,
     `## Tracks`,
     `| # | Name | Instrument | Notes | Range | Bass? |`,
