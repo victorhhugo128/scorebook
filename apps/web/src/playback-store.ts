@@ -50,6 +50,12 @@ export function createPlaybackStore(
  */
 export type PlaybackSelector<T> = (snapshot: PlaybackSnapshot) => T;
 
+/** For what a single measure shows: `otherwise` while the music is in another one. */
+export const inMeasure =
+  <T>(index: number, select: PlaybackSelector<T>, otherwise: T): PlaybackSelector<T> =>
+  (snapshot) =>
+    snapshot.currentMeasureIndex === index ? select(snapshot) : otherwise;
+
 /** The chord being played or, where the music has none, the first one of the measure. */
 export const activeChordIn =
   ({ measures }: EpartDocument): PlaybackSelector<ChordSegment | undefined> =>

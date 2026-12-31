@@ -40,14 +40,19 @@ import {
   type ResolvedTone,
 } from '@epart/core';
 import { useFollowPlayhead } from '../hooks/useFollowPlayhead';
+import { usePlaybackValue } from '../hooks/usePlaybackValue';
+import { activeChordIn, inMeasure, type PlaybackStore } from '../playback-store';
 import { getHarmonicFunctionColor, getIntervalColor, useTheme, type ThemeTokens } from '../theme';
 import {
   beatLabel,
+  chordIndexAt,
+  cursorX,
   findTriplets,
   layoutScoreRows,
   showsAsChart,
   tickAtX,
   xAtTick,
+  type DrawnNotes,
   type PlacedTick,
 } from '../score-layout';
 import { arcOver, drawLink, linkLetter, type LinkEnds } from '../score-links';
@@ -55,19 +60,13 @@ import type { Span } from '../hooks/useNoteReview';
 import type { ScaffoldingSettings } from '../types/studies';
 import type { Verdict } from '../assessment/align';
 import type { ScoreVerdicts } from '../hooks/useAssessment';
-import { ChordChart } from './ChordChart';
+import { LiveChordChart } from './ChordChart';
 import { Icon } from './Icon';
 
 export interface ScoreViewProps {
   document: EpartDocument;
   scaffolding: ScaffoldingSettings;
-  activeMeasureIndex: number;
-  activeChordSymbol?: string;
-  activeBeat: number;
-  activeEventId: string | null;
-  /** Left-hand event being played, on two-staff instruments. */
-  activeLeftEventId?: string | null;
-  isPlaying: boolean;
+  playback: PlaybackStore;
   loopEnabled: boolean;
   loopStart: number;
   loopEnd: number;
@@ -256,13 +255,10 @@ function tripletBrackets(events: ResolvedNoteEvent[], notes: Note[]): Tuplet[] {
   );
 }
 
-interface MeasureRenderMeta {
+interface MeasureRenderMeta extends DrawnNotes {
   measureIndex: number;
   width: number;
   height: number;
-  noteStartX: number;
-  noteEndX: number;
-  eventPositions: Record<string, number>;
 }
 
 interface SingleMeasureSvgProps {
@@ -275,10 +271,13 @@ interface SingleMeasureSvgProps {
   theme: ThemeTokens;
   /** The props below only matter on screen; on paper nothing is playing. */
   isCurrentMeasure?: boolean;
-  isPlaying?: boolean;
-  activeBeat?: number;
+  /** The chord being played, from zero; -1 for none. */
+  activeChordIndex?: number;
   activeEventId?: string | null;
+  /** Left-hand event being played, on two-staff instruments. */
   activeLeftEventId?: string | null;
+  /** What the cursor follows. */
+  playback?: PlaybackStore;
   inLoop?: boolean;
   onMeasureClick?: (measureIndex: number, shiftKey: boolean) => void;
   /** Picks a note by the tick where it is; undefined when the notes are not being reviewed. */
@@ -350,6 +349,33 @@ function isSameMeasure(a: SingleMeasureSvgProps, b: SingleMeasureSvgProps): bool
   );
 }
 
+/** The line that goes over the notes with the music, drawn apart because it may move on every frame. */
+const Cursor: React.FC<{
+  playback: PlaybackStore;
+  notes: DrawnNotes;
+  measureBeats: number;
+  color: string;
+}> = ({ playback, notes, measureBeats, color }) => {
+  const left = usePlaybackValue(playback, (now) => cursorX(now, notes, measureBeats));
+  if (left === null) return null;
+  return (
+    <div
+      style={{
+        position: 'absolute',
+        top: 6,
+        bottom: 8,
+        left,
+        width: 2.5,
+        borderRadius: 2,
+        background: color,
+        boxShadow: `0 0 10px ${color}`,
+        pointerEvents: 'none',
+        transform: 'translateX(-1px)',
+      }}
+    />
+  );
+};
+
 export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
   ({
     document,
@@ -360,10 +386,10 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
     scaffolding,
     theme,
     isCurrentMeasure = false,
-    isPlaying = false,
-    activeBeat = 0,
+    activeChordIndex = -1,
     activeEventId = null,
     activeLeftEventId = null,
+    playback,
     inLoop = false,
     onMeasureClick,
     onNoteClick,
@@ -1026,7 +1052,7 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
     );
     useEffect(() => onDrawn?.(measure.index, places), [onDrawn, measure.index, places]);
 
-    // Lightweight 60fps active-note highlight directly on SVG elements (no VexFlow re-render)
+    // Lightweight active-note highlight directly on SVG elements (no VexFlow re-render)
     useEffect(() => {
       const host = containerRef.current;
       if (!host) return;
@@ -1058,19 +1084,6 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
         else el.removeAttribute('data-verdict');
       });
     }, [verdicts, meta]);
-
-    // Compute smooth cursor X inside the measure
-    const cursorX = useMemo(() => {
-      if (!meta || !isCurrentMeasure) return null;
-      // With two hands, the cursor follows the one that played last
-      const activeX = [activeEventId, activeLeftEventId].flatMap((id) =>
-        id && meta.eventPositions[id] !== undefined ? [meta.eventPositions[id]] : [],
-      );
-      if (activeX.length > 0) return Math.max(...activeX);
-      const totalBeats = document.time.quarterBeats || 4;
-      const clampedBeat = Math.max(0, Math.min(totalBeats, activeBeat));
-      return meta.noteStartX + (clampedBeat / totalBeats) * Math.max(20, meta.noteEndX - meta.noteStartX);
-    }, [meta, isCurrentMeasure, activeEventId, activeLeftEventId, activeBeat, document.time.quarterBeats]);
 
     const resolvedHarmonicFunctions = useMemo<Array<HarmonicFunctionInfo | undefined>>(() => {
       if (measure.chords.length === 0) return [];
@@ -1188,10 +1201,7 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
               }}
             >
               {measure.chords.map((seg, idx) => {
-                const segActive =
-                  isCurrentMeasure &&
-                  activeBeat >= seg.startBeat - 1e-4 &&
-                  activeBeat < seg.startBeat + seg.durationBeats - 1e-4;
+                const segActive = isCurrentMeasure && idx === activeChordIndex;
                 const fn = resolvedHarmonicFunctions[idx];
                 const fnColor = fn ? getHarmonicFunctionColor(theme, fn.category) : undefined;
                 return (
@@ -1233,20 +1243,12 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
               </span>
             ))}
           {verdictSigns}
-          {cursorX !== null && (isPlaying || activeEventId !== null) && (
-            <div
-              style={{
-                position: 'absolute',
-                top: 6,
-                bottom: 8,
-                left: cursorX,
-                width: 2.5,
-                borderRadius: 2,
-                background: theme.score.cursor,
-                boxShadow: `0 0 10px ${theme.score.cursor}`,
-                pointerEvents: 'none',
-                transform: 'translateX(-1px)',
-              }}
+          {playback && meta && isCurrentMeasure && (
+            <Cursor
+              playback={playback}
+              notes={meta}
+              measureBeats={document.time.quarterBeats}
+              color={theme.score.cursor}
             />
           )}
         </div>
@@ -1258,15 +1260,55 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
 
 SingleMeasureSvg.displayName = 'SingleMeasureSvg';
 
+type LiveMeasureProps = Omit<
+  SingleMeasureSvgProps,
+  'isCurrentMeasure' | 'activeChordIndex' | 'activeEventId' | 'activeLeftEventId'
+> & { playback: PlaybackStore };
+
+/** A measure on screen. It follows the music by itself, so that only the one being played is redrawn. */
+const LiveMeasure: React.FC<LiveMeasureProps> = (props) => {
+  const { playback, measure } = props;
+  const { index, chords } = measure;
+  return (
+    <SingleMeasureSvg
+      {...props}
+      isCurrentMeasure={usePlaybackValue(playback, inMeasure(index, () => true, false))}
+      activeChordIndex={usePlaybackValue(
+        playback,
+        inMeasure(index, (now) => chordIndexAt(chords, now.currentBeat), -1),
+      )}
+      activeEventId={usePlaybackValue(playback, inMeasure(index, (now) => now.activeEventId, null))}
+      activeLeftEventId={usePlaybackValue(
+        playback,
+        inMeasure(index, (now) => now.activeLeftEvent?.id ?? null, null),
+      )}
+    />
+  );
+};
+
+/** The tip of the measure being played, if it has one. */
+const ScoreTip: React.FC<{ document: EpartDocument; playback: PlaybackStore }> = ({
+  document,
+  playback,
+}) => {
+  const measure = usePlaybackValue(playback, (now) => document.measures[now.currentMeasureIndex]);
+  const symbol = usePlaybackValue(playback, (now) => activeChordIn(document)(now)?.symbol);
+  if (!measure?.tip) return null;
+  return (
+    <>
+      <strong>
+        Compasso {measure.number}
+        {symbol ? ` · ${symbol}` : ''}
+      </strong>{' '}
+      {measure.tip}
+    </>
+  );
+};
+
 export const ScoreView: React.FC<ScoreViewProps> = ({
   document,
   scaffolding,
-  activeMeasureIndex,
-  activeChordSymbol,
-  activeBeat,
-  activeEventId,
-  activeLeftEventId = null,
-  isPlaying,
+  playback,
   loopEnabled,
   loopStart,
   loopEnd,
@@ -1277,7 +1319,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
   verdicts,
 }) => {
   const { theme } = useTheme();
-  // The same function for the whole life of the score, or every frame would redraw all measures
+  // The same function for the whole life of the score, or every render would redraw all measures
   const onMeasureClickRef = useRef(onMeasureClick);
   onMeasureClickRef.current = onMeasureClick;
   const clickMeasure = useCallback(
@@ -1312,7 +1354,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
     return () => observer.disconnect();
   }, []);
 
-  useFollowPlayhead(sectionRef, isPlaying, activeMeasureIndex, {
+  useFollowPlayhead(sectionRef, playback, {
     enabled: loopEnabled,
     start: loopStart,
     end: loopEnd,
@@ -1483,9 +1525,6 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
   }, [drop, ticks]);
 
   const asChart = showsAsChart(document, scaffolding);
-  const activeMeasure = document.measures[activeMeasureIndex];
-  // The chart already shows each tip inside its measure
-  const tip = !asChart && scaffolding.showChordsAndTips ? activeMeasure?.tip : undefined;
   const title = asChart
     ? 'Grade harmônica'
     : [
@@ -1499,14 +1538,9 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
     <section ref={sectionRef} className={`panel-card score-card${verdicts ? ' is-assessed' : ''}`} aria-label={title}>
       <div className="score-toolbar">
         <p className="score-tip">
-          {tip && (
-            <>
-              <strong>
-                Compasso {activeMeasure.number}
-                {activeChordSymbol ? ` · ${activeChordSymbol}` : ''}
-              </strong>{' '}
-              {tip}
-            </>
+          {/* The chart already shows each tip inside its measure */}
+          {!asChart && scaffolding.showChordsAndTips && (
+            <ScoreTip document={document} playback={playback} />
           )}
         </p>
         {isPartialLoop && loopStart === loopEnd && (
@@ -1536,13 +1570,11 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
 
       <div className="score-viewport" ref={containerRef} onContextMenu={openMenu}>
         {asChart ? (
-          <ChordChart
+          <LiveChordChart
             document={document}
             scaffolding={scaffolding}
             theme={theme}
-            activeMeasureIndex={activeMeasureIndex}
-            activeBeat={activeBeat}
-            isPlaying={isPlaying}
+            playback={playback}
             inSelection={inSelection}
             onMeasureClick={onMeasureClick}
           />
@@ -1569,7 +1601,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
                 }}
               >
                 {row.map(({ measure, width }, colIdx) => (
-                  <SingleMeasureSvg
+                  <LiveMeasure
                     key={measure.index}
                     document={document}
                     measure={measure}
@@ -1578,14 +1610,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
                     measureWidth={width}
                     scaffolding={scaffolding}
                     theme={theme}
-                    isCurrentMeasure={measure.index === activeMeasureIndex}
-                    isPlaying={isPlaying}
-                    // The rest would be redrawn on every frame for nothing
-                    activeBeat={measure.index === activeMeasureIndex ? activeBeat : 0}
-                    activeEventId={measure.index === activeMeasureIndex ? activeEventId : null}
-                    activeLeftEventId={
-                      measure.index === activeMeasureIndex ? activeLeftEventId : null
-                    }
+                    playback={playback}
                     inLoop={inSelection(measure.index)}
                     onMeasureClick={clickMeasure}
                     onNoteClick={review && clickNote}

@@ -503,9 +503,6 @@ export function App() {
     playback.play(startMeasure, { skipCountIn: true });
   };
 
-  const activeMeasure = activeDocument?.measures[playback.snapshot.currentMeasureIndex];
-  const activeChord = playback.snapshot.activeChord ?? activeMeasure?.chords[0];
-
   const { loop } = playback;
   const selectedMeasures =
     activeDocument &&
@@ -711,12 +708,7 @@ export function App() {
       <ScoreView
         document={activeDocument}
         scaffolding={scaffolding}
-        activeMeasureIndex={playback.snapshot.currentMeasureIndex}
-        activeChordSymbol={activeChord?.symbol}
-        activeBeat={playback.snapshot.currentBeat}
-        activeEventId={playback.snapshot.activeEventId}
-        activeLeftEventId={playback.snapshot.activeLeftEvent?.id ?? null}
-        isPlaying={playback.snapshot.status === 'playing'}
+        playback={playback.store}
         loopEnabled={playback.loop.enabled}
         loopStart={playback.loop.startMeasure}
         loopEnd={playback.loop.endMeasure}

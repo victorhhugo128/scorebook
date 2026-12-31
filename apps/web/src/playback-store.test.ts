@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { validateEpartYaml } from '@epart/core';
 import type { PlaybackSnapshot } from './audio/AudioEngine';
-import { activeChordIn, createPlaybackStore, type PlaybackSelector } from './playback-store';
+import { activeChordIn, createPlaybackStore, inMeasure, type PlaybackSelector } from './playback-store';
 
 const STOPPED: PlaybackSnapshot = {
   status: 'stopped',
@@ -104,5 +104,11 @@ describe('what the components follow', () => {
     expect(pick(chord, { currentMeasureIndex: 1 })).toBeUndefined();
     // The document may have just lost the measures that still sound
     expect(pick(chord, { currentMeasureIndex: 9 })).toBeUndefined();
+  });
+
+  it('is nothing for the measures that are not being played', () => {
+    const beat = inMeasure<number | null>(1, (now) => now.currentBeat, null);
+    expect(pick(beat, { currentMeasureIndex: 1, currentBeat: 2 })).toBe(2);
+    expect(pick(beat, { currentMeasureIndex: 0, currentBeat: 2 })).toBeNull();
   });
 });

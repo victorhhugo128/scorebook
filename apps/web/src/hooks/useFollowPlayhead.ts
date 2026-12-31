@@ -1,5 +1,7 @@
 import { useEffect, useRef, type RefObject } from 'react';
+import type { PlaybackStore } from '../playback-store';
 import { pinnedHeight } from './usePinnedPanels';
+import { usePlaybackValue } from './usePlaybackValue';
 import { findUpcomingLine, followScrollTop, type Extent } from '../score-follow';
 
 function findScroller(element: HTMLElement): HTMLElement | null {
@@ -15,10 +17,11 @@ function findScroller(element: HTMLElement): HTMLElement | null {
  */
 export function useFollowPlayhead(
   sectionRef: RefObject<HTMLElement | null>,
-  isPlaying: boolean,
-  measureIndex: number,
+  playback: PlaybackStore,
   loop: { enabled: boolean; start: number; end: number },
 ): void {
+  const isPlaying = usePlaybackValue(playback, (now) => now.status === 'playing');
+  const measureIndex = usePlaybackValue(playback, (now) => now.currentMeasureIndex);
   /** Lines last brought into view, so scrolling by hand is respected until they change. */
   const followedRef = useRef<string | null>(null);
 

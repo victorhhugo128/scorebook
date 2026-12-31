@@ -1,5 +1,8 @@
 import React from 'react';
 import type { EpartDocument } from '@epart/core';
+import { usePlaybackValue } from '../hooks/usePlaybackValue';
+import type { PlaybackStore } from '../playback-store';
+import { chordIndexAt } from '../score-layout';
 import { getHarmonicFunctionColor, type ThemeTokens } from '../theme';
 import type { ScaffoldingSettings } from '../types/studies';
 
@@ -9,8 +12,9 @@ export interface ChordChartProps {
   theme: ThemeTokens;
   /** The props below only matter on screen; on paper nothing is playing. */
   activeMeasureIndex?: number;
-  activeBeat?: number;
-  isPlaying?: boolean;
+  /** Chord and beat of that measure, both from zero; -1 for none. */
+  activeChordIndex?: number;
+  activeBeatIndex?: number;
   inSelection?: (measureIndex: number) => boolean;
   onMeasureClick?: (measureIndex: number, shiftKey: boolean) => void;
 }
@@ -21,8 +25,8 @@ export const ChordChart: React.FC<ChordChartProps> = ({
   scaffolding,
   theme,
   activeMeasureIndex = -1,
-  activeBeat = 0,
-  isPlaying = false,
+  activeChordIndex = -1,
+  activeBeatIndex = -1,
   inSelection,
   onMeasureClick,
 }) => (
@@ -35,9 +39,6 @@ export const ChordChart: React.FC<ChordChartProps> = ({
       const isCurrent = measure.index === activeMeasureIndex;
       const inLoop = inSelection?.(measure.index);
       const beatCount = document.time.numerator;
-      const activeBeatSlot = isCurrent
-        ? Math.floor(activeBeat / document.time.beatUnitQuarter)
-        : -1;
 
       return (
         <React.Fragment key={measure.index}>
@@ -60,10 +61,7 @@ export const ChordChart: React.FC<ChordChartProps> = ({
             <div className="backing-chord-row">
               {measure.chords.length > 0 ? (
                 measure.chords.map((seg, idx) => {
-                  const segActive =
-                    isCurrent &&
-                    activeBeat >= seg.startBeat - 1e-4 &&
-                    activeBeat < seg.startBeat + seg.durationBeats - 1e-4;
+                  const segActive = isCurrent && idx === activeChordIndex;
                   const fn = seg.harmonicFunction;
                   const fnColor = fn
                     ? getHarmonicFunctionColor(theme, fn.category)
@@ -110,7 +108,7 @@ export const ChordChart: React.FC<ChordChartProps> = ({
                 <div
                   key={bIdx}
                   className={`backing-beat-pip${
-                    isCurrent && isPlaying && activeBeatSlot === bIdx ? ' active' : ''
+                    isCurrent && activeBeatIndex === bIdx ? ' active' : ''
                   }`}
                 />
               ))}
@@ -125,3 +123,25 @@ export const ChordChart: React.FC<ChordChartProps> = ({
     })}
   </div>
 );
+
+export type LiveChordChartProps = Omit<
+  ChordChartProps,
+  'activeMeasureIndex' | 'activeChordIndex' | 'activeBeatIndex'
+> & { playback: PlaybackStore };
+
+/** The chart on screen, which follows the music beat by beat. */
+export const LiveChordChart: React.FC<LiveChordChartProps> = ({ playback, ...chart }) => {
+  const { measures, time } = chart.document;
+  return (
+    <ChordChart
+      {...chart}
+      activeMeasureIndex={usePlaybackValue(playback, (now) => now.currentMeasureIndex)}
+      activeChordIndex={usePlaybackValue(playback, ({ currentMeasureIndex, currentBeat }) =>
+        chordIndexAt(measures[currentMeasureIndex]?.chords ?? [], currentBeat),
+      )}
+      activeBeatIndex={usePlaybackValue(playback, ({ status, currentBeat }) =>
+        status === 'playing' ? Math.floor(currentBeat / time.beatUnitQuarter) : -1,
+      )}
+    />
+  );
+};
