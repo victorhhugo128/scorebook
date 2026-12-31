@@ -9,10 +9,8 @@ import { canAssess } from './assessment/score-notes';
 import { AssessmentPanel } from './components/AssessmentPanel';
 import { DiagnosticsPanel } from './components/DiagnosticsPanel';
 import { EarPage } from './components/ear/EarPage';
-import { FretboardView } from './components/FretboardView';
-import { KeyboardView } from './components/KeyboardView';
 import { LibraryPage } from './components/LibraryPage';
-import { LiveLab } from './components/LiveLab';
+import { LiveLabPage } from './components/LiveLabPage';
 import { NoteReviewPanel } from './components/NoteReviewPanel';
 import { PartsBar } from './components/PartsBar';
 import { PrintSheet, type PrintJob } from './components/PrintSheet';
@@ -21,16 +19,18 @@ import { ProgressPage } from './components/ProgressPage';
 import { RecordingForm } from './components/RecordingForm';
 import { RepertoirePage } from './components/RepertoirePage';
 import { ScoreMenu } from './components/ScoreMenu';
-import { ScoreView, type NotePick } from './components/ScoreView';
+import type { NotePick } from './components/ScoreView';
 import { SongInfo } from './components/SongInfo';
 import { StudyChat } from './components/StudyChat';
 import { StudyDrawer } from './components/StudyDrawer';
 import { StudyGenerator } from './components/StudyGenerator';
 import { StudyHeader } from './components/StudyHeader';
+import { StudyViews } from './components/StudyViews';
 import { ChangeToast, TopBar, UndoToast } from './components/TopBar';
 import { TransportBar } from './components/TransportBar';
 import { useAiEffort } from './hooks/useAiEffort';
 import { useAssessment } from './hooks/useAssessment';
+import { useLabRestart, useLiveLab } from './hooks/useLiveLab';
 import { useNoteReview } from './hooks/useNoteReview';
 import { useParts } from './hooks/useParts';
 import { usePinnedPanels } from './hooks/usePinnedPanels';
@@ -42,21 +42,13 @@ import { useRoute } from './hooks/useRoute';
 import { useScaffolding } from './hooks/useScaffolding';
 import { useScoreMenu } from './hooks/useScoreMenu';
 import { useStudies, type DeletedStudy } from './hooks/useStudies';
-import {
-  advanceOnLoop,
-  buildLabDocument,
-  createInitialLiveLabState,
-  enterProgression,
-  rollProgression,
-  submitProgression,
-  uniqueTitle,
-} from './live-lab';
-import { shortcutLabels } from './player-shortcuts';
-import { favoriteIds, toggleFavorite } from './practice-data';
-import { practiceStore } from './practice-store';
+import { uniqueTitle } from './live-lab';
 import { measureActions, scrollToMeasure } from './measure-actions';
 import { partActions } from './part-actions';
 import { partAt } from './parts';
+import { shortcutLabels } from './player-shortcuts';
+import { favoriteIds, toggleFavorite } from './practice-data';
+import { practiceStore } from './practice-store';
 import { isSong } from './repertoire';
 import { REVIEW_SHORTCUTS } from './review-shortcuts';
 import type { StudyEntry } from './types/studies';
@@ -86,7 +78,7 @@ export function App() {
   } = useStudies();
   const [route, navigate] = useRoute();
   const [lastStudyId, setLastStudyId] = useState(loadLastStudyId);
-  const [lab, setLab] = useState(createInitialLiveLabState);
+  const lab = useLiveLab();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
@@ -100,7 +92,6 @@ export function App() {
   const favorites = useMemo(() => favoriteIds(practice), [practice]);
   /** Study to go back to if its deletion is undone. */
   const reopenIdRef = useRef<string | null>(null);
-  const labRestartRef = useRef<boolean>(false);
   const hasLocalServer = import.meta.env.DEV;
   const closeDrawer = useCallback(() => setDrawerOpen(false), []);
   const closePrint = useCallback(() => setPrintJob(null), []);
@@ -147,29 +138,21 @@ export function App() {
     setFileError(null);
   }, [route.page, selectedId]);
 
-  // Toque Livre: the document only exists in memory
-  const labDocument = useMemo(
-    () => buildLabDocument(lab.current, lab.sound).validation.document ?? null,
-    [lab.current, lab.sound],
-  );
-
   const activeDocument = isLabMode
-    ? labDocument
+    ? lab.document
     : selectedEntry?.validation.valid
       ? selectedEntry.validation.document ?? null
       : null;
 
   const activeStudyKey = isLabMode ? '__live_lab__' : (selectedEntry?.id ?? '');
 
-  const handleLoopWrap = () => {
-    if (isLabMode) setLab(advanceOnLoop(lab));
-  };
-
   const playback = usePlayback(activeDocument, activeStudyKey, {
-    onLoopWrap: handleLoopWrap,
+    onLoopWrap: () => {
+      if (isLabMode) lab.advance();
+    },
     // Changes to a song, or to a note under review, are heard without stopping the music
     preservePlaybackOnDocChange: isLabMode
-      ? !labRestartRef.current
+      ? !lab.restartsRef.current
       : reviewOpen || selectedIsSong,
     rememberSettings: !isLabMode,
   });
@@ -191,47 +174,15 @@ export function App() {
     if (!hasPlayer) pause();
   }, [hasPlayer, pause]);
 
-  // "Entrar agora": must run after usePlayback has loaded the new document
-  const { play } = playback;
-  useEffect(() => {
-    if (!labRestartRef.current) return;
-    labRestartRef.current = false;
-    play(0, { skipCountIn: true });
-  }, [labDocument, play]);
+  useLabRestart(lab, playback.play);
 
-  const handleLabGenerate = () => {
-    const latest = lab.queued && !lab.queued.auto ? lab.queued.progression : lab.current;
-    setLab(submitProgression(lab, rollProgression(lab, latest.text), isPlayingNow()));
-  };
-
-  const handleLabEnterNow = () => {
-    if (!lab.queued) return;
-    labRestartRef.current = isPlayingNow();
-    setLab(enterProgression(lab, lab.queued.progression));
-  };
-
-  // What is playing right now, including the live tempo, ready to be saved
-  const labExport = (title: string) =>
-    buildLabDocument(
-      { ...lab.current, title },
-      { ...lab.sound, tempo: playback.bpm },
-      { countIn: playback.countIn, fills: playback.fillsEnabled },
-    ).yaml;
-  const labYaml = useMemo(
-    () => (isLabMode ? labExport(lab.current.title) : ''),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [isLabMode, lab.current, lab.sound, playback.bpm, playback.countIn, playback.fillsEnabled],
-  );
-
-  const uniqueStudyTitle = (name: string) =>
-    uniqueTitle(
+  /** Two studies with the same title would be hard to tell apart. */
+  const saveAs = (name: string, write: (title: string) => string) => {
+    const title = uniqueTitle(
       name,
       studies.map((s) => s.validation.document?.title ?? ''),
     );
-
-  const handleLabSave = (name: string) => {
-    const title = uniqueStudyTitle(name);
-    return saveStudy(title, labExport(title));
+    return saveStudy(title, write(title));
   };
 
   const handleDeleteStudy = useCallback(
@@ -285,12 +236,8 @@ export function App() {
     practiceStore().change((data) => toggleFavorite(data, studyId, Date.now()));
 
   usePlayerShortcuts(
-    hasPlayer
-      ? {
-          playback,
-          assessment: isAssessing ? assessment : undefined,
-          generate: isLabMode ? handleLabGenerate : undefined,
-        }
+    route.page === 'practice'
+      ? { playback, assessment: isAssessing ? assessment : undefined }
       : null,
   );
 
@@ -380,22 +327,24 @@ export function App() {
   );
 
   const practiceViews = activeDocument && partTools && (
-    <>
-      {scaffolding.showFretboard && activeDocument.instrumentProfile.family === 'piano' && (
-        <KeyboardView
-          document={activeDocument}
-          playback={playback.store}
-          scaffolding={scaffolding}
-        />
-      )}
-      {scaffolding.showFretboard && activeDocument.instrumentProfile.family !== 'piano' && (
-        <FretboardView
-          document={activeDocument}
-          playback={playback.store}
-          scaffolding={scaffolding}
-        />
-      )}
-
+    <StudyViews
+      document={activeDocument}
+      playback={playback}
+      measures={measures}
+      scaffolding={scaffolding}
+      onMenu={menu.open}
+      review={
+        isReviewing
+          ? {
+              selected: review.spans,
+              onSelect: pickNote,
+              step: review.step,
+              onMove: (starts, ticks) => void review.move(starts, ticks),
+            }
+          : undefined
+      }
+      verdicts={isAssessing ? assessment.verdicts : undefined}
+    >
       {showsParts && (
         <PartsBar
           key={selectedId}
@@ -436,30 +385,7 @@ export function App() {
           }
         />
       )}
-
-      <ScoreView
-        document={activeDocument}
-        scaffolding={scaffolding}
-        playback={playback.store}
-        loopEnabled={playback.loop.enabled}
-        loopStart={playback.loop.startMeasure}
-        loopEnd={playback.loop.endMeasure}
-        onMeasureClick={measures.click}
-        onMenu={menu.open}
-        onResetLoop={measures.repeatAll}
-        review={
-          isReviewing
-            ? {
-                selected: review.spans,
-                onSelect: pickNote,
-                step: review.step,
-                onMove: (starts, ticks) => void review.move(starts, ticks),
-              }
-            : undefined
-        }
-        verdicts={isAssessing ? assessment.verdicts : undefined}
-      />
-    </>
+    </StudyViews>
   );
 
   return (
@@ -514,7 +440,7 @@ export function App() {
                 <StudyGenerator
                   effort={aiEffort}
                   onEffortChange={setAiEffort}
-                  onSave={(title, yaml) => saveStudy(uniqueStudyTitle(title), yaml)}
+                  onSave={(title, yaml) => saveAs(title, () => yaml)}
                   onCreated={(filename) => {
                     // Never pull the player out of what they moved on to
                     if (pageRef.current !== 'library') return;
@@ -549,22 +475,12 @@ export function App() {
           />
 
           {isLabMode && (
-            <LiveLab
-              state={lab}
-              onChange={setLab}
-              isPlaying={isPlaying}
-              onGenerate={handleLabGenerate}
-              onEnterNow={handleLabEnterNow}
-              onTempoChange={playback.setBpm}
-              guideBassMode={playback.guideBassMode}
-              onGuideBassChange={playback.setGuideBassMode}
-              fillsEnabled={playback.fillsEnabled}
-              onFillsChange={playback.setFillsEnabled}
-              yaml={labYaml}
-              onSave={hasLocalServer ? handleLabSave : undefined}
-            >
-              {practiceViews}
-            </LiveLab>
+            <LiveLabPage
+              lab={lab}
+              playback={playback}
+              scaffolding={scaffolding}
+              onSave={hasLocalServer ? saveAs : undefined}
+            />
           )}
 
           {route.page === 'ear' && <EarPage />}
@@ -702,29 +618,29 @@ export function App() {
         />
       )}
 
-      {menu.place && activeDocument && partTools && (
+      {!isLabMode && menu.place && activeDocument && partTools && (
         <ScoreMenu
           key={`${menu.place.x},${menu.place.y}`}
           document={activeDocument}
           place={menu.place}
           byKeyboard={menu.place.byKeyboard}
-          review={isReviewing ? review : null}
+          review={isReviewing ? { notes: review, onListen: listenToNote } : undefined}
           loop={measures.repeated}
           locked={assessment.locksTempo || assessment.isBusy}
-          parts={parts.all}
-          markable={canMarkParts ? partTools.target.range : null}
-          part={(canReview && partAt(parts.all, menu.place.measure)) || null}
-          paste={
-            parts.copied && canReview
-              ? { name: parts.copied.name, ...partTools.pasteAt(menu.place.measure)! }
-              : null
-          }
-          onCopyPart={parts.copy}
-          onPastePart={(start) => void partTools.paste(start)}
+          parts={{
+            all: parts.all,
+            markable: canMarkParts ? partTools.target.range : null,
+            onMark: partTools.mark,
+            part: (canReview && partAt(parts.all, menu.place.measure)) || null,
+            onCopy: parts.copy,
+            paste:
+              parts.copied && canReview
+                ? { name: parts.copied.name, ...partTools.pasteAt(menu.place.measure)! }
+                : null,
+            onPaste: (start) => void partTools.paste(start),
+          }}
           onPlayFrom={measures.playFrom}
           onToggleLoop={(index) => measures.toggleRepeat({ start: index, end: index })}
-          onListen={listenToNote}
-          onMark={partTools.mark}
           onClose={menu.close}
         />
       )}

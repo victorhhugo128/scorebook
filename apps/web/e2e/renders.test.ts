@@ -121,6 +121,11 @@ describe('while the music plays', () => {
 
   it('Toque Livre goes from beat to beat without drawing the page', async () => {
     await page.getByRole('link', { name: 'Toque Livre', exact: true }).click();
+    await page.locator('.lab-panel').waitFor();
+    const { drawn } = await read();
+    const still = ['App', 'TopBar', 'LibraryPage', 'RepertoirePage', 'LiveLabPage', 'LiveLab', 'TransportBar'];
+    for (const name of [...still, 'ChordChart']) expect(drawn[name], name).toBeGreaterThan(0);
+
     await page.getByLabel('Cifras', { exact: true }).fill('| Dm7 | G7 | Cmaj7 | A7 |');
     await page.getByRole('button', { name: 'Aplicar', exact: true }).click();
     await expectPosition(page, '1 / 4');
@@ -131,7 +136,7 @@ describe('while the music plays', () => {
     await expectPosition(page, /^4 \/ 4/);
     const counts = await read();
     expect(counts.frames).toBeGreaterThan(20);
-    expectFew(counts, ['App', 'TopBar', 'LibraryPage', 'RepertoirePage', 'LiveLab', 'TransportBar']);
+    expectFew(counts, still);
     // Each of the beats, but not the frames between them
     expect(counts.drawn.ChordChart).toBeGreaterThanOrEqual(4);
     expect(counts.drawn.ChordChart).toBeLessThanOrEqual(12 + FEW);

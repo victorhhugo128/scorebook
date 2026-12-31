@@ -6,29 +6,34 @@ import { ATTACKS, attackOf, selectionLabel } from '../review-text';
 import { ContextMenu, type MenuAction } from './ContextMenu';
 import type { ScorePlace } from './ScoreView';
 
+/** What the menu does with the parts of a study. */
+export interface ScoreMenuParts {
+  all: readonly Part[];
+  /** The stretch that can become a part. */
+  markable: MeasureRange | null;
+  onMark: (range: MeasureRange, name: string) => void;
+  /** The part of the measure, to be copied. Null when there is none, or it cannot be. */
+  part: Part | null;
+  onCopy: (part: Part) => void;
+  /** A part that was copied and where it would go from here. */
+  paste: { name: string; range: MeasureRange; problem: string | null } | null;
+  onPaste: (start: number) => void;
+}
+
 export interface ScoreMenuProps {
   document: EpartDocument;
   place: ScorePlace;
   byKeyboard?: boolean;
-  /** Null when the notes are not under review. */
-  review: NoteReview | null;
+  /** Undefined when the notes are not under review. */
+  review?: { notes: NoteReview; onListen: () => void };
   /** The measures being repeated, when they are not the whole piece. */
   loop: MeasureRange | null;
   /** The music cannot be moved or changed now. */
   locked: boolean;
-  parts: readonly Part[];
-  /** The stretch that can become a part. */
-  markable: MeasureRange | null;
-  /** The part of the measure, to be copied. Null when there is none, or it cannot be. */
-  part: Part | null;
-  /** A part that was copied and where it would go from here. */
-  paste: { name: string; range: MeasureRange; problem: string | null } | null;
-  onCopyPart: (part: Part) => void;
-  onPastePart: (start: number) => void;
+  /** Undefined where the music has no parts. */
+  parts?: ScoreMenuParts;
   onPlayFrom: (measure: number) => void;
   onToggleLoop: (measure: number) => void;
-  onListen: () => void;
-  onMark: (range: MeasureRange, name: string) => void;
   onClose: () => void;
 }
 
@@ -120,50 +125,47 @@ export const ScoreMenu: React.FC<ScoreMenuProps> = ({
   loop,
   locked,
   parts,
-  markable,
-  part,
-  paste,
-  onCopyPart,
-  onPastePart,
   onPlayFrom,
   onToggleLoop,
-  onListen,
-  onMark,
   onClose,
 }) => {
+  const notes = review?.notes;
   /** The stretch being named, in a second list. */
   const [naming, setNaming] = useState<MeasureRange | null>(null);
   const common = { x, y, byKeyboard, onClose };
 
-  if (naming) {
-    const names = suggestedNames(parts).map(
-      (name): MenuAction => ({ label: name, onSelect: () => onMark(naming, name) }),
+  if (naming && parts) {
+    const names = suggestedNames(parts.all).map(
+      (name): MenuAction => ({ label: name, onSelect: () => parts.onMark(naming, name) }),
     );
     return <ContextMenu {...common} label={`Marcar ${rangeLabel(naming)} como`} groups={[names]} />;
   }
 
+  const paste = parts?.paste;
   const pasteAction: MenuAction[] = paste
     ? [
         {
           label: `Colar parte ${paste.name} em ${rangeLabel(paste.range)}`,
           title: paste.problem ?? 'Trocar as notas destes compassos pelas da parte copiada',
-          disabled: locked || review?.busy || paste.problem !== null,
-          onSelect: () => onPastePart(paste.range.start),
+          disabled: locked || notes?.busy || paste.problem !== null,
+          onSelect: () => parts.onPaste(paste.range.start),
         },
       ]
     : [];
 
-  if (review && tick !== null && review.spans.length > 0) {
+  if (review && tick !== null && review.notes.spans.length > 0) {
     return (
       <ContextMenu
         {...common}
-        label={selectionLabel(doc, review)}
-        groups={[...noteActions(review, locked, onListen), pasteAction]}
+        label={selectionLabel(doc, review.notes)}
+        groups={[...noteActions(review.notes, locked, review.onListen), pasteAction]}
       />
     );
   }
 
   const isOnlyThis = loop?.start === measure && loop.end === measure;
+  const markable = parts?.markable;
+  const part = parts?.part;
   const canMark = markable && measure >= markable.start && measure <= markable.end;
   const groups: MenuAction[][] = [
     [
@@ -191,18 +193,18 @@ export const ScoreMenu: React.FC<ScoreMenuProps> = ({
             },
           ]
         : []),
-      ...(part ? [{ label: `Copiar parte ${part.name}`, onSelect: () => onCopyPart(part) }] : []),
+      ...(part ? [{ label: `Copiar parte ${part.name}`, onSelect: () => parts.onCopy(part) }] : []),
       ...pasteAction,
     ],
-    review
+    notes
       ? [
           {
             label: 'Apagar compasso',
             icon: 'trash',
             title: 'Tirar da música; os compassos seguintes vêm para o lugar',
             danger: true,
-            disabled: locked || review.busy || !review.dropMeasure,
-            onSelect: () => void review.dropMeasure?.(measure),
+            disabled: locked || notes.busy || !notes.dropMeasure,
+            onSelect: () => void notes.dropMeasure?.(measure),
           },
         ]
       : [],
