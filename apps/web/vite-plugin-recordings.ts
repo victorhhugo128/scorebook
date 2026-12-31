@@ -96,6 +96,32 @@ export function isTranscriberReady(toolDir: string): boolean {
   );
 }
 
+/** Folders for the recordings being transcribed; the id of the process that made each one follows. */
+const WORK_PREFIX = 'epart-take-';
+
+function isRunning(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+/** Deletes the recordings left by servers that were closed in the middle of a transcription. */
+export function removeLeftovers(): void {
+  for (const name of fs.readdirSync(os.tmpdir())) {
+    if (!name.startsWith(WORK_PREFIX)) continue;
+    const pid = Number.parseInt(name.slice(WORK_PREFIX.length), 10);
+    if (!pid || isRunning(pid)) continue;
+    try {
+      fs.rmSync(path.join(os.tmpdir(), name), { recursive: true, force: true });
+    } catch {
+      // Still held by another program: the next server tries again
+    }
+  }
+}
+
 /** Stops the listener together with the processes it started. */
 function killTree(child: ChildProcess): void {
   if (process.platform === 'win32' && child.pid) {
@@ -167,7 +193,7 @@ export function recordingsPlugin(options: { repertoireDir: string; toolDir: stri
 
   const transcribe = async (req: IncomingMessage, signal: AbortSignal, logger: Logger) => {
     const request = readTranscribeRequest(new URL(req.url ?? '/', 'http://localhost').searchParams);
-    const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'epart-'));
+    const workDir = fs.mkdtempSync(path.join(os.tmpdir(), `${WORK_PREFIX}${process.pid}-`));
     try {
       const audio = path.join(workDir, 'take.wav');
       await receiveAudio(req, audio);
@@ -203,6 +229,7 @@ export function recordingsPlugin(options: { repertoireDir: string; toolDir: stri
     name: 'epart-recordings',
     apply: 'serve',
     configureServer(server) {
+      removeLeftovers();
       guardApi(server);
       server.middlewares.use('/api/recordings', (req, res, next) => {
         if (req.method !== 'GET') return next();

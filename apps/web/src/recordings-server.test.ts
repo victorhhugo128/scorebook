@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -7,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import type { HeardNote } from '@epart/core';
 import { createServer, type ViteDevServer } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { isTranscriberReady, recordingsPlugin } from '../vite-plugin-recordings';
+import { isTranscriberReady, recordingsPlugin, removeLeftovers } from '../vite-plugin-recordings';
 import { sendLikeBrowser } from './send-like-browser.fixture';
 
 type Run = (command: string, args: string[]) => void;
@@ -152,6 +153,36 @@ describe('transcribing', () => {
     expect(status).toBe(200);
     expect(body).toMatchObject({ id: 'repertorio/fica', notes: 2, tooLow: 2, tooHigh: 0 });
     expect(songs()).toEqual(['fica.epart.yaml', 'fica.wav']);
+  });
+
+  it('works in a folder of its own, and clears those of servers that are gone', async () => {
+    const temporary = path.join(dir, 'tmp');
+    fs.mkdirSync(temporary);
+    for (const name of ['TMPDIR', 'TEMP', 'TMP']) vi.stubEnv(name, temporary);
+    try {
+      const { pid } = spawnSync(process.execPath, ['--version']);
+      const left = path.join(temporary, `epart-take-${pid}-abc123`);
+      const inUse = path.join(temporary, `epart-take-${process.pid}-abc123`);
+      const other = path.join(temporary, 'epart-test-abc123');
+      for (const folder of [left, inUse, other]) {
+        fs.mkdirSync(folder);
+        fs.writeFileSync(path.join(folder, 'take.wav'), '');
+      }
+      removeLeftovers();
+      const stay = [path.basename(inUse), path.basename(other)].sort();
+      expect(fs.readdirSync(temporary).sort()).toEqual(stay);
+
+      useScript('console.log(JSON.stringify({ notes: [] }))');
+      const made = vi.spyOn(fs, 'mkdtempSync');
+      expect((await transcribe()).status).toBe(400);
+      expect(path.basename(String(made.mock.results[0].value))).toMatch(
+        new RegExp(`^epart-take-${process.pid}-`),
+      );
+      expect(fs.readdirSync(temporary).sort()).toEqual(stay);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.restoreAllMocks();
+    }
   });
 
   it('lets go of a recording whose download was interrupted', async () => {
