@@ -38,6 +38,20 @@ describe('study editor', () => {
     expect(sent[0]).toContain('somente o compasso 2');
   });
 
+  it('takes measures indented as they are in the file', async () => {
+    const second = '  - chord: G7\n    notes: "G1/2@E3 B1@A2"';
+    const one = scripted(block(second));
+    const edit = await editStudy(SOURCE, 'use a terça', { start: 1, end: 1 }, one.send);
+    expect(one.sent).toHaveLength(1);
+    expect(edit.yaml).toContain('G1/2@E3 B1@A2');
+
+    const two = scripted(block(`\n  - chord: Am\n    notes: "A1/1@A0"\n${second}\n`));
+    const both = await editStudy(SOURCE, 'mude os dois', { start: 0, end: 1 }, two.send);
+    expect(two.sent).toHaveLength(1);
+    expect(both.yaml).toContain('A1/1@A0');
+    expect(both.yaml).toContain('G1/2@E3 B1@A2');
+  });
+
   it('answers a question without touching the study', async () => {
     const { send } = scripted('Porque a terça define o acorde.');
     expect(await editStudy(SOURCE, 'por quê?', undefined, send)).toEqual({
