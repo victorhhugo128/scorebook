@@ -93,6 +93,12 @@ describe('shortcuts of the player', () => {
     }
   });
 
+  it('end a calibration, and not only its clicks', () => {
+    expect(press('r').asked).toEqual([['stop']]);
+    const calibrating = { assessment: { phase: 'calibrating', isBusy: true } } as const;
+    expect(press('r', calibrating).asked).toEqual([['end']]);
+  });
+
   it('exist only in their place, once for each time the key goes down', () => {
     expect(press('g')).toEqual(NOTHING);
     expect(press('G', { inLab: true }).asked).toEqual([['generate']]);
