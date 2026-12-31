@@ -13,6 +13,7 @@ import type {
 import { usePlaybackValue } from '../hooks/usePlaybackValue';
 import type { PlaybackStore } from '../playback-store';
 import { Icon } from './Icon';
+import { NumberField } from './NumberField';
 import { Popover } from './Popover';
 
 export interface TransportBarProps {
@@ -225,18 +226,13 @@ export const TransportBar: React.FC<TransportBarProps> = ({
             onChange={(e) => onBpmChange(Number(e.target.value))}
             aria-label="Controle de BPM"
           />
-          <input
+          <NumberField
             id="transport-bpm"
-            type="number"
-            className="field number-field"
             min={25}
             max={280}
             value={bpm}
             disabled={tempoDisabled}
-            onChange={(e) => {
-              const v = Number(e.target.value);
-              if (Number.isFinite(v) && v >= 25 && v <= 280) onBpmChange(v);
-            }}
+            onChange={onBpmChange}
           />
           {timeScale !== 1 && <span className="transport-label">soa a {effectiveBpm}</span>}
           {bpm !== defaultBpm && !tempoDisabled && (

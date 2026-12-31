@@ -1,0 +1,87 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import type { Locator, Page } from 'playwright-core';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { openPage, startApp, type TestApp } from './app';
+import { bassStudy, bpm, expectPosition } from './player';
+
+let app: TestApp;
+let page: Page;
+let crashes: string[];
+
+beforeAll(async () => {
+  app = await startApp({ baixo: bassStudy('Teste', 100, ['A1/1@E5', 'D2/1@A5']) });
+});
+
+afterAll(() => app?.stop());
+
+beforeEach(async () => {
+  fs.rmSync(path.join(app.dataDir, 'progress.json'), { force: true });
+  crashes = [];
+  page = await openPage(app, crashes);
+  page.setDefaultTimeout(8000);
+  await page.goto(`${app.url}#/praticar/baixo`);
+  await page.locator('.score-measure-wrapper').first().waitFor();
+});
+
+afterEach(async () => {
+  await page.context().close();
+  expect(crashes).toEqual([]);
+});
+
+/** Key by key, over what was there, as `fill` would not. */
+async function type(field: Locator, text: string): Promise<void> {
+  await field.selectText();
+  await field.pressSequentially(text);
+}
+const slider = () => page.getByLabel('Controle de BPM');
+const leaveField = () => page.getByRole('heading', { name: 'Teste' }).click();
+
+describe('field of the BPM', () => {
+  it('takes what is typed, also when the first digits are not a tempo yet', async () => {
+    for (const tempo of ['90', '120', '75']) {
+      await type(bpm(page), tempo);
+      expect(await bpm(page).inputValue()).toBe(tempo);
+      expect(await slider().inputValue()).toBe(tempo);
+    }
+    for (const left of ['7', '']) {
+      await bpm(page).press('Backspace');
+      expect(await bpm(page).inputValue()).toBe(left);
+    }
+    // Nothing of that was a tempo
+    expect(await slider().inputValue()).toBe('75');
+    await leaveField();
+    expect(await bpm(page).inputValue()).toBe('75');
+  });
+
+  it('brings what is out of the limits into them, on Enter or when left', async () => {
+    await type(bpm(page), '999');
+    await bpm(page).press('Enter');
+    expect(await bpm(page).inputValue()).toBe('280');
+    await type(bpm(page), '3');
+    await leaveField();
+    expect(await bpm(page).inputValue()).toBe('25');
+    await page.keyboard.press(']');
+    expect(await bpm(page).inputValue()).toBe('30');
+  });
+
+  it('follows the changes made elsewhere, even while in focus', async () => {
+    await type(bpm(page), '110');
+    await page.getByTitle('Voltar para 100 BPM').click();
+    expect(await bpm(page).inputValue()).toBe('100');
+    await slider().fill('130');
+    expect(await bpm(page).inputValue()).toBe('130');
+
+    await page.getByRole('button', { name: /^Treino/ }).click();
+    await page.getByText('Rampa de BPM').click();
+    await page.keyboard.press('Escape');
+    await type(bpm(page), '140');
+    await page.getByRole('button', { name: 'Tocar', exact: true }).click();
+    await bpm(page).focus();
+    await expectPosition(page, /volta 2$/);
+    expect(await bpm(page).inputValue()).toBe('145');
+    // Leaving it does not bring back what had been typed
+    await leaveField();
+    expect(await bpm(page).inputValue()).toMatch(/^1(45|50)$/);
+  });
+});
