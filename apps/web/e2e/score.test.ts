@@ -62,6 +62,11 @@ beforeAll(async () => {
     ),
     nomes: study({ time: '3/8' }, ['G2/8@D5 D2@A5 B1@A2']),
     tecnicas: study({}, ['E1/4@E0[S] E2@D2[P] G1@E3[.] A1@E5[h]']),
+    piano: study({ instrument: 'piano_88' }, [
+      'notes: "C5/2 r", left: "C3/2 G2_"',
+      'notes: "C5/1", left: "G2/2_ G2_"',
+      'notes: "C5/1", left: "C3/1"',
+    ]),
     simples: study({}, times(5, QUARTERS)),
     cheios: study({ key: 'E' }, [
       ...times(3, CHROMATIC),
@@ -144,6 +149,16 @@ describe('note names', () => {
     // The beam goes down from the first note, so its box begins there
     const BEAM_WIDTH = 5;
     expect(name).toBeGreaterThanOrEqual(beam + BEAM_WIDTH);
+  });
+});
+
+describe('ties', () => {
+  const ties = (number: number) => measure(number).locator('.vf-stavetie').count();
+
+  it('go over the barline in the left hand too', async () => {
+    await open('piano');
+    // Half of it, then the other half and the one inside; what is held to another pitch has none
+    expect([await ties(1), await ties(2), await ties(3)]).toEqual([1, 2, 0]);
   });
 });
 

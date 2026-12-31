@@ -252,17 +252,28 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
     const [meta, setMeta] = useState<MeasureRenderMeta | null>(null);
 
     const { showScore, showTab, showNoteNames, showDegrees, showFingering } = scaffolding;
-    const { heldFromBefore, heldIntoNext, linkedBefore, linkedAfter } = neighborsOf(
-      document,
-      measure.index,
-    );
+    const {
+      heldFromBefore,
+      heldIntoNext,
+      leftHeldFromBefore,
+      leftHeldIntoNext,
+      linkedBefore,
+      linkedAfter,
+    } = neighborsOf(document, measure.index);
 
     useEffect(() => {
       const host = containerRef.current;
       if (!host) return;
       const notes = drawMeasure(host, {
         measure,
-        neighbors: { heldFromBefore, heldIntoNext, linkedBefore, linkedAfter },
+        neighbors: {
+          heldFromBefore,
+          heldIntoNext,
+          leftHeldFromBefore,
+          leftHeldIntoNext,
+          linkedBefore,
+          linkedAfter,
+        },
         time: document.time,
         songKey: document.key,
         instrument: document.instrumentProfile,
@@ -278,6 +289,8 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
       measure,
       heldFromBefore,
       heldIntoNext,
+      leftHeldFromBefore,
+      leftHeldIntoNext,
       linkedBefore,
       linkedAfter,
       document.time,

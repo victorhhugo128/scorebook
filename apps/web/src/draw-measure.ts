@@ -42,6 +42,9 @@ export interface MeasureNeighbors {
   /** Whether the first note is still the last one of the measure before, and the same at the end. */
   heldFromBefore: boolean;
   heldIntoNext: boolean;
+  /** The same, for the left hand. */
+  leftHeldFromBefore: boolean;
+  leftHeldIntoNext: boolean;
   /** The notes beside this measure, only when linked to the ones here. */
   linkedBefore?: ResolvedNoteEvent;
   linkedAfter?: ResolvedNoteEvent;
@@ -214,9 +217,13 @@ function tonesLowToHigh(event: ResolvedNoteEvent) {
 }
 
 /** Whether a measure begins with the note the one before is still holding. */
-function isHeldInto(document: EpartDocument, measureIndex: number): boolean {
-  const last = document.measures[measureIndex - 1]?.events.at(-1);
-  const first = document.measures[measureIndex]?.events[0];
+function isHeldInto(
+  document: EpartDocument,
+  measureIndex: number,
+  hand: 'events' | 'leftEvents' = 'events',
+): boolean {
+  const last = document.measures[measureIndex - 1]?.[hand]?.at(-1);
+  const first = document.measures[measureIndex]?.[hand]?.[0];
   if (!last?.tie || !first) return false;
   const sound = (event: ResolvedNoteEvent) => eventTones(event).map((t) => t.midi).join();
   return sound(last) !== '' && sound(last) === sound(first);
@@ -230,6 +237,8 @@ export function neighborsOf(document: EpartDocument, measureIndex: number): Meas
   return {
     heldFromBefore: isHeldInto(document, measureIndex),
     heldIntoNext: isHeldInto(document, measureIndex + 1),
+    leftHeldFromBefore: isHeldInto(document, measureIndex, 'leftEvents'),
+    leftHeldIntoNext: isHeldInto(document, measureIndex + 1, 'leftEvents'),
     linkedBefore: linkInto(lastBefore, events[0]) ? lastBefore : undefined,
     linkedAfter: linkInto(events.at(-1), firstAfter) ? firstAfter : undefined,
   };
@@ -263,19 +272,24 @@ export function drawMeasure(host: HTMLDivElement, drawing: MeasureDrawing): Draw
   const { main, left, tab } = parts;
   placeNotes(parts, Math.max(60, noteEndX - noteStartX - ROOM_AFTER_NOTES));
 
+  const held = { before: neighbors.heldFromBefore, after: neighbors.heldIntoNext };
   if (main) {
     drawStaffPart(sheet, main);
-    drawBarlineTies(sheet, main, StaveTie, theme.score.noteStroke);
+    drawBarlineTies(sheet, main, held, StaveTie, theme.score.noteStroke);
     const heightOf = ({ displayPitch }: ResolvedTone) =>
       main.stave.getYForNote(
         displayPitch ? Flow.keyProperties(toVexKey(displayPitch), sheet.mainClef).line : 3,
       );
     drawLinks(sheet, main, links, heightOf, theme.score.noteStroke);
   }
-  if (left) drawStaffPart(sheet, left);
+  if (left) {
+    drawStaffPart(sheet, left);
+    const leftHeld = { before: neighbors.leftHeldFromBefore, after: neighbors.leftHeldIntoNext };
+    drawBarlineTies(sheet, left, leftHeld, StaveTie, theme.score.noteStroke);
+  }
   if (tab) {
     drawTabPart(sheet, tab);
-    drawBarlineTies(sheet, tab, TabTie, theme.score.tabText);
+    drawBarlineTies(sheet, tab, held, TabTie, theme.score.tabText);
     const heightOf = ({ position }: ResolvedTone) =>
       tab.stave.getYForLine((lineOfString(instrument, position?.string) ?? 1) - 1);
     drawLinks(sheet, tab, links, heightOf, theme.score.tabText);
@@ -309,7 +323,13 @@ export function measureWidths(
   const planFor = (measure: ResolvedMeasure, isFirstInRow: boolean): Plan =>
     planOf({
       measure,
-      neighbors: { heldFromBefore: false, heldIntoNext: false },
+      // What crosses the barlines takes no room
+      neighbors: {
+        heldFromBefore: false,
+        heldIntoNext: false,
+        leftHeldFromBefore: false,
+        leftHeldIntoNext: false,
+      },
       time,
       songKey,
       instrument,
@@ -789,15 +809,15 @@ function drawTies(
 function drawBarlineTies(
   sheet: Sheet,
   { events, notes }: Part,
+  held: { before: boolean; after: boolean },
   Tie: typeof StaveTie | typeof TabTie,
   color: string,
 ): void {
-  const { heldFromBefore, heldIntoNext } = sheet.neighbors;
   const [first, last] = [events[0], events[events.length - 1]];
-  if (heldFromBefore) {
+  if (held.before) {
     drawTie(sheet, Tie, { last_note: notes[0] }, tieIndices(first, first), color);
   }
-  if (heldIntoNext) {
+  if (held.after) {
     drawTie(sheet, Tie, { first_note: notes[notes.length - 1] }, tieIndices(last, last), color);
   }
 }
