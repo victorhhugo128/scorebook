@@ -17,12 +17,13 @@ import { useFollowPlayhead } from '../hooks/useFollowPlayhead';
 import { usePlaybackValue } from '../hooks/usePlaybackValue';
 import { activeChordIn, inMeasure, type PlaybackStore } from '../playback-store';
 import { getHarmonicFunctionColor, useTheme, type ThemeTokens } from '../theme';
-import { drawMeasure, neighborsOf } from '../draw-measure';
+import { drawMeasure, measureWidths, neighborsOf } from '../draw-measure';
 import {
   beatLabel,
   chordIndexAt,
   cursorX,
   layoutScoreRows,
+  rowScale,
   showsAsChart,
   tickAtX,
   xAtTick,
@@ -74,6 +75,8 @@ export interface ScoreReview {
   onMove: (starts: readonly number[], ticks: number) => void;
 }
 
+/** Narrower than any phone. On one, the rows have a single measure, for no note to be out of sight. */
+const MIN_ROW_WIDTH = 240;
 /** A hand that moves less than this meant to click, not to drag. */
 const DRAG_PX = 4;
 /** How far from the middle of a note it can still be grabbed. */
@@ -150,16 +153,26 @@ interface SingleMeasureSvgProps {
 const NOTHING: readonly Span[] = [];
 const NOWHERE: readonly number[] = [];
 
-/** The figures of a measure and its last barline, by when they are played. */
+/** From where the notes may start to the middle of the first one. */
+const FIRST_NOTE_PX = 18;
+
+/**
+ * The figures of a measure and its last barline, by when they are played. With nothing written, the
+ * measure is a rest from beginning to end.
+ */
 function placesOf(
   measure: ResolvedMeasure,
   time: EpartDocument['time'],
-  meta: Pick<MeasureRenderMeta, 'eventPositions' | 'noteEndX'>,
+  meta: DrawnNotes,
 ): PlacedTick[] {
-  return [
-    ...measure.events.map((ev) => ({ tick: toTicks(ev.startBeat), x: meta.eventPositions[ev.id] })),
-    { tick: measureTicks(time), x: meta.noteEndX },
-  ];
+  const figures =
+    measure.events.length > 0
+      ? measure.events.map((ev) => ({
+          tick: toTicks(ev.startBeat),
+          x: meta.eventPositions[ev.id],
+        }))
+      : [{ tick: 0, x: meta.noteStartX + FIRST_NOTE_PX }];
+  return [...figures, { tick: measureTicks(time), x: meta.noteEndX }];
 }
 
 /** The color alone would not tell everyone what happened. */
@@ -249,17 +262,28 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
     const [meta, setMeta] = useState<MeasureRenderMeta | null>(null);
 
     const { showScore, showTab, showNoteNames, showDegrees, showFingering } = scaffolding;
-    const { heldFromBefore, heldIntoNext, linkedBefore, linkedAfter } = neighborsOf(
-      document,
-      measure.index,
-    );
+    const {
+      heldFromBefore,
+      heldIntoNext,
+      leftHeldFromBefore,
+      leftHeldIntoNext,
+      linkedBefore,
+      linkedAfter,
+    } = neighborsOf(document, measure.index);
 
     useEffect(() => {
       const host = containerRef.current;
       if (!host) return;
       const notes = drawMeasure(host, {
         measure,
-        neighbors: { heldFromBefore, heldIntoNext, linkedBefore, linkedAfter },
+        neighbors: {
+          heldFromBefore,
+          heldIntoNext,
+          leftHeldFromBefore,
+          leftHeldIntoNext,
+          linkedBefore,
+          linkedAfter,
+        },
         time: document.time,
         songKey: document.key,
         instrument: document.instrumentProfile,
@@ -275,6 +299,8 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
       measure,
       heldFromBefore,
       heldIntoNext,
+      leftHeldFromBefore,
+      leftHeldIntoNext,
       linkedBefore,
       linkedAfter,
       document.time,
@@ -298,7 +324,8 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
     );
     useEffect(() => onDrawn?.(measure.index, places), [onDrawn, measure.index, places]);
 
-    // Lightweight active-note highlight directly on SVG elements (no VexFlow re-render)
+    // Lightweight active-note highlight directly on SVG elements (no VexFlow re-render). `meta`
+    // changes whenever the notes are drawn again, and what was marked goes with the old ones
     useEffect(() => {
       const host = containerRef.current;
       if (!host) return;
@@ -320,9 +347,8 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
           (el as SVGElement).style.filter = `drop-shadow(0 0 6px ${theme.score.activeNote})`;
         });
       }
-    }, [activeEventId, activeLeftEventId, isCurrentMeasure, theme.score.activeNote]);
+    }, [activeEventId, activeLeftEventId, isCurrentMeasure, theme.score.activeNote, meta]);
 
-    // `meta` changes whenever the notes are drawn again, and the verdicts go with the old ones
     useEffect(() => {
       containerRef.current?.querySelectorAll('[data-event-id]').forEach((el) => {
         const verdict = verdicts?.[el.getAttribute('data-event-id') ?? ''];
@@ -359,6 +385,7 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
       if (!onNoteClick || !meta) return onMeasureClick?.(measure.index, e.shiftKey);
       const box = containerRef.current?.getBoundingClientRect();
       const pick = e.shiftKey ? 'range' : e.ctrlKey || e.metaKey ? 'toggle' : 'only';
+      if (measure.events.length === 0) return onNoteClick(firstTick, pick);
       // A rest is only picked by itself, to put a note there
       const events = measure.events.filter((ev) => pick === 'only' || ev.kind !== 'rest');
       if (!box || events.length === 0) return;
@@ -371,18 +398,19 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
 
     const noteMarks =
       onNoteClick && meta
-        ? measure.events.flatMap((ev) => {
-            const tick = tickOf(ev);
+        ? // Without the barline
+          places.slice(0, -1).flatMap((place) => {
+            const tick = firstTick + place.tick;
             const selected =
               selectedSpans.some((s) => tick >= s.start && tick < s.start + s.length);
-            const doubtful = measure.review?.some((beat) => toTicks(beat) === tick - firstTick);
+            const doubtful = measure.review?.some((beat) => toTicks(beat) === place.tick);
             if (!selected && !doubtful) return [];
             const kind = `${selected ? ' is-selected' : ''}${doubtful ? ' is-doubtful' : ''}`;
             return [
               <span
-                key={ev.id}
+                key={place.tick}
                 className={`note-mark${kind}`}
-                style={{ left: meta.eventPositions[ev.id] }}
+                style={{ left: place.x }}
               />,
             ];
           })
@@ -592,7 +620,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
       const available = el.clientWidth - 36;
       // Bigger notes instead of longer staves on wide screens
       const scale = Math.min(1.35, Math.max(1, available / 1400));
-      setViewport({ width: Math.max(480, Math.floor(available / scale)), scale });
+      setViewport({ width: Math.max(MIN_ROW_WIDTH, Math.floor(available / scale)), scale });
     };
     update();
     const observer = new ResizeObserver(update);
@@ -606,10 +634,11 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
     end: loopEnd,
   });
 
-  const rows = useMemo(
-    () => layoutScoreRows(document, viewportWidth),
-    [document, viewportWidth],
-  );
+  const { showScore, showNoteNames, showDegrees, showFingering } = scaffolding;
+  const rows = useMemo(() => {
+    const layers = { showScore, showTab, showNoteNames, showDegrees, showFingering };
+    return layoutScoreRows(document, viewportWidth, measureWidths(document, layers));
+  }, [document, viewportWidth, showScore, showTab, showNoteNames, showDegrees, showFingering]);
 
   const isPartialLoop =
     loopEnabled && (loopStart > 0 || loopEnd < document.measures.length - 1);
@@ -789,7 +818,8 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
             <ScoreTip document={document} playback={playback} />
           )}
         </p>
-        {isPartialLoop && loopStart === loopEnd && (
+        {/* While reviewing, a click picks a note instead */}
+        {isPartialLoop && loopStart === loopEnd && !review && (
           <span className="score-hint">Clique em outro para completar o trecho</span>
         )}
         {isPartialLoop ? (
@@ -844,6 +874,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
                   width: '100%',
                   alignItems: 'flex-start',
                   marginBottom: 8,
+                  zoom: rowScale(row, viewportWidth),
                 }}
               >
                 {row.map(({ measure, width }, colIdx) => (

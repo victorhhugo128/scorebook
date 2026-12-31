@@ -95,7 +95,8 @@ export const VAPORWAVE_DARK_THEME: ThemeTokens = {
     secondaryDominant: '#F5C451',
     modalInterchange: '#F2B3EE',
     tritoneSub: '#FF5C8D',
-    blues: '#6805F2',
+    // The electric purple of the palette, lighter: this one is read as small text
+    blues: '#A46BFF',
     chromatic: '#7E8FA1',
   },
 };

@@ -65,6 +65,27 @@ describe('@epart/web theme architecture', () => {
     }
   });
 
+  it('keeps the names of the harmonic functions readable on every theme', () => {
+    const luminance = (hex: string) => {
+      const [r, g, b] = [1, 3, 5].map((at) => {
+        const value = Number.parseInt(hex.slice(at, at + 2), 16) / 255;
+        return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const contrast = (a: string, b: string) => {
+      const [dark, light] = [luminance(a), luminance(b)].sort((x, y) => x - y);
+      return (light + 0.05) / (dark + 0.05);
+    };
+    for (const theme of THEME_LIST) {
+      for (const [name, color] of Object.entries(theme.functions)) {
+        for (const background of [theme.ui.surface, theme.score.bg]) {
+          expect(contrast(color, background), `${theme.id}, ${name}`).toBeGreaterThanOrEqual(3);
+        }
+      }
+    }
+  });
+
   it('maps every harmonic function category to a theme token color', () => {
     const categories = [
       'tonic',

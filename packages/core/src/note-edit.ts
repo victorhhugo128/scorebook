@@ -101,13 +101,16 @@ export function noteAt(line: readonly LineNote[], tick: number): LineNote | unde
   return line.find((n) => tick >= n.start && tick < n.start + n.length);
 }
 
-/** The rest that is written at a place of the piece. */
+/** The rest at a place of the piece: a written one, or a whole measure with nothing written. */
 export function restAt(
   doc: EpartDocument,
   tick: number,
 ): Pick<LineNote, 'start' | 'length'> | undefined {
   const size = measureTicks(doc.time);
   const index = Math.floor(tick / size);
+  if (doc.measures[index]?.events.length === 0 && tick === index * size) {
+    return { start: tick, length: size };
+  }
   const rest = doc.measures[index]?.events.find(
     (event) => event.kind === 'rest' && index * size + toTicks(event.startBeat) === tick,
   );

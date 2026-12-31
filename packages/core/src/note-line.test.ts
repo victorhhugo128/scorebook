@@ -7,6 +7,7 @@ import {
   NoteEditError,
   pasteNotes,
   removeMeasures,
+  restAt,
   reviewMarks,
   splitCount,
   type NoteEdit,
@@ -379,6 +380,20 @@ describe('note edits', () => {
 
     const empty = song(['  - { notes: "r/1" }']);
     expect(notesOf(addNote(empty, read(empty), 0, 'quarter').yaml)).toEqual(['E1/4@E0 r/2.']);
+  });
+
+  it('takes a backing measure with nothing written for a whole rest', () => {
+    const backing = song([
+      '  - { notes: "D2/4@A5 r/2." }',
+      '  - { chord: Am7 }',
+    ]).replace('instrument:', 'mode: backing\ninstrument:');
+    const doc = read(backing);
+    expect(doc.measures[1].events).toEqual([]);
+    expect(restAt(doc, 192)).toEqual({ start: 192, length: 192 });
+    expect(restAt(doc, 240)).toBeUndefined();
+    const { yaml, starts } = addNote(backing, doc, 192, 'quarter');
+    expect(starts).toEqual([192]);
+    expect(notesOf(yaml)).toEqual(['D2/4@A5 r/2.', 'D2/4@A5 r/2.']);
   });
 
   it('pastes notes over what is there, as far apart as they were', () => {

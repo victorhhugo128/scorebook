@@ -28,26 +28,47 @@ export function showsAsChart(doc: EpartDocument, scaffolding: ScaffoldingSetting
 /** What three equal triplet notes add up to, from 32nds to half notes, in ticks. */
 const TRIPLET_GROUPS = [12, 24, 48, 96, 192];
 
-/** Complete triplet groups, of three equal notes or uneven as in a shuffle, as event indices. */
-export function findTriplets(
-  events: ReadonlyArray<Pick<ResolvedNoteEvent, 'duration'>>,
-): number[][] {
+type Figure = Pick<ResolvedNoteEvent, 'duration'>;
+
+/** Where the triplet that begins at an event ends; null when it is not complete. */
+function endOfTriplet(events: readonly Figure[], from: number): number | null {
+  let ticks = 0;
+  for (let to = from; events[to]?.duration.triplet; to++) {
+    ticks += toTicks(events[to].duration.beats);
+    // A dotted one is as long as three shorter ones, but does not make a group by itself
+    if (to > from && TRIPLET_GROUPS.includes(ticks)) return to + 1;
+  }
+  return null;
+}
+
+/**
+ * The notes to write a "3" over, as event indices: groups of three equal notes or uneven ones, as in
+ * a shuffle, and the triplet notes left out of them, which would read as plain ones.
+ */
+export function findTriplets(events: readonly Figure[]): number[][] {
   const groups: number[][] = [];
+  let loose: number[] = [];
+  const closeLoose = () => {
+    if (loose.length > 0) groups.push(loose);
+    loose = [];
+  };
   let from = 0;
   while (from < events.length) {
-    let ticks = 0;
-    let to = from;
-    while (events[to]?.duration.triplet && !TRIPLET_GROUPS.includes(ticks)) {
-      ticks += toTicks(events[to].duration.beats);
-      to++;
+    const to = endOfTriplet(events, from);
+    if (to === null && events[from].duration.triplet) {
+      loose.push(from++);
+      continue;
     }
-    if (TRIPLET_GROUPS.includes(ticks)) {
-      groups.push(Array.from({ length: to - from }, (_, i) => from + i));
-      from = to;
-    } else {
+    closeLoose();
+    if (to === null) {
       from++;
+    } else {
+      const start = from;
+      groups.push(Array.from({ length: to - start }, (_, i) => start + i));
+      from = to;
     }
   }
+  closeLoose();
   return groups;
 }
 
@@ -129,8 +150,18 @@ export function beatLabel(tick: number, beatUnitQuarter: number): string {
   return `${whole + 1}${FRACTIONS[Number((beats - whole).toFixed(2))] ?? ''}`;
 }
 
-/** Splits the music in rows that fit the width; the busier the measures, the fewer per row. */
-export function layoutScoreRows(doc: EpartDocument, availableWidth: number): PlacedMeasure[][] {
+/** How wide a measure has to be for its notes to fit. */
+export type WidthNeeded = (measure: ResolvedMeasure, isFirstInRow: boolean) => number;
+
+/**
+ * Splits the music in rows that fit the width; the busier the measures, the fewer per row. A
+ * measure that does not fit even by itself makes a row wider than that: see `rowScale`.
+ */
+export function layoutScoreRows(
+  doc: EpartDocument,
+  availableWidth: number,
+  widthNeeded: WidthNeeded = () => 0,
+): PlacedMeasure[][] {
   const maxEvents = Math.max(
     4,
     ...doc.measures.map((m) => Math.max(m.events.length, m.leftEvents?.length ?? 0)),
@@ -139,16 +170,41 @@ export function layoutScoreRows(doc: EpartDocument, availableWidth: number): Pla
   const perRow = Math.max(1, Math.min(4, Math.floor(availableWidth / minWidth)));
 
   const rows: PlacedMeasure[][] = [];
-  for (let i = 0; i < doc.measures.length; i += perRow) {
-    const measures = doc.measures.slice(i, i + perRow);
-    const bonus = measures.length > 1 ? ROW_START_BONUS : 0;
-    const width = Math.floor((availableWidth - bonus) / measures.length);
-    rows.push(
-      measures.map((measure, column) => ({
-        measure,
-        width: Math.max(MIN_MEASURE_WIDTH, column === 0 ? width + bonus : width),
-      })),
+  for (let i = 0; i < doc.measures.length; i += rows[rows.length - 1].length) {
+    let measures = doc.measures.slice(i, i + perRow);
+    const needed = measures.map((measure, column) =>
+      Math.max(MIN_MEASURE_WIDTH, widthNeeded(measure, column === 0)),
     );
+    while (measures.length > 1 && sum(needed) > availableWidth) {
+      measures = measures.slice(0, -1);
+      needed.pop();
+    }
+    const widths = shareWidth(needed, availableWidth);
+    rows.push(measures.map((measure, column) => ({ measure, width: widths[column] })));
   }
   return rows;
 }
+
+const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
+
+/** Gives the measures of a row the same room, except to the ones that need more than that. */
+function shareWidth(needed: readonly number[], availableWidth: number): number[] {
+  const bonus = needed.length > 1 ? ROW_START_BONUS : 0;
+  const isBusy = needed.map(() => false);
+  for (;;) {
+    const taken = sum(needed.filter((_, column) => isBusy[column]));
+    const others = isBusy.filter((busy) => !busy).length;
+    const free = availableWidth - taken - (isBusy[0] ? 0 : bonus);
+    const share = Math.floor(free / Math.max(1, others));
+    const widths = needed.map((width, column) =>
+      isBusy[column] ? width : column === 0 ? share + bonus : share,
+    );
+    const short = widths.findIndex((width, column) => width < needed[column]);
+    if (short < 0) return widths;
+    isBusy[short] = true;
+  }
+}
+
+/** How much a row has to shrink to fit the width. */
+export const rowScale = (row: readonly PlacedMeasure[], availableWidth: number): number =>
+  Math.min(1, availableWidth / sum(row.map(({ width }) => width)));

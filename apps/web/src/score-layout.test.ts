@@ -6,6 +6,7 @@ import {
   cursorX,
   findTriplets,
   layoutScoreRows,
+  rowScale,
   showsAsChart,
   tickAtX,
   xAtTick,
@@ -61,6 +62,45 @@ describe('score layout', () => {
   it('puts fewer measures in a row when they are busy or the width is small', () => {
     expect(layoutScoreRows(study('bass_4_eadg', SIXTEENTHS, 4), 1000)[0]).toHaveLength(2);
     expect(layoutScoreRows(study('bass_4_eadg', QUARTERS, 4), 480)[0]).toHaveLength(2);
+  });
+
+  const widths = (rows: ReturnType<typeof layoutScoreRows>) =>
+    rows.map((row) => row.map(({ width }) => width));
+
+  it('leaves the measures alone while their notes fit', () => {
+    const doc = study('bass_4_eadg', QUARTERS, 6);
+    const rows = layoutScoreRows(doc, 1000, (_, isFirst) => (isFirst ? 290 : 230));
+    expect(rows).toEqual(layoutScoreRows(doc, 1000));
+  });
+
+  it('gives a measure the width it needs, and shares the rest', () => {
+    const doc = study('bass_4_eadg', QUARTERS, 4);
+    const needs = [0, 370, 0, 0];
+    expect(widths(layoutScoreRows(doc, 1000, ({ index }) => needs[index]))).toEqual([
+      [248, 370, 190, 190],
+    ]);
+  });
+
+  it('puts fewer measures in the rows where they need more width', () => {
+    const doc = study('bass_4_eadg', QUARTERS, 7);
+    const needs = [600, 500, 300, 300, 300, 100, 100];
+    const rows = layoutScoreRows(doc, 1000, ({ index }) => needs[index]);
+    expect(rows.map((row) => row.map(({ measure }) => measure.number))).toEqual([
+      [1],
+      [2, 3],
+      [4, 5, 6, 7],
+    ]);
+    for (const { measure, width } of rows.flat()) {
+      expect(width).toBeGreaterThanOrEqual(needs[measure.index]);
+    }
+    for (const row of rows) expect(rowScale(row, 1000)).toBe(1);
+  });
+
+  it('shrinks a measure that does not fit by itself', () => {
+    const doc = study('bass_4_eadg', QUARTERS, 2);
+    const rows = layoutScoreRows(doc, 1000, ({ index }) => (index === 0 ? 1250 : 0));
+    expect(widths(rows)).toEqual([[1250], [1000]]);
+    expect(rows.map((row) => rowScale(row, 1000))).toEqual([0.8, 1]);
   });
 
   it('shows a chart when there is no staff to draw', () => {
@@ -122,10 +162,15 @@ describe('findTriplets', () => {
     ]);
   });
 
-  it('leaves incomplete groups alone', () => {
-    expect(findTriplets(study('bass_4_eadg', 'C2/4@A3 C2@A3 C2/2@A3', 1).measures[0].events)).toEqual([]);
-    const triplet = { denom: 8, dotted: false, triplet: true, beats: 1 / 3, raw: '/8t' } as const;
-    expect(findTriplets([{ duration: triplet }, { duration: triplet }])).toEqual([]);
+  it('does not take a dotted note for a whole group', () => {
+    expect(groups('C2/8.t@A3 C2/16t@A3 C2/8t@A3 C2/4@A3 C2/2@A3')).toEqual([[0, 1, 2]]);
+    expect(groups('C2/8t@A3 C2/8.t@A3 C2/16t@A3 C2/4@A3 C2/2@A3')).toEqual([[0, 1, 2]]);
+    expect(groups('C2/8.t@A3 C2@A3 C2/4@A3 C2/2@A3')).toEqual([[0, 1]]);
+  });
+
+  it('marks the notes of a broken group too, and no plain ones', () => {
+    expect(groups('C2/8t@A3 C2@A3 C2/4@A3 C2/8t@A3 r/2')).toEqual([[0, 1], [3]]);
+    expect(groups('C2/4@A3 C2@A3 C2/2@A3')).toEqual([]);
   });
 });
 
