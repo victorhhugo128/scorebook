@@ -170,6 +170,25 @@ describe('assessment', () => {
     await expect.poll(() => bpm(page).inputValue(), { timeout: 10_000 }).toBe('124');
   });
 
+  it('goes on with a paused training by the key of the assessment', async () => {
+    await openAssessment();
+    await bpm(page).fill('200');
+    await loopEnd().selectOption({ value: '0' });
+    await playAfter('Começar avaliação', 'mistakes');
+    await score().waitFor();
+    await button('Treinar o que errei').click();
+    await pauseButton(page).waitFor();
+    await page.keyboard.press('Space');
+    const paused = page.getByText('Treino parado no meio do trecho');
+    await paused.waitFor();
+    await page.keyboard.press('a');
+    await pauseButton(page).waitFor();
+    expect(await paused.count()).toBe(0);
+    expect(await bpm(page).inputValue()).toBe('140');
+    await button('Encerrar treino').click();
+    expect(await bpm(page).inputValue()).toBe('200');
+  });
+
   it('asks for another calibration when the sound goes out through another place', async () => {
     await openAssessment();
     await page.getByTitle('Entrada, atraso e tolerância').click();

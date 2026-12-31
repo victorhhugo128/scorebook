@@ -549,6 +549,8 @@ export function useAssessment(
   };
 
   const start = () => {
+    // With tempo and loop still those of a training, there is only it to go on with
+    if (training && !training.finished) return resumeTraining();
     setTraining(null);
     beginTake(playback.loop, playback.bpm, false);
   };
