@@ -14,6 +14,8 @@ declare global {
       unplug: () => void;
       /** The loudest the app gets for some time, in milliseconds. */
       loudness: (ms: number) => Promise<number>;
+      /** How many pieces of sound the page got from the microphones, open or not. */
+      captured: number;
     };
   }
 }
@@ -57,6 +59,13 @@ export async function fakeAudio(page: Page, studyId: string, latency: number): P
         }
         return connect.apply(this, args);
       } as typeof connect;
+
+      window.AudioWorkletNode = class extends AudioWorkletNode {
+        constructor(...args: ConstructorParameters<typeof AudioWorkletNode>) {
+          super(...args);
+          this.port.addEventListener('message', () => (window.e2e.captured += 1));
+        }
+      };
 
       navigator.mediaDevices.getUserMedia = async () => {
         if (window.e2e.deny) throw new DOMException('', window.e2e.deny);
@@ -117,6 +126,7 @@ export async function fakeAudio(page: Page, studyId: string, latency: number): P
           }
           return peak;
         },
+        captured: 0,
         playClicks: async () => {
           const start = await firstClick();
           const beat = 60 / 90;

@@ -8,9 +8,16 @@ class Capture extends AudioWorkletProcessor {
     this.samples = new Float32Array(SIZE);
     this.filled = 0;
     this.time = 0;
+    this.isOpen = true;
+    // The page only writes to say that it is done
+    this.port.onmessage = () => {
+      this.isOpen = false;
+      this.port.close();
+    };
   }
 
   process([channels]) {
+    if (!this.isOpen) return false;
     if (this.filled === 0) this.time = currentTime;
     const length = channels[0]?.length ?? 128;
     // An instrument plugged in one side of a stereo interface only comes in that channel
@@ -25,6 +32,7 @@ class Capture extends AudioWorkletProcessor {
       this.samples = new Float32Array(SIZE);
       this.filled = 0;
     }
+    // It is kept running, even with nothing connected to it, until this is false
     return true;
   }
 }

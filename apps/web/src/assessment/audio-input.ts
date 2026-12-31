@@ -88,6 +88,7 @@ export async function openInput(
       close: () => {
         track.removeEventListener('ended', onLost);
         capture.port.onmessage = null;
+        capture.port.postMessage('close');
         source.disconnect();
         capture.disconnect();
         stopTracks();

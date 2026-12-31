@@ -203,6 +203,17 @@ describe('assessment', () => {
     expect(await loudness(1500)).toBeLessThan(0.01);
   });
 
+  it('stops listening when it closes', async () => {
+    await openAssessment();
+    const captured = () => page.evaluate(() => window.e2e.captured);
+    await expect.poll(captured).toBeGreaterThan(0);
+    await page.getByTitle('Fechar avaliação').click();
+    await page.waitForTimeout(300);
+    const before = await captured();
+    await page.waitForTimeout(500);
+    expect(await captured()).toBe(before);
+  });
+
   it('discounts the delay of the output the take was played through', async () => {
     await openAssessment({ latency: 0.15 });
     await page.getByTitle('Entrada, atraso e tolerância').click();
