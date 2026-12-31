@@ -189,6 +189,19 @@ describe('assessment', () => {
     expect(await bpm(page).inputValue()).toBe('200');
   });
 
+  it('leaves the music playing when it closes after the result', async () => {
+    await openAssessment();
+    await loopEnd().selectOption({ value: '0' });
+    await playAfter('Começar avaliação', 'right');
+    await score().waitFor();
+    await playButton(page).click();
+    await pauseButton(page).waitFor();
+    await page.getByTitle('Fechar avaliação').click();
+    await button('Avaliar').waitFor();
+    await page.waitForTimeout(300);
+    expect(await pauseButton(page).count()).toBe(1);
+  });
+
   it('stops the clicks of a calibration that is left', async () => {
     await openAssessment();
     const loudness = (ms: number) => page.evaluate((time) => window.e2e.loudness(time), ms);

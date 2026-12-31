@@ -363,7 +363,7 @@ export function useAssessment(
 
   useEffect(() => {
     if (active) return;
-    if (takeRef.current) pause();
+    if (phase === 'playing') pause();
     drop();
     closeInput();
     restoreTempo();
