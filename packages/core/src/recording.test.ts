@@ -182,6 +182,18 @@ describe('song from a recording', () => {
     expect(far.review).toBe(1);
   });
 
+  it('counts the notes the instrument does not have, but not the noise before the first beat', () => {
+    // B0, D1 and C5 around an E1 and an A1
+    const notes = [heard(-4, 2, 23), heard(0, 4, 28), heard(4, 4, 26), heard(8, 4, 23)];
+    const four = write([...notes, heard(12, 2, 33), heard(14, 2, 72)]);
+    expect(four).toMatchObject({ notes: 2, tooLow: 2, tooHigh: 1 });
+    expect(write(notes, '4/4', { instrument: 'bass_5_beadg' })).toMatchObject({
+      notes: 3,
+      tooLow: 0,
+      tooHigh: 0,
+    });
+  });
+
   it('works in other time signatures and refuses silence', () => {
     expect(write([heard(0, 12, 38), heard(12, 12, 40)], '3/4').rows).toEqual(['D2/2.', 'E2/2.']);
     expect(() => write([])).toThrow();
