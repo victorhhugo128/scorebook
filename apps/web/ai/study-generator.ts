@@ -98,7 +98,15 @@ export async function converseUntilValid<T>(
   let best: { result: T; warnings: number } | undefined;
 
   for (let attempts = 1; attempts <= MAX_ATTEMPTS; attempts++) {
-    const { problems, warnings, result } = review(await send(message));
+    let reply: string;
+    try {
+      reply = await send(message);
+    } catch (error) {
+      // What failed was only the attempt to improve a study that is already good
+      if (best) return { result: best.result, attempts };
+      throw error;
+    }
+    const { problems, warnings, result } = review(reply);
     if (result !== undefined && problems.length === 0) {
       const improved = !best || warnings.length < best.warnings;
       if (improved) best = { result, warnings: warnings.length };
