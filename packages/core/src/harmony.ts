@@ -317,18 +317,19 @@ export function buildFretboardMap(
   const fretLimit = Math.min(maxFret ?? profile.frets, profile.frets);
   const scaleNotes = scale && scale.valid ? scale.notes : [];
 
-  const preferFlats =
-    chord.root.includes('b') ||
-    chord.notes.some((n) => n.includes('b')) ||
-    scaleNotes.some((n) => n.includes('b'));
+  // Named by the chord and the scale, because the A7 of D minor has both C# and Bb. Simplified,
+  // so that no name belongs to another octave (Cb) or has two accidentals
+  const names = new Map(
+    [...scaleNotes, ...chord.notes].map((note) => [Note.chroma(note), Note.simplify(note)]),
+  );
 
   const highlights: FretboardHighlight[] = [];
 
   for (const s of profile.strings) {
     for (let fret = 0; fret <= fretLimit; fret++) {
       const midi = s.openMidi + fret;
-      const pitch = midiToPitch(midi, preferFlats);
-      const pitchClass = Note.pitchClass(pitch);
+      const plain = midiToPitch(midi);
+      const pitchClass = names.get(midi % 12) ?? Note.pitchClass(plain);
       const { degree, role } = classifyNoteRole(
         pitchClass,
         chord.root,
@@ -341,7 +342,7 @@ export function buildFretboardMap(
           string: s.name,
           fret,
           midi,
-          pitch,
+          pitch: plain.replace(/^\D+(?=-?\d)/, pitchClass),
           pitchClass,
           degree,
           role,

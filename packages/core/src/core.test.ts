@@ -155,6 +155,25 @@ describe('harmony & voicings', () => {
     expect(e2AtA7).toMatchObject({ degree: '2', role: 'scale' });
   });
 
+  it('names the notes of the neck as the chord and the scale do', () => {
+    const namesOf = (chord: string, scale?: string) => {
+      const map = buildFretboardMap(
+        'bass_5_beadg',
+        resolveChord(chord),
+        scale ? resolveScale(scale) : undefined,
+      );
+      // The name and the place always agree
+      for (const { pitch, midi } of map) expect(pitchToMidi(pitch), pitch).toBe(midi);
+      return [...new Set(map.map((h) => h.pitchClass))].sort();
+    };
+    expect(namesOf('A7', 'A phrygian dominant')).toEqual(['A', 'Bb', 'C#', 'D', 'E', 'F', 'G']);
+    expect(namesOf('D7', 'D phrygian dominant')).toEqual(['A', 'Bb', 'C', 'D', 'Eb', 'F#', 'G']);
+    expect(namesOf('C7(#9)')).toEqual(['Bb', 'C', 'D#', 'E', 'G']);
+    // Names like Cb and E#, or with two accidentals, are avoided in the whole app
+    expect(namesOf('Db7', 'Db mixolydian')).toEqual(['Ab', 'B', 'Bb', 'Db', 'Eb', 'F', 'Gb']);
+    expect(namesOf('Cdim7')).toEqual(['A', 'C', 'Eb', 'Gb']);
+  });
+
   it('generates comp voicings strictly within C3-G4 (MIDI 48-67) with smooth voice leading', () => {
     const dm7 = generateCompVoicing(resolveChord('Dm7'));
     const g7 = generateCompVoicing(resolveChord('G7'), dm7);
