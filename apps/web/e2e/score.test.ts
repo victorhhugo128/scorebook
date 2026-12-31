@@ -1,15 +1,17 @@
 import type { Page } from 'playwright-core';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { openPage, startApp, type TestApp } from './app';
+import { expectPosition } from './player';
 
 interface Written {
   key?: string;
   time?: string;
   instrument?: string;
+  bpm?: number;
 }
 
 function study(
-  { key = 'C', time = '4/4', instrument = 'bass_4_eadg' }: Written,
+  { key = 'C', time = '4/4', instrument = 'bass_4_eadg', bpm = 100 }: Written,
   measures: readonly string[],
 ): string {
   return `title: "Teste"
@@ -17,7 +19,7 @@ mode: study
 instrument: ${instrument}
 key: ${key}
 time: ${time}
-tempo: { default: 100, min: 40, max: 240 }
+tempo: { default: ${bpm}, min: 40, max: 240 }
 measures:
 ${measures.map((notes) => `  - { ${notes.includes(':') ? notes : `notes: "${notes}"`} }\n`).join('')}`;
 }
@@ -68,6 +70,7 @@ beforeAll(async () => {
       'notes: "C5/1", left: "C3/1"',
     ]),
     ligaduras: study({}, ['D2/4@A5_ E2@A7 D2@A5_ r', 'D2/2@A5_ D2@A5']),
+    longa: study({ bpm: 40 }, ['D2/1@A5', 'E2/1@A7']),
     simples: study({}, times(5, QUARTERS)),
     cheios: study({ key: 'E' }, [
       ...times(3, CHROMATIC),
@@ -178,6 +181,22 @@ describe('while the notes are reviewed', () => {
     const toolbar = page.locator('.score-toolbar');
     await expect.poll(() => toolbar.innerText()).toContain('Repetindo o compasso 2');
     expect(await toolbar.innerText()).not.toContain('Clique em outro');
+  });
+
+  it('keeps the light on the note being played when the measure is drawn again', async () => {
+    await open('longa');
+    await page.getByRole('button', { name: 'Revisar notas', exact: true }).click();
+    await measure(1).locator('.vf-notehead').click();
+    await page.keyboard.press('Shift+Space');
+    // On the staff and on the tab
+    const lit = measure(1).locator('[data-epart-active="true"]');
+    await expect.poll(() => lit.count()).toBe(2);
+    await page.keyboard.press('ArrowUp');
+    await expect
+      .poll(() => measure(1).locator('.vf-tabnote text').allTextContents())
+      .toEqual(['6']);
+    expect(await lit.count()).toBe(2);
+    await expectPosition(page, /^1 \/ 2/);
   });
 });
 

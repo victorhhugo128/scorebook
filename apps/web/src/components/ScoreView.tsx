@@ -314,7 +314,8 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
     );
     useEffect(() => onDrawn?.(measure.index, places), [onDrawn, measure.index, places]);
 
-    // Lightweight active-note highlight directly on SVG elements (no VexFlow re-render)
+    // Lightweight active-note highlight directly on SVG elements (no VexFlow re-render). `meta`
+    // changes whenever the notes are drawn again, and what was marked goes with the old ones
     useEffect(() => {
       const host = containerRef.current;
       if (!host) return;
@@ -336,9 +337,8 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
           (el as SVGElement).style.filter = `drop-shadow(0 0 6px ${theme.score.activeNote})`;
         });
       }
-    }, [activeEventId, activeLeftEventId, isCurrentMeasure, theme.score.activeNote]);
+    }, [activeEventId, activeLeftEventId, isCurrentMeasure, theme.score.activeNote, meta]);
 
-    // `meta` changes whenever the notes are drawn again, and the verdicts go with the old ones
     useEffect(() => {
       containerRef.current?.querySelectorAll('[data-event-id]').forEach((el) => {
         const verdict = verdicts?.[el.getAttribute('data-event-id') ?? ''];
