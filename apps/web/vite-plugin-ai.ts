@@ -57,7 +57,7 @@ function aiRoute(handler: JsonHandler, logError: (message: string) => void) {
       } catch (error) {
         if (abort.signal.aborted) return;
         if (error instanceof BadRequestError) {
-          return sendJson(res, 400, { ok: false, error: error.message });
+          return sendJson(res, error.status, { ok: false, error: error.message });
         }
         const known = error instanceof StudyGenerationError ? error.message : describeError(error);
         if (!known) logError(String(error));

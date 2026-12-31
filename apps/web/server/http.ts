@@ -3,7 +3,18 @@ import { isIP } from 'node:net';
 import type { ViteDevServer } from 'vite';
 
 /** A request the player has to fix; the message can be shown as is. */
-export class BadRequestError extends Error {}
+export class BadRequestError extends Error {
+  constructor(
+    message: string,
+    readonly status = 400,
+  ) {
+    super(message);
+  }
+}
+
+/** Status of the answer to a request that ended in this error. */
+export const errorStatus = (error: unknown) =>
+  error instanceof BadRequestError ? error.status : 500;
 
 export function sendJson(res: ServerResponse, status: number, body: unknown): void {
   if (res.destroyed) return;
@@ -57,20 +68,21 @@ export function guardApi(server: ViteDevServer): void {
   });
 }
 
+/**
+ * Reads the whole body, even one that is too big, only without keeping it: the browser does not
+ * look at the answer before sending everything.
+ */
 export function readJsonBody(req: IncomingMessage, maxBytes = 256 * 1024): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let total = 0;
     req.on('data', (chunk: Buffer) => {
       total += chunk.length;
-      if (total > maxBytes) {
-        reject(new Error('Payload too large'));
-        req.destroy();
-        return;
-      }
-      chunks.push(chunk);
+      if (total <= maxBytes) chunks.push(chunk);
+      else chunks.length = 0;
     });
     req.on('end', () => {
+      if (total > maxBytes) return reject(new BadRequestError('O pedido é grande demais.', 413));
       try {
         const raw = Buffer.concat(chunks).toString('utf-8');
         const parsed = JSON.parse(raw || '{}');

@@ -9,7 +9,7 @@ import {
   parsePractice,
   type PracticeData,
 } from './src/practice-data';
-import { guardApi, isJson, readJsonBody, sendJson } from './server/http';
+import { BadRequestError, errorStatus, guardApi, isJson, readJsonBody, sendJson } from './server/http';
 import { replaceFile } from './server/replace-file';
 
 /** The first sync of a browser sends its whole history. */
@@ -82,7 +82,11 @@ export function practicePlugin(options: { file: string; earFile: string }): Plug
       const warn = (message: string) => server.config.logger.warn(message);
       const fail = (res: ServerResponse, error: unknown) => {
         warn(`Progresso não salvo em arquivo: ${String(error)}`);
-        sendJson(res, 500, { ok: false, error: 'Não foi possível acessar o arquivo de progresso.' });
+        const known = error instanceof BadRequestError ? error.message : undefined;
+        sendJson(res, errorStatus(error), {
+          ok: false,
+          error: known ?? 'Não foi possível acessar o arquivo de progresso.',
+        });
       };
 
       const serveFile = <T>(route: string, kind: FileData<T>, file: string) =>

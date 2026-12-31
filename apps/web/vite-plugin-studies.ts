@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Plugin, ViteDevServer } from 'vite';
 import { validateEpartYaml } from '@epart/core';
-import { guardApi, isJson, readJsonBody, sendJson } from './server/http';
+import { errorStatus, guardApi, isJson, readJsonBody, sendJson } from './server/http';
 import {
   deleteStudyFile,
   loadStudiesFromDisk,
@@ -143,7 +143,7 @@ export function studiesPlugin(options: { studiesDir: string; repertoireDir?: str
               notifyChange('add', targetPath);
               sendJson(res, 201, { ok: true, id, filename: safeFilename, relativePath });
             } catch (err) {
-              sendJson(res, 500, { error: errorText(err) });
+              sendJson(res, errorStatus(err), { error: errorText(err) });
             }
           })();
           return;
@@ -173,7 +173,7 @@ export function studiesPlugin(options: { studiesDir: string; repertoireDir?: str
               notifyChange(expectedYaml === null ? 'add' : 'change', result.targetPath);
               sendJson(res, 200, { ok: true });
             } catch (err) {
-              sendJson(res, 500, { ok: false, error: errorText(err) });
+              sendJson(res, errorStatus(err), { ok: false, error: errorText(err) });
             }
           })();
           return;
@@ -217,7 +217,7 @@ export function studiesPlugin(options: { studiesDir: string; repertoireDir?: str
                 yaml: result.yaml,
               });
             } catch (err) {
-              sendJson(res, 500, { ok: false, error: errorText(err) });
+              sendJson(res, errorStatus(err), { ok: false, error: errorText(err) });
             }
           })();
           return;

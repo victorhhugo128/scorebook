@@ -8,6 +8,7 @@ import type { HeardNote } from '@epart/core';
 import { createServer, type ViteDevServer } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { isTranscriberReady, recordingsPlugin } from '../vite-plugin-recordings';
+import { sendLikeBrowser } from './send-like-browser.fixture';
 
 type Run = (command: string, args: string[]) => void;
 
@@ -151,6 +152,17 @@ describe('transcribing', () => {
     expect(status).toBe(200);
     expect(body).toMatchObject({ id: 'repertorio/fica', notes: 2, tooLow: 2, tooHigh: 0 });
     expect(songs()).toEqual(['fica.epart.yaml', 'fica.wav']);
+  });
+
+  it('takes in all of a file it refuses, so the browser gets to read why', async () => {
+    hear(28);
+    const params = 'title=Fica&instrument=bass_4_eadg&time=4/4&bpm=120&offset=0';
+    const mp3 = Buffer.concat([Buffer.from('ID3 with another name'), Buffer.alloc(20_000_000)]);
+    const answer = await sendLikeBrowser(`${api}/transcribe?${params}`, 'audio/wav', mp3);
+    expect(answer).toEqual({ status: 400, body: { ok: false, error: 'Envie a gravação em WAV.' } });
+    expect(songs()).toEqual([]);
+    // And nothing stays in the way of the next one
+    expect((await transcribe()).status).toBe(200);
   });
 
   it('says what to check when none of the notes can be used', async () => {

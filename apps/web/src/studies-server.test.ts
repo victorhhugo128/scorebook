@@ -6,6 +6,7 @@ import type { AddressInfo } from 'node:net';
 import { createServer, type ViteDevServer } from 'vite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { studiesPlugin } from '../vite-plugin-studies';
+import { sendLikeBrowser } from './send-like-browser.fixture';
 import type { StudiesPayload } from './types/studies';
 
 const YAML = 'title: A # fica\r\nmode: backing\r\nmeasures:\r\n  - chord: Dm7\r\n';
@@ -84,6 +85,17 @@ describe('saving a study', () => {
     expect(studies.map(({ id }) => id)).toEqual(['a']);
     expect(new Set(told)).toEqual(new Set(['change a.epart.yaml']));
   }, 15_000);
+});
+
+describe('a request that is too big', () => {
+  it('is taken in to the end, so the browser gets to read why it was refused', async () => {
+    const body = Buffer.from(JSON.stringify({ yaml: 'x'.repeat(20_000_000) }));
+    expect(await sendLikeBrowser(api, 'application/json', body)).toEqual({
+      status: 413,
+      body: { error: 'O pedido é grande demais.' },
+    });
+    expect(files()).toEqual(['a.epart.yaml']);
+  });
 });
 
 describe('requests from another site', () => {

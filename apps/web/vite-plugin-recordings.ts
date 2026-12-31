@@ -14,7 +14,7 @@ import {
   type FretRange,
   type HeardNote,
 } from '@epart/core';
-import { BadRequestError, guardApi, sendJson } from './server/http';
+import { BadRequestError, errorStatus, guardApi, sendJson } from './server/http';
 import { sanitizeStudyFilename } from './server/study-files';
 import { REPERTOIRE_PREFIX } from './src/repertoire';
 
@@ -130,24 +130,32 @@ function listen(toolDir: string, audio: string, signal: AbortSignal): Promise<He
   });
 }
 
-/** Saves the body of the request, giving up when it is not a WAV or is too big. */
+/**
+ * Saves the body of the request, unless it is not a WAV or is too big. Even then all of it is
+ * read, because the browser does not look at the answer before sending everything.
+ */
 async function receiveAudio(req: IncomingMessage, file: string): Promise<void> {
   let size = 0;
   let head = Buffer.alloc(0);
+  let refusal: BadRequestError | undefined;
   const check = new Transform({
     transform(chunk: Buffer, _encoding, done) {
       size += chunk.length;
-      if (size > MAX_AUDIO_BYTES) return done(new BadRequestError('A gravação é grande demais.'));
+      if (size > MAX_AUDIO_BYTES) {
+        refusal ??= new BadRequestError('A gravação é grande demais.', 413);
+      }
       if (head.length < 12) {
         head = Buffer.concat([head, chunk.subarray(0, 12 - head.length)]);
         if (head.length === 12 && head.toString('latin1', 8) !== 'WAVE') {
-          return done(new BadRequestError('Envie a gravação em WAV.'));
+          refusal ??= new BadRequestError('Envie a gravação em WAV.');
         }
       }
-      done(null, chunk);
+      if (refusal) done();
+      else done(null, chunk);
     },
   });
   await pipeline(req, check, fs.createWriteStream(file));
+  if (refusal) throw refusal;
   if (head.length < 12) throw new BadRequestError('Envie a gravação em WAV.');
 }
 
@@ -230,16 +238,17 @@ export function recordingsPlugin(options: { repertoireDir: string; toolDir: stri
         res.on('close', () => abort.abort());
         transcribe(req, abort.signal, server.config.logger)
           .then((song) => song && sendJson(res, 200, { ok: true, ...song }))
-          .catch((error: unknown) => {
+          .catch((cause: unknown) => {
             if (abort.signal.aborted) return;
-            const known =
-              error instanceof BadRequestError
-                ? error.message
-                : error instanceof EmptySongError
-                  ? 'Ouvi notas, mas nenhuma serve. Confira o baixo escolhido e onde começa o tempo 1.'
-                  : undefined;
+            const error =
+              cause instanceof EmptySongError
+                ? new BadRequestError(
+                    'Ouvi notas, mas nenhuma serve. Confira o baixo escolhido e onde começa o tempo 1.',
+                  )
+                : cause;
+            const known = error instanceof BadRequestError ? error.message : undefined;
             if (!known) server.config.logger.error(String(error));
-            sendJson(res, known ? 400 : 500, {
+            sendJson(res, errorStatus(error), {
               ok: false,
               error: known ?? 'A transcrição falhou. O motivo está no terminal.',
             });
