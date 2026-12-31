@@ -709,6 +709,41 @@ describe('harmonic function analysis', () => {
     expect([inferScaleForChord('C-7'), inferScaleForChord('Cma7')]).toEqual(['C dorian', 'C ionian']);
   });
 
+  it('reads chords without a 3rd from their degree', () => {
+    expect(read('C', 'Csus4 Dsus4 Fsus2 Asus4')).toEqual([
+      'Isus: Tônica',
+      'IIsus: Subdominante',
+      'IVsus: Subdominante',
+      'VIsus: Tônica (Relativo Menor)',
+    ]);
+    expect(read('C', 'C5 A5 F5 G5')).toEqual([
+      'I5: Tônica',
+      'VI5: Tônica (Relativo Menor)',
+      'IV5: Subdominante',
+      'V5: Dominante',
+    ]);
+    expect(read('Am', 'A5 E5 Asus2')).toEqual([
+      'I5: Tônica Menor',
+      'V5: Dominante Modal',
+      'Isus: Tônica Menor',
+    ]);
+    // Borrowed ones keep the color of their degree, and what has no degree is still foreign
+    expect(read('C', 'C5 Bb5 F#5')).toEqual([
+      'I5: Tônica',
+      'bVII5: Empréstimo Modal (Backdoor)',
+      '#IV5: Passagem / Cromático',
+    ]);
+    expect(analyzeChordFunction('A5', 'Am')!.description).toContain('Sem a 3ª');
+    // A suspension of a dominant belongs to it
+    expect(read('C', 'C7M A7/4 A7 Dm7').slice(1, 3)).toEqual([
+      'V7/ii: Dominante Secundária',
+      'V7/ii: Dominante Secundária',
+    ]);
+    expect(read('C', 'C7M A7 A7/4 Dm7')[1]).toBe('V7/ii: Dominante Secundária');
+    expect(read('C', 'Dm7 G7/4 C7M')[1]).toBe('V7sus: Dominante');
+    expect(inferScaleForChord('E7', 'Am', { next: 'A5' })).toBe('E phrygian dominant');
+  });
+
   it('tells rising, falling, auxiliary and passing diminished chords apart', () => {
     expect(read('C', 'C7M C#° Dm7 G7')[1]).toBe('#I°: Diminuto Ascendente');
     expect(read('C', 'F7M F#° G7 C7M')[1]).toBe('#IV°: Diminuto Ascendente');

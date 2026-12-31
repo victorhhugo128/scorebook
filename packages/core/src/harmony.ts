@@ -453,7 +453,9 @@ export type ChordQualityKind =
   | 'm7b5'
   | 'dim'
   | 'aug'
-  | 'sus';
+  | 'sus'
+  /** Only the root and the 5th. */
+  | 'power';
 
 /** Reads the quality from the intervals, so that every way to write a chord gives the same one. */
 export function classifyChordQuality(symbol: string): ChordQualityKind {
@@ -467,7 +469,8 @@ export function classifyChordQuality(symbol: string): ChordQualityKind {
   if (has('7M')) return 'maj7';
   if (!has('3M') && has('2M', '4P')) return 'sus';
   if (has('7m')) return 'dom7';
-  return has('5A') ? 'aug' : 'maj';
+  if (has('5A')) return 'aug';
+  return intervals.length === 0 || has('3M') ? 'maj' : 'power';
 }
 
 /** Whether a chord with a minor 3rd has the major 7th of the melodic minor. */
@@ -509,7 +512,13 @@ interface KeyChord {
   semitones: number;
   bass: number;
   kind: ChordQualityKind;
+  /** A power chord: `kind` is then the quality its degree has in the key. */
+  isPower: boolean;
 }
+
+/** Quality of the triad of a degree; borrowed degrees are major. */
+const triadOfDegree = (semitones: number, { isMinor }: ParsedKeyCenter): ChordQualityKind =>
+  (isMinor ? [0, 5, 7] : [2, 4, 9]).includes(semitones) ? 'min' : 'maj';
 
 function placeInKey(symbol: string | undefined, center: ParsedKeyCenter): KeyChord | undefined {
   const chord = symbol ? resolveChord(symbol) : undefined;
@@ -517,11 +526,14 @@ function placeInKey(symbol: string | undefined, center: ParsedKeyCenter): KeyCho
   const fromTonic = (note: string) => ((Note.chroma(note) ?? 0) - center.chroma + 12) % 12;
   const semitones = fromTonic(chord.root);
   const slash = /\/([A-G][#b]?)$/.exec(symbol.trim());
+  const kind = classifyChordQuality(symbol);
+  const isPower = kind === 'power';
   return {
     symbol,
     semitones,
     bass: slash ? fromTonic(slash[1]) : semitones,
-    kind: classifyChordQuality(symbol),
+    kind: isPower ? triadOfDegree(semitones, center) : kind,
+    isPower,
   };
 }
 
@@ -762,7 +774,8 @@ function analyzeDeceptiveFive(
   if (isDelayed || isBlues || next.kind === 'dim' || afterNext?.semitones === 7) return undefined;
 
   return {
-    roman: chord.kind === 'dom7' ? 'V7' : chord.kind === 'sus' ? 'V7sus' : 'V',
+    roman:
+      chord.kind === 'dom7' ? 'V7' : chord.kind === 'sus' ? 'V7sus' : chord.isPower ? 'V5' : 'V',
     category: 'dominant',
     label: 'Dominante (Deceptiva)',
     description: `Pedia ${expectedChord(0, center)}, mas segue para ${next.symbol}: resolução deceptiva, com efeito de surpresa.`,
@@ -781,7 +794,7 @@ export function analyzeChordFunction(
 ): HarmonicFunctionInfo | undefined {
   const center = parseKeyCenter(key);
   if (!center) return undefined;
-  const chord = placeInKey(symbol, center);
+  let chord = placeInKey(symbol, center);
   if (!chord) return undefined;
 
   let next = placeInKey(nextSymbol, center);
@@ -792,6 +805,7 @@ export function analyzeChordFunction(
     isDominantKind(chord.kind) &&
     isDominantKind(next.kind)
   ) {
+    if (chord.semitones !== 7 && next.kind === 'dom7') chord = { ...chord, kind: 'dom7' };
     next = afterNext;
     afterNext = undefined;
   }
@@ -928,8 +942,30 @@ export function analyzeProgression(
   });
 }
 
-/** Reads the chord from its degree alone. */
+/** Reads the chord from its degree alone; without a 3rd, as the triad the key has there. */
 function analyzeDegree(
+  chord: KeyChord,
+  next: KeyChord | undefined,
+  center: ParsedKeyCenter,
+): HarmonicFunctionInfo {
+  // The V has names of its own for a suspended dominant
+  const isSuspended = chord.kind === 'sus' && chord.semitones !== 7;
+  if (!isSuspended && !chord.isPower) return analyzeFullChord(chord, next, center);
+
+  const kind = triadOfDegree(chord.semitones, center);
+  const info = analyzeFullChord({ ...chord, kind }, next, center);
+  const hasSeventh = resolveChordOverRoot(chord.symbol).intervals.includes('7m');
+  const suffix = chord.isPower ? '5' : hasSeventh ? '7sus' : 'sus';
+  return {
+    ...info,
+    roman: `${info.roman.replace(/m$/, '')}${suffix}`,
+    description: `${info.description} ${
+      chord.isPower ? 'Sem a 3ª, não soa maior nem menor.' : 'A 3ª está suspensa.'
+    }`,
+  };
+}
+
+function analyzeFullChord(
   { symbol, semitones, kind }: KeyChord,
   next: KeyChord | undefined,
   center: ParsedKeyCenter,

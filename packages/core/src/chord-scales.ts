@@ -59,7 +59,7 @@ function preparesMinor(
 ): boolean {
   // In a minor key the V7 of the V7 belongs to the same minor color
   if (center?.isMinor && semitones === 2) return true;
-  if (nextKind) return /^(min|m7b5|dim)/.test(nextKind);
+  if (nextKind && nextKind !== 'power') return /^(min|m7b5|dim)/.test(nextKind);
   if (semitones === undefined) return false;
   return (center?.isMinor ? [0, 7] : [4, 9, 11]).includes(semitones);
 }
@@ -153,7 +153,7 @@ export function inferScaleForChord(
     default: {
       if (intervals.has(8)) return `${root} ${intervals.has(11) ? 'lydian augmented' : 'whole tone'}`;
       // A plain triad outside the key that resolves a 4th up is a dominant without its 7th
-      const isTriad = kind === 'maj' && !intervals.has(9);
+      const isTriad = (kind === 'maj' || kind === 'power') && !intervals.has(9);
       if (isTriad && center?.isMinor && semitones === 7) return dominant();
       if (isTriad && semitones !== 0 && semitones !== 5 && following?.semitonesFromHere === 5) {
         return dominant();
