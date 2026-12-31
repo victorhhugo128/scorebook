@@ -95,6 +95,7 @@ describe('study generator', () => {
   it('extracts YAML with or without a code fence', () => {
     expect(extractYaml('Aqui está:\n```yaml\ntitle: A\n```\nBom estudo!')).toBe('title: A\n');
     expect(extractYaml('title: A')).toBe('title: A\n');
+    expect(extractYaml('Aqui está:\n```yaml\ntitle: A')).toBe('title: A\n');
   });
 
   it('teaches the DSL and only the chosen instrument', () => {

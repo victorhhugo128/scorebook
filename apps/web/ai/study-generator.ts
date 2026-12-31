@@ -37,7 +37,8 @@ export function buildStudyRequest(request: string, instrument: InstrumentId): st
   return `Instrumento: ${instrument}\n\nPedido do aluno:\n${request}`;
 }
 
-const YAML_BLOCK = /```(?:ya?ml)?[^\S\n]*\n([\s\S]*?)```/i;
+/** The end of the reply closes it too: the service says when a reply was cut short. */
+const YAML_BLOCK = /```(?:ya?ml)?[^\S\n]*\n([\s\S]*?)(?:```|$)/i;
 
 /** Leaves out the blank lines around a block and the indentation that all of its lines share. */
 function dedent(block: string): string {
@@ -49,7 +50,7 @@ function dedent(block: string): string {
 
 /** Splits a reply into its YAML block, when there is one, and the text around it. */
 export function splitReply(reply: string): { yaml?: string; text: string } {
-  const block = YAML_BLOCK.exec(reply);
+  const block = YAML_BLOCK.exec(reply.trimEnd());
   if (!block) return { text: reply.trim() };
   const text = `${reply.slice(0, block.index)}${reply.slice(block.index + block[0].length)}`;
   return { yaml: `${dedent(block[1])}\n`, text: text.trim() };
