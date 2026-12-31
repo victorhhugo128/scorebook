@@ -21,7 +21,7 @@ import { ProgressPage } from './components/ProgressPage';
 import { RecordingForm } from './components/RecordingForm';
 import { RepertoirePage } from './components/RepertoirePage';
 import { ScoreMenu } from './components/ScoreMenu';
-import { ScoreView, type NotePick, type ScorePlace } from './components/ScoreView';
+import { ScoreView, type NotePick } from './components/ScoreView';
 import { SongInfo } from './components/SongInfo';
 import { StudyChat } from './components/StudyChat';
 import { StudyDrawer } from './components/StudyDrawer';
@@ -40,6 +40,7 @@ import { usePractice } from './hooks/usePractice';
 import { useProgress } from './hooks/useProgress';
 import { useRoute } from './hooks/useRoute';
 import { useScaffolding } from './hooks/useScaffolding';
+import { useScoreMenu } from './hooks/useScoreMenu';
 import { useStudies, type DeletedStudy } from './hooks/useStudies';
 import {
   advanceOnLoop,
@@ -55,6 +56,7 @@ import { favoriteIds, toggleFavorite } from './practice-data';
 import { practiceStore } from './practice-store';
 import { measureActions, scrollToMeasure } from './measure-actions';
 import { partActions } from './part-actions';
+import { partAt } from './parts';
 import { isSong } from './repertoire';
 import { REVIEW_SHORTCUTS } from './review-shortcuts';
 import type { StudyEntry } from './types/studies';
@@ -371,42 +373,11 @@ export function App() {
   const practiceRef = useRef<HTMLElement | null>(null);
   usePinnedPanels(practiceRef, route.page === 'practice');
 
-  const [menu, setMenu] = useState<(ScorePlace & { byKeyboard?: boolean }) | null>(null);
-  const closeMenu = useCallback(() => setMenu(null), []);
-  // What it is about is gone
-  useEffect(closeMenu, [closeMenu, route.page, selectedId, isReviewing]);
-
-  const openMenu = (place: ScorePlace) => {
-    const { tick } = place;
-    // On one of the selected notes, the menu is about all of them
-    const isSelected = review.spans.some(
-      ({ start, length }) => tick !== null && tick >= start && tick < start + length,
-    );
-    if (tick !== null && !isSelected) review.select(tick);
-    setMenu(place);
-  };
-
-  useEffect(() => {
-    if (!isReviewing || reviewedStart === undefined || !activeDocument) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'ContextMenu' && !(e.key === 'F10' && e.shiftKey)) return;
-      const target = e.target as HTMLElement | null;
-      if (target?.closest('input, textarea, select, [role="dialog"], [role="menu"]')) return;
-      const mark = window.document.querySelector('.score-card .note-mark.is-selected');
-      if (!mark) return;
-      e.preventDefault();
-      const { left, top, height } = mark.getBoundingClientRect();
-      setMenu({
-        measure: Math.floor(reviewedStart / measureTicks(activeDocument.time)),
-        tick: reviewedStart,
-        x: left,
-        y: top + height / 2,
-        byKeyboard: true,
-      });
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isReviewing, reviewedStart, activeDocument]);
+  const menu = useScoreMenu(
+    activeDocument,
+    isReviewing ? review : null,
+    `${route.page}/${selectedId}`,
+  );
 
   const practiceViews = activeDocument && partTools && (
     <>
@@ -474,7 +445,7 @@ export function App() {
         loopStart={playback.loop.startMeasure}
         loopEnd={playback.loop.endMeasure}
         onMeasureClick={measures.click}
-        onMenu={openMenu}
+        onMenu={menu.open}
         onResetLoop={measures.repeatAll}
         review={
           isReviewing
@@ -731,25 +702,21 @@ export function App() {
         />
       )}
 
-      {menu && activeDocument && partTools && activeDocument.measures[menu.measure] && (
+      {menu.place && activeDocument && partTools && (
         <ScoreMenu
-          key={`${menu.x},${menu.y}`}
+          key={`${menu.place.x},${menu.place.y}`}
           document={activeDocument}
-          place={menu}
-          byKeyboard={menu.byKeyboard}
+          place={menu.place}
+          byKeyboard={menu.place.byKeyboard}
           review={isReviewing ? review : null}
           loop={measures.repeated}
           locked={assessment.locksTempo || assessment.isBusy}
           parts={parts.all}
           markable={canMarkParts ? partTools.target.range : null}
-          part={
-            (canReview &&
-              parts.all.find(({ start, end }) => menu.measure >= start && menu.measure <= end)) ||
-            null
-          }
+          part={(canReview && partAt(parts.all, menu.place.measure)) || null}
           paste={
             parts.copied && canReview
-              ? { name: parts.copied.name, ...partTools.pasteAt(menu.measure)! }
+              ? { name: parts.copied.name, ...partTools.pasteAt(menu.place.measure)! }
               : null
           }
           onCopyPart={parts.copy}
@@ -758,7 +725,7 @@ export function App() {
           onToggleLoop={(index) => measures.toggleRepeat({ start: index, end: index })}
           onListen={listenToNote}
           onMark={partTools.mark}
-          onClose={closeMenu}
+          onClose={menu.close}
         />
       )}
 

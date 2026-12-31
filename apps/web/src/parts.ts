@@ -6,6 +6,9 @@ export type MeasureRange = Pick<Part, 'start' | 'end'>;
 export const rangeLabel = ({ start, end }: MeasureRange) =>
   start === end ? `${start + 1}` : `${start + 1} a ${end + 1}`;
 
+export const partAt = (parts: readonly Part[], measure: number) =>
+  parts.find(({ start, end }) => measure >= start && measure <= end);
+
 const sameRange = (a: MeasureRange, b: MeasureRange) => a.start === b.start && a.end === b.end;
 
 /** The whole piece in stretches: its parts, and what is between them, without a name. */
