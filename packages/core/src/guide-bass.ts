@@ -5,7 +5,7 @@ import {
   resolveChord,
   resolveChordOverRoot,
 } from './harmony.js';
-import { suggestPosition, toDisplayPitch } from './instruments.js';
+import { midiToPitch, suggestPosition, toDisplayPitch } from './instruments.js';
 import type {
   ChordSegment,
   DurationDenom,
@@ -53,20 +53,24 @@ function durationSpecFromBeats(beats: number): {
   return { denom: 8, dotted: false, triplet: false, beats, raw: '/8' };
 }
 
-function findNextChordRoot(
+/** The note under a chord: its root, unless another one is written after the slash. */
+const bassOf = ({ symbol, root }: ChordSegment) =>
+  /\/([A-G][#b]?)$/.exec(symbol.trim())?.[1] ?? root;
+
+function findNextBass(
   doc: EpartDocument,
   measureIndex: number,
   segIndex: number,
 ): string | undefined {
   const currentMeasure = doc.measures[measureIndex];
   if (currentMeasure && segIndex + 1 < currentMeasure.chords.length) {
-    return currentMeasure.chords[segIndex + 1].root;
+    return bassOf(currentMeasure.chords[segIndex + 1]);
   }
   const total = doc.measures.length;
   for (let offset = 1; offset <= total; offset++) {
     const m = doc.measures[(measureIndex + offset) % total];
     if (m && m.chords.length > 0) {
-      return m.chords[0].root;
+      return bassOf(m.chords[0]);
     }
   }
   return undefined;
@@ -75,7 +79,7 @@ function findNextChordRoot(
 /**
  * Generates deterministic, ergonomic guide basslines for Backing Mode so bassists can hear
  * and visualize a reference groove (roots, root+5th, arpeggio, or walking bass) and mute it
- * in the mixer when ready to play solo.
+ * in the mixer when ready to play solo. A bass written after the slash takes the place of the root.
  */
 export function generateGuideBassEvents(
   doc: EpartDocument,
@@ -89,7 +93,7 @@ export function generateGuideBassEvents(
   const shift = profile.family === 'bass' ? 0 : 12;
   const lowestOpen = Math.max(profile.range.low, 23 + shift); // B0 (23) for 5-str, E1 (28) for 4-str
   const minBassMidi = Math.max(lowestOpen, 26 + shift); // Stay punchy above D1/E1 (still uses B-string frets 3-8 nicely)
-  const maxRootMidi = (profile.family === 'guitar' ? 51 : 44 + shift); // Always an octave of roots
+  const maxStartMidi = (profile.family === 'guitar' ? 51 : 44 + shift); // Always an octave of basses
   const maxBassMidi = 50 + shift + (profile.family === 'guitar' ? 5 : 0); // D3
 
   let anchorFret = 5;
@@ -103,7 +107,11 @@ export function generateGuideBassEvents(
     startBeat: number,
     durationBeats: number,
   ): ResolvedNoteEvent => {
-    const pitch = midiToKeyPitch(midi, doc.key, seg.root);
+    const bass = bassOf(seg);
+    const isWrittenBass = bass !== seg.root && midi % 12 === Note.chroma(bass);
+    const pitch = isWrittenBass
+      ? midiToPitch(midi, bass.includes('b'))
+      : midiToKeyPitch(midi, doc.key, seg.root);
     const pos = suggestPosition(profile, midi, anchorFret);
     if (pos && pos.fret > 0) {
       anchorFret = pos.fret;
@@ -147,72 +155,85 @@ export function generateGuideBassEvents(
 
     for (let sIdx = 0; sIdx < measure.chords.length; sIdx++) {
       const seg = measure.chords[sIdx];
-      const rootMidi =
+      const bassMidi =
         pickBassMidiForPitchClass(
-          seg.root,
+          bassOf(seg),
           minBassMidi,
-          maxRootMidi,
+          maxStartMidi,
           Math.min(41 + shift, lastMidi),
         ) ?? 36 + shift;
 
       // Degrees are found by their interval, because the notes may begin with a written bass
       const chord = resolveChordOverRoot(seg.symbol);
+      const rootAboveBass = ((Note.chroma(seg.root) ?? 0) - (bassMidi % 12) + 12) % 12;
       const toneMidi = (degree: RegExp) => {
         const interval = chord.intervals.find((name) => degree.test(name));
         if (!interval) return undefined;
-        const midi = rootMidi + (Interval.semitones(interval) % 12);
+        const midi = bassMidi + ((rootAboveBass + Interval.semitones(interval)) % 12);
         return midi > maxBassMidi ? midi - 12 : midi;
       };
-      const octaveMidi = rootMidi + 12 > maxBassMidi ? undefined : rootMidi + 12;
-      const fifthMidi = toneMidi(/^5/) ?? octaveMidi ?? rootMidi;
+      const isBass = (midi: number) => midi % 12 === bassMidi % 12;
+      const octaveMidi = bassMidi + 12 > maxBassMidi ? undefined : bassMidi + 12;
+      const rootMidi = toneMidi(/^1/) ?? bassMidi;
+      const fifthMidi = toneMidi(/^5/) ?? octaveMidi ?? bassMidi;
       // A suspended chord has a 4th or a 2nd in the place of the 3rd
       const thirdMidi = toneMidi(/^3/) ?? toneMidi(/^(2|4|11)/) ?? fifthMidi;
-      const seventhMidi = toneMidi(/^[67]/) ?? octaveMidi ?? thirdMidi;
+      const seventhMidi = toneMidi(/^[67]/);
+
+      // Up the chord from the bass, which may be any of its notes or none
+      const tones = [rootMidi, thirdMidi, fifthMidi];
+      if (seventhMidi !== undefined) tones.push(seventhMidi);
+      const place = tones.findIndex(isBass);
+      const above = [...tones.slice(place + 1), ...tones.slice(0, Math.max(0, place))];
+      const line = [bassMidi, ...above.filter((midi) => !isBass(midi))];
+      if (line.length < 4) line.push(octaveMidi ?? line[1] ?? bassMidi);
+      while (line.length < 4) line.push(line[1]);
+      // What answers the bass: the 5th or, when that is the bass, the root
+      const answerMidi = isBass(fifthMidi) ? rootMidi : fifthMidi;
 
       const dur = seg.durationBeats;
       const start = seg.startBeat;
 
       if (mode === 'roots') {
         if (doc.backing.style === 'bossa' && dur >= 3.5) {
-          events.push(buildNote(measure.index, eventIdx++, seg, rootMidi, start, 1.5));
-          events.push(buildNote(measure.index, eventIdx++, seg, rootMidi, start + 1.5, 0.5));
-          events.push(buildNote(measure.index, eventIdx++, seg, rootMidi, start + 2.0, 1.5));
-          events.push(buildNote(measure.index, eventIdx++, seg, rootMidi, start + 3.5, 0.5));
+          events.push(buildNote(measure.index, eventIdx++, seg, bassMidi, start, 1.5));
+          events.push(buildNote(measure.index, eventIdx++, seg, bassMidi, start + 1.5, 0.5));
+          events.push(buildNote(measure.index, eventIdx++, seg, bassMidi, start + 2.0, 1.5));
+          events.push(buildNote(measure.index, eventIdx++, seg, bassMidi, start + 3.5, 0.5));
         } else if (dur >= 2.5) {
           const half = dur / 2;
-          events.push(buildNote(measure.index, eventIdx++, seg, rootMidi, start, half));
-          events.push(buildNote(measure.index, eventIdx++, seg, rootMidi, start + half, dur - half));
+          events.push(buildNote(measure.index, eventIdx++, seg, bassMidi, start, half));
+          events.push(buildNote(measure.index, eventIdx++, seg, bassMidi, start + half, dur - half));
         } else {
-          events.push(buildNote(measure.index, eventIdx++, seg, rootMidi, start, dur));
+          events.push(buildNote(measure.index, eventIdx++, seg, bassMidi, start, dur));
         }
       } else if (mode === 'root_fifth') {
-        // Choose 5th either above or below (within comfortable range)
-        const below = fifthMidi > rootMidi ? fifthMidi - 12 : fifthMidi;
-        const lowFifth = below >= lowestOpen + 1 ? below : fifthMidi;
-        const chosenFifth = rootMidi >= 40 + shift ? lowFifth : fifthMidi;
+        // Choose the 5th (or what answers the bass) either above or below (within comfortable range)
+        const below = answerMidi > bassMidi ? answerMidi - 12 : answerMidi;
+        const lowAnswer = below >= lowestOpen + 1 ? below : answerMidi;
+        const chosenAnswer = bassMidi >= 40 + shift ? lowAnswer : answerMidi;
         if (dur >= 3.5) {
           if (doc.backing.style === 'bossa' || doc.backing.style === 'samba') {
-            events.push(buildNote(measure.index, eventIdx++, seg, rootMidi, start, 1.5));
-            events.push(buildNote(measure.index, eventIdx++, seg, chosenFifth, start + 1.5, 0.5));
-            events.push(buildNote(measure.index, eventIdx++, seg, chosenFifth, start + 2.0, 1.5));
-            events.push(buildNote(measure.index, eventIdx++, seg, rootMidi, start + 3.5, 0.5));
+            events.push(buildNote(measure.index, eventIdx++, seg, bassMidi, start, 1.5));
+            events.push(buildNote(measure.index, eventIdx++, seg, chosenAnswer, start + 1.5, 0.5));
+            events.push(buildNote(measure.index, eventIdx++, seg, chosenAnswer, start + 2.0, 1.5));
+            events.push(buildNote(measure.index, eventIdx++, seg, bassMidi, start + 3.5, 0.5));
           } else {
-            events.push(buildNote(measure.index, eventIdx++, seg, rootMidi, start, 2.0));
-            events.push(buildNote(measure.index, eventIdx++, seg, chosenFifth, start + 2.0, dur - 2.0));
+            events.push(buildNote(measure.index, eventIdx++, seg, bassMidi, start, 2.0));
+            events.push(buildNote(measure.index, eventIdx++, seg, chosenAnswer, start + 2.0, dur - 2.0));
           }
         } else if (dur >= 1.5) {
           const half = dur / 2;
-          events.push(buildNote(measure.index, eventIdx++, seg, rootMidi, start, half));
-          events.push(buildNote(measure.index, eventIdx++, seg, chosenFifth, start + half, dur - half));
+          events.push(buildNote(measure.index, eventIdx++, seg, bassMidi, start, half));
+          events.push(buildNote(measure.index, eventIdx++, seg, chosenAnswer, start + half, dur - half));
         } else {
-          events.push(buildNote(measure.index, eventIdx++, seg, rootMidi, start, dur));
+          events.push(buildNote(measure.index, eventIdx++, seg, bassMidi, start, dur));
         }
       } else if (mode === 'arpeggio') {
-        const arpNotes = [rootMidi, thirdMidi, fifthMidi, seventhMidi];
         const step = dur >= 3.5 ? 1.0 : dur >= 1.5 ? 0.5 : dur;
         const count = Math.max(1, Math.floor(dur / step + EPSILON));
         for (let i = 0; i < count; i++) {
-          const noteMidi = arpNotes[i % arpNotes.length];
+          const noteMidi = line[i % 4];
           const noteStart = start + i * step;
           const noteDur = Math.min(step, start + dur - noteStart);
           if (noteDur > EPSILON) {
@@ -220,11 +241,11 @@ export function generateGuideBassEvents(
           }
         }
       } else if (mode === 'walking') {
-        // Walking bass: quarter-note steps with chromatic/diatonic approach into next chord's root
-        const nextRoot = findNextChordRoot(doc, measure.index, sIdx);
-        const nextRootMidi = nextRoot
-          ? pickBassMidiForPitchClass(nextRoot, minBassMidi, maxRootMidi, rootMidi) ?? rootMidi
-          : rootMidi;
+        // Walking bass: quarter-note steps with chromatic/diatonic approach into the next chord's bass
+        const nextBass = findNextBass(doc, measure.index, sIdx);
+        const nextBassMidi = nextBass
+          ? pickBassMidiForPitchClass(nextBass, minBassMidi, maxStartMidi, bassMidi) ?? bassMidi
+          : bassMidi;
 
         const step = doc.time.denominator === 8 && doc.time.numerator === 6 ? 0.5 : 1.0;
         const count = Math.max(1, Math.round(dur / step));
@@ -232,24 +253,20 @@ export function generateGuideBassEvents(
         for (let i = 0; i < count; i++) {
           let chosenMidi: number;
           if (i === 0) {
-            chosenMidi = rootMidi;
+            chosenMidi = bassMidi;
           } else if (i === count - 1 && count >= 2) {
-            // Approach note: 1 semitone below or above the upcoming chord root
-            const approachBelow = nextRootMidi - 1;
-            const approachAbove = nextRootMidi + 1;
-            if (nextRootMidi === rootMidi) {
-              chosenMidi = fifthMidi;
+            // Approach note: 1 semitone below or above the upcoming bass
+            const approachBelow = nextBassMidi - 1;
+            const approachAbove = nextBassMidi + 1;
+            if (nextBassMidi === bassMidi) {
+              chosenMidi = answerMidi;
             } else if (Math.abs(approachBelow - lastMidi) <= Math.abs(approachAbove - lastMidi) && approachBelow >= lowestOpen) {
               chosenMidi = approachBelow;
             } else {
               chosenMidi = approachAbove;
             }
-          } else if (i === 1) {
-            chosenMidi = thirdMidi;
-          } else if (i === 2) {
-            chosenMidi = fifthMidi;
           } else {
-            chosenMidi = seventhMidi;
+            chosenMidi = line[Math.min(i, 3)];
           }
 
           const noteStart = start + i * step;
