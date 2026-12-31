@@ -1,19 +1,28 @@
 import { Note } from 'tonal';
-import { analyzeChordFunction, parseKeyCenter, resolveChord } from './harmony.js';
+import {
+  analyzeChordFunction,
+  parseKeyCenter,
+  resolveChord,
+  resolveChordOverRoot,
+} from './harmony.js';
 
-export type SubstituteGroup = 'diatonic' | 'borrowed' | 'dominant';
+/** The first ones take the chord to another degree; the others keep its root. */
+type DegreeGroup = 'diatonic' | 'borrowed' | 'dominant';
+export type SubstituteGroup = DegreeGroup | 'color' | 'bass';
 
 export interface ChordSubstitute {
   symbol: string;
   /** Its degree in the key, whatever comes after it: "VIm", "V7/V". */
   roman: string;
   group: SubstituteGroup;
+  /** In the group of the bass, the interval from the root to it: "3M", "1P". */
+  bass?: string;
 }
 
 /** Interval from the tonic, how the triad ends and how the chord with a 7th does. */
 type SubstituteRow = readonly [interval: string, triad: string, seventh: string];
 
-const SUBSTITUTES: Record<'major' | 'minor', Record<SubstituteGroup, readonly SubstituteRow[]>> = {
+const SUBSTITUTES: Record<'major' | 'minor', Record<DegreeGroup, readonly SubstituteRow[]>> = {
   major: {
     diatonic: [
       ['1P', '', 'maj7'],
@@ -67,6 +76,9 @@ const SUBSTITUTES: Record<'major' | 'minor', Record<SubstituteGroup, readonly Su
   },
 };
 
+/** The kinds of chord to hear over the same root. */
+const COLORS = ['', 'maj7', '7', '6', 'sus4', 'm', 'm7'];
+
 /** The notes that tell two chords apart: "Ab" and "G#" are the same. */
 const soundOf = (symbol: string) => {
   const { root, notes } = resolveChord(symbol);
@@ -74,22 +86,47 @@ const soundOf = (symbol: string) => {
   return `${Note.chroma(root)}:${chromas.join(',')}`;
 };
 
-/** Chords to try in the place of another, as triads or with the 7th, as it is. */
+/** The chord over its other notes, up to the 7th, and over the root if it is not there. */
+function otherBasses(symbol: string, key?: string): ChordSubstitute[] {
+  const { root, notes, intervals } = resolveChordOverRoot(symbol);
+  const [, chord, written = root] = /^(.*?)(?:\/([A-G][#b]?))?$/.exec(symbol.trim())!;
+  return intervals.flatMap((interval, idx) => {
+    if (!/^[1357]/.test(interval)) return [];
+    // Without names such as Cb and E#
+    const bass = Note.simplify(notes[idx]);
+    if (Note.chroma(bass) === Note.chroma(written)) return [];
+    const found = interval === '1P' ? chord : `${chord}/${bass}`;
+    if (!resolveChord(found).valid) return [];
+    const roman = analyzeChordFunction(found, key)?.roman ?? '';
+    return [{ symbol: found, roman, group: 'bass' as const, bass: interval }];
+  });
+}
+
+/**
+ * Chords to try in the place of another: in other degrees, as triads or with the 7th, as it is,
+ * and on the same root, with another color or over another bass.
+ */
 export function suggestSubstitutes(symbol: string, key?: string): ChordSubstitute[] {
   const center = parseKeyCenter(key);
   const chord = resolveChord(symbol);
   if (!center || !chord.valid) return [];
   const hasSeventh = chord.intervals.some((interval) => /^7/.test(interval));
 
-  const seen = new Set([soundOf(symbol)]);
+  const seen = new Set([soundOf(resolveChordOverRoot(symbol).symbol)]);
+  const roman = (found: string) => analyzeChordFunction(found, key)?.roman ?? '';
   const groups = SUBSTITUTES[center.isMinor ? 'minor' : 'major'];
-  return (Object.keys(groups) as SubstituteGroup[]).flatMap((group) =>
+  const degrees = (Object.keys(groups) as DegreeGroup[]).flatMap((group) =>
     groups[group].flatMap(([interval, triad, seventh]) => {
       const root = Note.simplify(Note.transpose(center.tonic, interval));
       const found = `${root}${hasSeventh ? seventh : triad}`;
-      if (seen.has(soundOf(found))) return [];
+      // On the same root, it is another color
+      if (Note.chroma(root) === Note.chroma(chord.root) || seen.has(soundOf(found))) return [];
       seen.add(soundOf(found));
-      return [{ symbol: found, roman: analyzeChordFunction(found, key)?.roman ?? '', group }];
+      return [{ symbol: found, roman: roman(found), group }];
     }),
   );
+  const colors = COLORS.map((quality) => `${chord.root}${quality}`)
+    .filter((found) => !seen.has(soundOf(found)))
+    .map((found) => ({ symbol: found, roman: roman(found), group: 'color' as const }));
+  return [...degrees, ...colors, ...otherBasses(symbol, key)];
 }
