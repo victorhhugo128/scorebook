@@ -8,6 +8,7 @@ import {
   validateEpartYaml,
   type BackingStyle,
   type CompInstrument,
+  type CompVoicing,
   type GeneratorBarCount,
   type GeneratorComplexity,
   type GeneratorMode,
@@ -38,6 +39,7 @@ export interface LabSound {
   instrument: InstrumentId;
   style: BackingStyle;
   comp: CompInstrument;
+  voicing: CompVoicing;
   time: string;
   tempo: number;
 }
@@ -262,6 +264,7 @@ export function createInitialLiveLabState(): LiveLabState {
       instrument: 'bass_5_beadg',
       style: info.id,
       comp: info.defaultComp,
+      voicing: 'auto',
       time: info.defaultTime,
       tempo: info.defaultTempo,
     },

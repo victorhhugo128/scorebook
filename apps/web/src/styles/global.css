@@ -1897,6 +1897,12 @@ kbd {
   width: 100%;
 }
 
+.lab-note {
+  margin: 10px 0 0;
+  font-size: var(--text-s);
+  color: var(--epart-ui-text-secondary);
+}
+
 .lab-queue {
   display: flex;
   align-items: center;

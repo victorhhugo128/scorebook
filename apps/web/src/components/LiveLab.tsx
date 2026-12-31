@@ -8,6 +8,7 @@ import {
   PROGRESSION_PRESETS,
   type BackingStyle,
   type CompInstrument,
+  type CompVoicing,
   type GeneratorBarCount,
   type GeneratorComplexity,
   type GeneratorMode,
@@ -33,6 +34,7 @@ import {
   type LiveLabState,
 } from '../live-lab';
 import type { StudyResult } from '../studies-api';
+import { POSITION_LABELS } from '../voicing-text';
 import { Icon } from './Icon';
 import { Popover } from './Popover';
 
@@ -61,6 +63,11 @@ const COMP_OPTIONS: Array<{ value: CompInstrument; label: string }> = [
   { value: 'acoustic_guitar', label: 'Violão' },
   { value: 'none', label: 'Sem harmonia' },
 ];
+
+const VOICING_OPTIONS = Object.entries({
+  auto: 'Automática (perto do anterior)',
+  ...POSITION_LABELS,
+}) as ReadonlyArray<[CompVoicing, string]>;
 
 const GUIDE_BASS_OPTIONS: Array<{ value: GuideBassMode; label: string }> = [
   { value: 'off', label: 'Desligado (você toca)' },
@@ -510,6 +517,24 @@ export const LiveLab: React.FC<LiveLabProps> = ({
             </select>
           </div>
           <div className="builder-field">
+            <label className="builder-label" htmlFor="lab-voicing">
+              Posição dos acordes
+            </label>
+            <select
+              id="lab-voicing"
+              className="field"
+              value={sound.voicing}
+              disabled={sound.comp === 'none'}
+              onChange={(e) => setSound({ voicing: e.target.value as CompVoicing })}
+            >
+              {VOICING_OPTIONS.map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="builder-field">
             <label className="builder-label" htmlFor="lab-time">
               Compasso
             </label>
@@ -555,6 +580,12 @@ export const LiveLab: React.FC<LiveLabProps> = ({
             </label>
           </div>
           </div>
+          {sound.voicing !== 'auto' && sound.comp !== 'none' && (
+            <p className="lab-note">
+              A posição é a da cama. Com o baixo na tônica, o conjunto ainda soa na fundamental:
+              para ouvir a inversão, silencie o baixo ou escreva a cifra com ele, como C/E.
+            </p>
+          )}
         </details>
 
         <div className="builder-field">

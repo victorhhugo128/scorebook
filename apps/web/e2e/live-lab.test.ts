@@ -109,6 +109,18 @@ describe('Toque Livre', () => {
     await write('| F | G | C | F |');
     await expect.poll(positions).toEqual(['Fundamental', 'Fundamental', '2ª inversão', '1ª inversão']);
     expect(await notes()).toEqual(['Fá Lá Dó', 'Sol Si Ré', 'Sol Dó Mi', 'Lá Dó Fá']);
+
+    await settings().getByText('Som e instrumento').click();
+    await settings().getByLabel('Posição dos acordes').selectOption('1ª inversão');
+    await expect.poll(notes).toEqual(['Lá Dó Fá', 'Si Ré Sol', 'Mi Sol Dó', 'Lá Dó Fá']);
+    expect(new Set(await positions())).toEqual(new Set(['1ª inversão']));
+    await settings().getByText('A posição é a da cama').waitFor();
+    // It is of the sound, and not of the progression
+    await write('| Dm7 |');
+    await expect.poll(notes).toEqual(['Fá Lá Dó Ré']);
+    // Without the comping there is no position to tell
+    await settings().getByLabel('Cama Harmônica').selectOption('Sem harmonia');
+    await expect.poll(positions).toEqual([]);
   });
 
   it('keeps the minor key of a preset when its chords are edited', async () => {
