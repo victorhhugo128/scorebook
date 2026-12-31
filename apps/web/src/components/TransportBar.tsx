@@ -41,8 +41,8 @@ export interface TransportBarProps {
   tempoLocked?: boolean;
   /** The assessment decides when to play; pausing is still allowed. */
   playLocked?: boolean;
-  /** Shortcuts that only exist on the current page. */
-  extraShortcuts?: ReadonlyArray<readonly [keys: string, action: string]>;
+  /** The ones that work on the current page, for the list of them. */
+  shortcuts: ReadonlyArray<readonly [keys: string, action: string]>;
 }
 
 const COMP_LABEL: Record<string, string> = {
@@ -61,18 +61,6 @@ const RHYTHM_OPTIONS: Array<{ value: RhythmTrainingMode; label: string; short: s
   { value: 'normal', label: 'Bateria normal', short: '' },
   { value: 'backbeat_2_4', label: 'Clique nos tempos 2 e 4', short: 'Clique 2 e 4' },
   { value: 'gap_click', label: 'Um compasso mudo a cada quatro', short: 'Compasso mudo' },
-];
-
-const SHORTCUTS: ReadonlyArray<readonly [keys: string, action: string]> = [
-  ['Espaço', 'Tocar ou pausar'],
-  ['Shift + Espaço', 'Tocar sem contagem'],
-  ['R', 'Parar e voltar ao início'],
-  ['[  ]', 'BPM −5 / +5'],
-  ['H', 'Metade do tempo'],
-  ['D', 'Dobro do tempo'],
-  ['C', 'Contagem inicial'],
-  ['L', 'Loop'],
-  ['M', 'Mutar o instrumento'],
 ];
 
 const SOUND_STATUS: Record<PlaybackSnapshot['soundfontStatus'], string> = {
@@ -139,7 +127,7 @@ export const TransportBar: React.FC<TransportBarProps> = ({
   onStop,
   tempoLocked = false,
   playLocked = false,
-  extraShortcuts = [],
+  shortcuts,
 }) => {
   const disabled = !document;
   const tempoDisabled = disabled || tempoLocked;
@@ -487,7 +475,7 @@ export const TransportBar: React.FC<TransportBarProps> = ({
           trigger={<Icon name="keyboard" />}
         >
           <dl className="shortcut-list">
-            {[...SHORTCUTS, ...extraShortcuts].map(([keys, action]) => (
+            {shortcuts.map(([keys, action]) => (
               <div key={keys}>
                 <dt>
                   <kbd>{keys}</kbd>

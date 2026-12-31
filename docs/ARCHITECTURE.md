@@ -278,6 +278,8 @@ A página fala com `/api/studies` só por `src/studies-api.ts`, que também dá 
 
 Ao recarregar a lista, `useStudies` mantém os objetos dos arquivos que não mudaram (`reuseUnchanged`): um objeto novo contaria como edição do estudo aberto e pararia a música. A rolagem automática fica em `src/score-follow.ts` (cálculo) e `src/hooks/useFollowPlayhead.ts`.
 
+**Atalhos de teclado:** `src/player-shortcuts.ts` tem uma só tabela com a tecla, onde ela existe, quando pode agir, o que faz e como aparece na lista da barra de reprodução. `src/hooks/usePlayerShortcuts.ts` a segue com um único ouvinte, que sempre lê o estado do último desenho. As teclas que mudam as notas em revisão ficam no `NoteReviewPanel`: dependem do que está selecionado e têm regras próprias de foco. As duas listas não têm nenhuma tecla em comum, e um teste garante isso.
+
 Componentes em `src/components/`:
 
 | Componente | Responsabilidade |
@@ -357,6 +359,7 @@ Configuração central em `vitest.config.ts`, apontando o alias `@epart/core` di
 - **`apps/web/src/assessment/`:** toca linhas simuladas com erros plantados e confere se cada um é encontrado, e só eles; testa também calibração, resultado e treino.
 - **`apps/web/e2e/`** (`npm run test:e2e`, também no CI): abre o app no Chrome, em um servidor e uma pasta de dados próprios (`EPART_DATA_DIR`), com um baixo simulado no lugar do microfone. Cobre calibração, avaliação, treino, descarte, troca de saída e microfone bloqueado, e, na revisão de notas, marcar uma ligada, trocar por slide, desfazer e juntar notas, conferindo o arquivo salvo. No treino de ouvido, monta um compasso no exercício de ritmo e confere a correção. Confere também o tempo e o BPM que a prática deixa registrados, o que continua como estava ao ir a outra página e voltar (`page-trips.test.ts`) e, em `renders.test.ts`, que a página não é redesenhada a cada quadro enquanto a música toca.
 - **`apps/web/src/repertoire.test.ts`:** testa o repertório, os dados da transcrição, a prévia da gravação e a detecção do BPM.
+- **`apps/web/src/player-shortcuts.test.ts`:** testa a tabela de atalhos: onde cada tecla existe, quando não faz nada e quando fica com o navegador.
 - **`apps/web/src/playback-store.test.ts`:** testa o laço de quadros e o que cada componente segue da música.
 - **`apps/web/src/pages.test.ts`:** testa rotas, busca e filtros da biblioteca e nomes dos tons.
 - **`apps/web/src/practice.test.ts`:** testa ajustes por estudo, progresso, recarga da lista e rolagem automática.

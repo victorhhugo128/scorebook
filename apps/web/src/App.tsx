@@ -39,6 +39,7 @@ import { useAssessment } from './hooks/useAssessment';
 import { useNoteReview } from './hooks/useNoteReview';
 import { usePinnedPanels } from './hooks/usePinnedPanels';
 import { usePlayback } from './hooks/usePlayback';
+import { usePlayerShortcuts } from './hooks/usePlayerShortcuts';
 import { usePractice } from './hooks/usePractice';
 import { useProgress } from './hooks/useProgress';
 import { useRoute } from './hooks/useRoute';
@@ -53,6 +54,7 @@ import {
   submitProgression,
   uniqueTitle,
 } from './live-lab';
+import { shortcutLabels } from './player-shortcuts';
 import { favoriteIds, toggleFavorite } from './practice-data';
 import { practiceStore } from './practice-store';
 import { measureActions, scrollToMeasure } from './measure-actions';
@@ -72,9 +74,6 @@ function loadLastStudyId(): string | null {
 }
 
 type PartKey = Pick<Part, 'name' | 'start'>;
-
-const LAB_SHORTCUTS = [['G', 'Gerar outra progressão']] as const;
-const ASSESSMENT_SHORTCUTS = [['A', 'Começar ou parar a avaliação']] as const;
 
 export function App() {
   const {
@@ -289,68 +288,15 @@ export function App() {
   const handleToggleFavorite = (studyId: string) =>
     practiceStore().change((data) => toggleFavorite(data, studyId, Date.now()));
 
-  // Hands-free practice keyboard shortcuts (Space, Shift+Space, R, H, D, C, L, M, [, ], G in Toque Livre and A in the assessment)
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (!hasPlayer || e.ctrlKey || e.metaKey || e.altKey) return;
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.tagName === 'SELECT' ||
-          // Space already activates these
-          (['BUTTON', 'SUMMARY'].includes(target.tagName) && e.code === 'Space') ||
-          target.isContentEditable)
-      ) {
-        return;
-      }
-
-      if (e.code === 'Space') {
-        e.preventDefault();
-        // Between the passes of a training there is nothing to pause, and playing would mix them up
-        if (assessment.isBusy && !isPlayingNow()) return;
-        if (e.shiftKey && !isPlayingNow()) playback.play(undefined, { skipCountIn: true });
-        else playback.togglePlayPause();
-      } else if (isLabMode && !e.repeat && (e.key === 'g' || e.key === 'G')) {
-        e.preventDefault();
-        handleLabGenerate();
-      } else if (isAssessing && !e.repeat && (e.key === 'a' || e.key === 'A')) {
-        e.preventDefault();
-        if (assessment.isBusy) assessment.stop();
-        else if (assessment.phase === 'ready') assessment.start();
-      } else if (e.key === 'r' || e.key === 'R') {
-        e.preventDefault();
-        playback.stop();
-      } else if (assessment.locksTempo && 'hdl[]'.includes(e.key.toLowerCase())) {
-        e.preventDefault();
-      } else if (e.key === 'h' || e.key === 'H') {
-        e.preventDefault();
-        playback.setTimeScale(playback.timeScale === 0.5 ? 1 : 0.5);
-      } else if (e.key === 'd' || e.key === 'D') {
-        e.preventDefault();
-        playback.setTimeScale(playback.timeScale === 2 ? 1 : 2);
-      } else if (e.key === 'c' || e.key === 'C') {
-        e.preventDefault();
-        playback.setCountIn(!playback.countIn);
-      } else if (e.key === 'l' || e.key === 'L') {
-        e.preventDefault();
-        playback.setLoop({ ...playback.loop, enabled: !playback.loop.enabled });
-      } else if (e.key === 'm' || e.key === 'M') {
-        e.preventDefault();
-        playback.setMixer({ ...playback.mixer, muteBass: !playback.mixer.muteBass });
-      } else if (e.key === '[') {
-        e.preventDefault();
-        playback.setBpm(Math.max(25, playback.bpm - 5));
-      } else if (e.key === ']') {
-        e.preventDefault();
-        playback.setBpm(Math.min(280, playback.bpm + 5));
-      }
-    };
-
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  });
+  usePlayerShortcuts(
+    hasPlayer
+      ? {
+          playback,
+          assessment: isAssessing ? assessment : undefined,
+          generate: isLabMode ? handleLabGenerate : undefined,
+        }
+      : null,
+  );
 
   const measures = measureActions(activeDocument, playback, assessment.locksTempo);
 
@@ -854,14 +800,10 @@ export function App() {
           onStop={() => playback.stop()}
           tempoLocked={assessment.locksTempo}
           playLocked={assessment.isBusy}
-          extraShortcuts={
-            isLabMode
-              ? LAB_SHORTCUTS
-              : isReviewing
-                ? REVIEW_SHORTCUTS
-                : isAssessing
-                  ? ASSESSMENT_SHORTCUTS
-                  : undefined
+          shortcuts={
+            isReviewing
+              ? [...shortcutLabels(), ...REVIEW_SHORTCUTS]
+              : shortcutLabels(isLabMode ? 'live-lab' : isAssessing ? 'assessment' : undefined)
           }
         />
       )}
