@@ -23,6 +23,7 @@ beforeAll(async () => {
 afterAll(() => app?.stop());
 
 const folder = () => path.join(app.dataDir, 'studies');
+const songFile = (id: string) => path.join(app.dataDir, 'repertoire', `${id}.epart.yaml`);
 const fileOf = (id: string) => path.join(folder(), `${id}.epart.yaml`);
 const files = () => fs.readdirSync(folder()).sort();
 const ALL = Object.keys(STUDIES).map((id) => `${id}.epart.yaml`);
@@ -53,6 +54,7 @@ beforeEach(async () => {
   // Never the player's own studies
   expect(path.basename(app.dataDir)).toMatch(/^epart-e2e-/);
   for (const [id, yaml] of Object.entries(STUDIES)) fs.writeFileSync(fileOf(id), yaml);
+  for (const id of ['x', 'y']) fs.rmSync(songFile(id), { force: true });
   crashes = [];
   page = await openPage(app, crashes);
   page.setDefaultTimeout(8000);
@@ -134,6 +136,45 @@ describe('deleting a study', () => {
     await heading('Segundo').waitFor();
     await alert.getByRole('button', { name: 'Fechar' }).click();
     await alert.waitFor({ state: 'detached' });
+  });
+
+  it('can only be undone for a while', async () => {
+    await open('Primeiro');
+    await deleteOpenStudy();
+    await button('Desfazer').waitFor();
+    const since = Date.now();
+    await button('Desfazer').waitFor({ state: 'detached', timeout: 15_000 });
+    expect(Date.now() - since).toBeGreaterThan(8000);
+    await heading('Segundo').waitFor();
+    expect(files()).toEqual(ALL.slice(1));
+  });
+
+  it('works for songs, which go on to another song while there is one', async () => {
+    fs.writeFileSync(songFile('x'), bassStudy('Canção', 90, ['G2/1@D5', 'F2/1@A8']));
+    fs.writeFileSync(songFile('y'), bassStudy('Outra canção', 80, ['C2/1@A3']));
+    await link('Repertório').click();
+    const songs = page.getByRole('link', { name: /^Canção/ });
+    await songs.click();
+    await heading('Canção').waitFor();
+    const deleteSong = async () => {
+      await button('Mais ações').click();
+      await button('Deletar música').click();
+      await button('Deletar').click();
+    };
+    await deleteSong();
+    await heading('Outra canção').waitFor();
+    await expectAddress('#/praticar/repertorio%2Fy');
+    expect([fs.existsSync(songFile('x')), fs.existsSync(songFile('y'))]).toEqual([false, true]);
+    await button('Desfazer').click();
+    await heading('Canção').waitFor();
+    expect(fs.existsSync(songFile('x'))).toBe(true);
+
+    fs.rmSync(songFile('y'));
+    await button('Próxima música').waitFor();
+    await deleteSong();
+    await heading('Primeiro').waitFor();
+    await expectAddress('#/praticar/a');
+    expect(files()).toEqual(ALL);
   });
 
   it('leaves the page empty when it was the only one, until it is undone', async () => {
