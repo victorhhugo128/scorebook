@@ -1,4 +1,4 @@
-import { Note } from 'tonal';
+import { Interval, Note } from 'tonal';
 import { classifyNoteRole, resolveChord, resolveChordOverRoot } from './harmony.js';
 import { midiToPitch, suggestPosition, toDisplayPitch } from './instruments.js';
 import type {
@@ -155,20 +155,16 @@ export function generateGuideBassEvents(
       // Degrees are found by their interval, because the notes may begin with a written bass
       const chord = resolveChordOverRoot(seg.symbol);
       const toneMidi = (degree: RegExp) => {
-        const idx = chord.intervals.findIndex((interval) => degree.test(interval));
-        return idx < 0
-          ? null
-          : pickBassMidiForPitchClass(
-              chord.notes[idx],
-              rootMidi + 1,
-              Math.min(maxBassMidi, rootMidi + 12),
-              rootMidi + 5,
-            );
+        const interval = chord.intervals.find((name) => degree.test(name));
+        if (!interval) return undefined;
+        const midi = rootMidi + (Interval.semitones(interval) % 12);
+        return midi > maxBassMidi ? midi - 12 : midi;
       };
+      const octaveMidi = rootMidi + 12 > maxBassMidi ? undefined : rootMidi + 12;
+      const fifthMidi = toneMidi(/^5/) ?? octaveMidi ?? rootMidi;
       // A suspended chord has a 4th or a 2nd in the place of the 3rd
-      const thirdMidi = toneMidi(/^3/) ?? toneMidi(/^(2|4|11)/) ?? rootMidi + 4;
-      const fifthMidi = toneMidi(/^5/) ?? rootMidi + 7;
-      const seventhMidi = toneMidi(/^[67]/) ?? rootMidi + 10;
+      const thirdMidi = toneMidi(/^3/) ?? toneMidi(/^(2|4|11)/) ?? fifthMidi;
+      const seventhMidi = toneMidi(/^[67]/) ?? octaveMidi ?? thirdMidi;
 
       const dur = seg.durationBeats;
       const start = seg.startBeat;
@@ -188,7 +184,8 @@ export function generateGuideBassEvents(
         }
       } else if (mode === 'root_fifth') {
         // Choose 5th either above or below (within comfortable range)
-        const lowFifth = fifthMidi - 12 >= lowestOpen + 1 ? fifthMidi - 12 : fifthMidi;
+        const below = fifthMidi > rootMidi ? fifthMidi - 12 : fifthMidi;
+        const lowFifth = below >= lowestOpen + 1 ? below : fifthMidi;
         const chosenFifth = rootMidi >= 40 + shift ? lowFifth : fifthMidi;
         if (dur >= 3.5) {
           if (doc.backing.style === 'bossa' || doc.backing.style === 'samba') {
