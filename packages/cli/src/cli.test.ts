@@ -154,6 +154,17 @@ describe('CLI commands', () => {
   });
 });
 
+/** Writes a MIDI file with a whole note in the bass and returns its path. */
+function makeMidi(dir: string): string {
+  const midi = new MidiCtor();
+  const bass = midi.addTrack();
+  bass.name = 'Bass';
+  bass.addNote({ midi: 28, ticks: 0, durationTicks: midi.header.ppq * 4, velocity: 0.9 });
+  const file = path.join(dir, 'sample.mid');
+  fs.writeFileSync(file, Buffer.from(midi.toArray()));
+  return file;
+}
+
 describe('the epart program', () => {
   it('refuses arguments it would ignore, as when npm in PowerShell takes the options', async () => {
     const lost = await runCli('from-chords', '| Dm7 |', 'bossa', '92');
@@ -166,6 +177,27 @@ describe('the epart program', () => {
     const kept = await runCli('from-chords', '| Dm7 |', '--style', 'bossa', '--tempo', '92');
     expect(kept.exitCode).toBe(0);
     expect(kept.stdout).toContain('style: bossa');
+  });
+
+  it('only writes over a file when told to', async () => {
+    const tmp = makeTempDir();
+    const out = path.join(tmp, 'novos', 'a.epart.yaml');
+    for (const args of [
+      ['from-chords', '| Dm7 |', '--out', out],
+      ['midi-inspect', makeMidi(tmp), '--out', out],
+    ]) {
+      fs.rmSync(out, { force: true });
+      expect((await runCli(...args)).exitCode).toBe(0);
+
+      fs.writeFileSync(out, 'meu trabalho');
+      const refused = await runCli(...args);
+      expect(refused).toMatchObject({ exitCode: 1, stdout: '' });
+      expect(refused.stderr).toContain('--force');
+      expect(fs.readFileSync(out, 'utf8')).toBe('meu trabalho');
+
+      expect((await runCli(...args, '--force')).exitCode).toBe(0);
+      expect(fs.readFileSync(out, 'utf8')).not.toContain('meu trabalho');
+    }
   });
 
   it('has a file for npx to link that is there before the build', () => {

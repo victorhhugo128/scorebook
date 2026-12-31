@@ -153,6 +153,24 @@ export function runValidateCommand(
   };
 }
 
+/** Saves a result and says so. A file that is already there is only replaced when told to. */
+function saveOutput(
+  out: string,
+  content: string,
+  what: string,
+  force = false,
+): { exitCode: number; output: string } {
+  const outPath = path.resolve(out);
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  try {
+    fs.writeFileSync(outPath, content, { encoding: 'utf8', flag: force ? 'w' : 'wx' });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    return { exitCode: 1, output: `Error: ${out} already exists. Use --force to replace it.` };
+  }
+  return { exitCode: 0, output: `Wrote ${what} to ${out}` };
+}
+
 export interface FromChordsCliOptions {
   key?: string;
   instrument?: InstrumentId;
@@ -162,6 +180,8 @@ export interface FromChordsCliOptions {
   time?: string;
   title?: string;
   out?: string;
+  /** Replaces the file of `out` if there is one. */
+  force?: boolean;
 }
 
 export function runFromChordsCommand(
@@ -205,14 +225,8 @@ export function runFromChordsCommand(
   }
 
   if (options.out) {
-    const outPath = path.resolve(options.out);
-    fs.mkdirSync(path.dirname(outPath), { recursive: true });
-    fs.writeFileSync(outPath, result.yaml, 'utf8');
-    return {
-      exitCode: 0,
-      yaml: result.yaml,
-      output: `Wrote ${result.measures.length}-measure backing file to ${options.out}`,
-    };
+    const what = `${result.measures.length}-measure backing file`;
+    return { ...saveOutput(options.out, result.yaml, what, options.force), yaml: result.yaml };
   }
 
   return {
@@ -226,6 +240,8 @@ export interface MidiInspectCliOptions {
   track?: number;
   maxMeasures?: number;
   out?: string;
+  /** Replaces the file of `out` if there is one. */
+  force?: boolean;
   json?: boolean;
 }
 
@@ -249,13 +265,7 @@ export function runMidiInspectCommand(
     : formatMidiInspectionSummary(report);
 
   if (options.out) {
-    const outPath = path.resolve(options.out);
-    fs.mkdirSync(path.dirname(outPath), { recursive: true });
-    fs.writeFileSync(outPath, formatted, 'utf8');
-    return {
-      exitCode: 0,
-      output: `Wrote MIDI inspection report to ${options.out}`,
-    };
+    return saveOutput(options.out, formatted, 'MIDI inspection report', options.force);
   }
 
   return {

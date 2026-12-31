@@ -53,7 +53,8 @@ program
   .option('--tempo <bpm>', 'Andamento padrão em BPM', (v) => Number.parseInt(v, 10), 90)
   .option('--time <sig>', 'Fórmula de compasso (ex.: 4/4, 3/4, 6/8)', '4/4')
   .option('--title <title>', 'Título do estudo')
-  .option('--out <file>', 'Salva o .epart.yaml no caminho informado')
+  .option('--out <file>', 'Salva o .epart.yaml no caminho informado, se ainda não existir')
+  .option('--force', 'Com --out, sobrescreve o arquivo se ele já existir')
   .action(
     (
       progression: string,
@@ -66,6 +67,7 @@ program
         time: string;
         title?: string;
         out?: string;
+        force?: boolean;
       },
     ) => {
       const res = runFromChordsCommand(progression, opts);
@@ -84,12 +86,13 @@ program
   .argument('<file>', 'Caminho do arquivo .mid')
   .option('--track <n>', 'Índice (0-based) da faixa de baixo', (v) => Number.parseInt(v, 10))
   .option('--max-measures <n>', 'Limita a quantidade de compassos', (v) => Number.parseInt(v, 10))
-  .option('--out <file>', 'Salva o resumo no arquivo informado')
+  .option('--out <file>', 'Salva o resumo no arquivo informado, se ainda não existir')
+  .option('--force', 'Com --out, sobrescreve o arquivo se ele já existir')
   .option('--json', 'Retorna resultado em JSON estruturado')
   .action(
     (
       file: string,
-      opts: { track?: number; maxMeasures?: number; out?: string; json?: boolean },
+      opts: { track?: number; maxMeasures?: number; out?: string; force?: boolean; json?: boolean },
     ) => {
       const res = runMidiInspectCommand(file, opts);
       if (res.exitCode === 0) {
