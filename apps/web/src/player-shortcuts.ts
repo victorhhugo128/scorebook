@@ -152,12 +152,14 @@ export const shortcutLabels = (place?: ShortcutPlace) =>
 function isTaken(target: HTMLElement | null, key: string): boolean {
   if (!target) return false;
   const { tagName, isContentEditable } = target;
-  return (
-    isContentEditable ||
-    ['INPUT', 'TEXTAREA', 'SELECT'].includes(tagName) ||
-    // Space already activates these
-    (key === 'Space' && ['BUTTON', 'SUMMARY'].includes(tagName))
-  );
+  const { type } = target as HTMLInputElement;
+  // A slider only uses the arrows and the like, and keeps the focus after the mouse lets go of it
+  if (tagName === 'INPUT' && type === 'range') return false;
+  // Space already activates these
+  if (['BUTTON', 'SUMMARY'].includes(tagName) || (tagName === 'INPUT' && type === 'checkbox')) {
+    return key === 'Space';
+  }
+  return isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(tagName);
 }
 
 /** Does what the key asks for, if it is one of the player's. */

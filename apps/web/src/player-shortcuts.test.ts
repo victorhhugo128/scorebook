@@ -67,7 +67,9 @@ function press(
 
 const NOTHING = { asked: [], taken: false };
 const ONLY_TAKEN = { asked: [], taken: true };
-const on = (tagName: string) => ({ target: { tagName } as unknown as EventTarget });
+const on = (tagName: string, type?: string) => ({
+  target: { tagName, type } as unknown as EventTarget,
+});
 
 describe('shortcuts of the player', () => {
   it('play and pause, skipping the count-in only to begin', () => {
@@ -119,6 +121,18 @@ describe('shortcuts of the player', () => {
     expect(press('m', {}, on('BUTTON')).taken).toBe(true);
     for (const held of ['ctrlKey', 'metaKey', 'altKey']) {
       expect(press('c', {}, { [held]: true })).toEqual(NOTHING);
+    }
+  });
+
+  it('are heard on a slider, and on a checkbox only the ones it has no use for', () => {
+    for (const type of ['range', 'checkbox']) {
+      expect(press('m', {}, on('INPUT', type)).asked).toHaveLength(1);
+    }
+    expect(press(' ', {}, on('INPUT', 'range')).asked).toEqual([['toggle']]);
+    expect(press(' ', {}, on('INPUT', 'checkbox'))).toEqual(NOTHING);
+    for (const type of ['number', 'text']) {
+      expect(press('m', {}, on('INPUT', type))).toEqual(NOTHING);
+      expect(press(' ', {}, on('INPUT', type))).toEqual(NOTHING);
     }
   });
 

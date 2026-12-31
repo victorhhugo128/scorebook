@@ -196,6 +196,14 @@ describe('keyboard shortcuts', () => {
     await expectSettings({});
   });
 
+  it('are heard after a slider was moved with the mouse', async () => {
+    await page.getByLabel('Controle de BPM').click();
+    await press('m');
+    await expect.poll(async () => (await settings()).mixer).toBe('MixerMudo: Baixo');
+    await press('Space');
+    await pauseButton(page).waitFor();
+  });
+
   it('do nothing in the pages without a player', async () => {
     await page.getByRole('link', { name: 'Biblioteca' }).click();
     await page.getByRole('heading', { name: 'Biblioteca' }).waitFor();
