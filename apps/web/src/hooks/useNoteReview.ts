@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   addNote,
   editNotes,
@@ -96,13 +96,16 @@ export function useNoteReview(
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const id = entry?.id;
-  useEffect(() => {
+  // While drawing and not in an effect: those of the first drawing of another study would already
+  // take the music to what was selected in the last one
+  const [openId, setOpenId] = useState(entry?.id);
+  if (openId !== entry?.id) {
+    setOpenId(entry?.id);
     setSelected([]);
     setHistory([]);
     setCopied([]);
     setError(null);
-  }, [id]);
+  }
 
   const line = useMemo(() => (doc ? readNoteLine(doc) : []), [doc]);
   const marks = useMemo(() => (doc ? reviewMarks(doc) : []), [doc]);
