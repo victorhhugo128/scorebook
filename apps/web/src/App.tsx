@@ -937,7 +937,7 @@ export function App() {
       {hasPlayer && (
         <TransportBar
           document={activeDocument}
-          snapshot={playback.snapshot}
+          playback={playback.store}
           bpm={playback.bpm}
           onBpmChange={playback.setBpm}
           timeScale={playback.timeScale}

@@ -10,12 +10,14 @@ import type {
   PlaybackSnapshot,
   RampConfig,
 } from '../audio/AudioEngine';
+import { usePlaybackValue } from '../hooks/usePlaybackValue';
+import type { PlaybackStore } from '../playback-store';
 import { Icon } from './Icon';
 import { Popover } from './Popover';
 
 export interface TransportBarProps {
   document: EpartDocument | null;
-  snapshot: PlaybackSnapshot;
+  playback: PlaybackStore;
   bpm: number;
   onBpmChange: (bpm: number) => void;
   timeScale: TimeScaleMultiplier;
@@ -80,9 +82,43 @@ const SOUND_STATUS: Record<PlaybackSnapshot['soundfontStatus'], string> = {
   fallback: 'Sem conexão: usando timbres sintetizados',
 };
 
+/** Where the music is: the measure and the pass, or the beat of the count-in. */
+const Position: React.FC<{ playback: PlaybackStore; measureCount: number | null; loops: boolean }> = ({
+  playback,
+  measureCount,
+  loops,
+}) => {
+  const isPlaying = usePlaybackValue(playback, (now) => now.status === 'playing');
+  const countInBeat = usePlaybackValue(playback, (now) =>
+    now.isCountingIn ? now.countInBeat : null,
+  );
+  const measureIndex = usePlaybackValue(playback, (now) => now.currentMeasureIndex);
+  const pass = usePlaybackValue(playback, (now) => now.loopIteration);
+  return (
+    <span className="transport-position" aria-live={countInBeat !== null ? 'polite' : 'off'}>
+      {countInBeat !== null ? (
+        <strong>Contagem {countInBeat}</strong>
+      ) : (
+        measureCount !== null && (
+          <>
+            <strong>{measureIndex + 1}</strong> / {measureCount}
+            {isPlaying && loops && pass > 1 ? ` · volta ${pass}` : ''}
+          </>
+        )
+      )}
+    </span>
+  );
+};
+
+const SoundStatus: React.FC<{ playback: PlaybackStore }> = ({ playback }) => (
+  <p className="settings-note">
+    {SOUND_STATUS[usePlaybackValue(playback, (now) => now.soundfontStatus)]}
+  </p>
+);
+
 export const TransportBar: React.FC<TransportBarProps> = ({
   document,
-  snapshot,
+  playback,
   bpm,
   onBpmChange,
   timeScale,
@@ -112,8 +148,8 @@ export const TransportBar: React.FC<TransportBarProps> = ({
   const minBpm = Math.max(30, Math.round(defaultBpm * 0.4));
   const maxBpm = Math.min(260, Math.max(document?.tempo.max ?? 160, Math.round(defaultBpm * 1.5)));
   const effectiveBpm = Math.round(bpm * timeScale);
-  const measureCount = document?.measures.length ?? 1;
-  const isPlaying = snapshot.status === 'playing';
+  const status = usePlaybackValue(playback, (now) => now.status);
+  const isPlaying = status === 'playing';
 
   const channels = [
     {
@@ -173,26 +209,17 @@ export const TransportBar: React.FC<TransportBarProps> = ({
         <button
           type="button"
           className="btn btn-icon"
-          disabled={disabled || snapshot.status === 'stopped'}
+          disabled={disabled || status === 'stopped'}
           onClick={onStop}
           title="Parar e voltar ao início (tecla R)"
         >
           <Icon name="stop" />
         </button>
-        <span className="transport-position" aria-live={snapshot.isCountingIn ? 'polite' : 'off'}>
-          {snapshot.isCountingIn ? (
-            <strong>Contagem {snapshot.countInBeat}</strong>
-          ) : (
-            document && (
-              <>
-                <strong>{snapshot.currentMeasureIndex + 1}</strong> / {measureCount}
-                {isPlaying && loop.enabled && snapshot.loopIteration > 1
-                  ? ` · volta ${snapshot.loopIteration}`
-                  : ''}
-              </>
-            )
-          )}
-        </span>
+        <Position
+          playback={playback}
+          measureCount={document?.measures.length ?? null}
+          loops={loop.enabled}
+        />
       </div>
 
       <div className="transport-section is-center">
@@ -448,7 +475,7 @@ export const TransportBar: React.FC<TransportBarProps> = ({
             <button type="button" className="btn" disabled={!onMixerReset} onClick={onMixerReset}>
               Voltar ao padrão
             </button>
-            <p className="settings-note">{SOUND_STATUS[snapshot.soundfontStatus]}</p>
+            <SoundStatus playback={playback} />
           </div>
         </Popover>
 
