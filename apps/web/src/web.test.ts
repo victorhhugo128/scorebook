@@ -11,6 +11,7 @@ import {
   cancelQueued,
   changeComparison,
   changeLabKey,
+  changeLabSound,
   closeComparison,
   createInitialLiveLabState,
   enterProgression,
@@ -414,6 +415,23 @@ describe('Toque Livre (live lab)', () => {
       expect(kept.comparison).toBeNull();
       expect(kept.current.text).toBe('| F | G | Am | F |');
       expect(kept.history[0].text).toBe('| F | G | C | F |');
+    });
+
+    it('asks for the position again when the sound leaves nothing to compare', () => {
+      const lab = changeComparison(comparing(), {
+        swap: { type: 'position', position: 'first' },
+        heard: 'b',
+      });
+      const swapAfter = (from: LiveLabState, patch: Partial<LiveLabState['sound']>) =>
+        changeLabSound(from, patch).comparison?.swap;
+      expect(changeLabSound(lab, { voicing: 'first' }).comparison).toMatchObject({
+        swap: null,
+        heard: 'a',
+      });
+      expect(swapAfter(lab, { comp: 'none' })).toBeNull();
+      expect(swapAfter(lab, { time: '3/4' })).toBe(lab.comparison!.swap);
+      // Another chord is still another one
+      expect(swapAfter(comparing(), { voicing: 'first' })).toMatchObject({ symbol: 'Am' });
     });
 
     it('repeats the chord with its neighbours', () => {

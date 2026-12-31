@@ -266,6 +266,22 @@ describe('Toque Livre', () => {
       await expectPosition(page, /^6 \/ 6/);
     });
 
+    it('gives back the guide bass, unless the player picked another', async () => {
+      await compare(3, 'Comparar C com…');
+      await pick(/^Am/).click();
+      await expect.poll(() => guideBass().inputValue()).toBe('roots');
+      await guideBass().selectOption('walking');
+      await pick('1ª inversão').click();
+      await expect.poll(() => version('B').textContent()).toContain('1ª inversão');
+      expect(await guideBass().inputValue()).toBe('walking');
+      // The position asked for in the whole progression leaves nothing to compare
+      await settings().getByLabel('Posição dos acordes').selectOption('1ª inversão');
+      await version('B').waitFor({ state: 'detached' });
+      await button('Repetindo 2 a 4').waitFor({ state: 'detached' });
+      await button('Fechar a comparação').click();
+      expect(await guideBass().inputValue()).toBe('walking');
+    });
+
     it('plays the same chord in another position, leaving the bass to the player', async () => {
       await compare(3, 'Comparar C com…');
       await pick('1ª inversão').click();

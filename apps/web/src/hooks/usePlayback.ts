@@ -65,6 +65,11 @@ export interface UsePlaybackReturn {
   setFillsEnabled: (enabled: boolean) => void;
   guideBassMode: GuideBassMode;
   setGuideBassMode: (mode: GuideBassMode) => void;
+  /**
+   * Turns the guide bass on for a while, if it is off, and gives it back as it was. From the moment
+   * the player picks one, or another study opens, there is nothing to give back.
+   */
+  lendGuideBass: (lend: boolean) => void;
   loop: LoopConfig;
   setLoop: (next: LoopConfig) => void;
   ramp: RampConfig;
@@ -114,6 +119,8 @@ export function usePlayback(
   // What the player chose, as opposed to what the open study asks for
   const preferredRef = useRef({ countIn, fills: fillsEnabled });
   const [guideBassMode, setGuideBassModeState] = useState<GuideBassMode>('off');
+  /** While the guide bass is lent, whether the bass was muted before. */
+  const lentBassRef = useRef<{ muteBass: boolean } | null>(null);
   const [loop, setLoopState] = useState<LoopConfig>({
     enabled: true,
     startMeasure: 0,
@@ -193,6 +200,11 @@ export function usePlayback(
       engine.seekMeasure(currentMeasureIndex, cuedBeat);
     }
 
+    // A guide bass that was lent is not for the study that opens now
+    const guide = isNewStudy && lentBassRef.current ? 'off' : guideBassMode;
+    if (isNewStudy) lentBassRef.current = null;
+    if (guide !== guideBassMode) setGuideBassModeState(guide);
+
     if (doc) {
       const maxIdx = Math.max(0, doc.measures.length - 1);
       lastMaxMeasureIdxRef.current = maxIdx;
@@ -200,7 +212,7 @@ export function usePlayback(
 
       if (isNewStudy) {
         const settings = applyStored(
-          defaultSettings(doc, guideBassMode !== 'off'),
+          defaultSettings(doc, guide !== 'off'),
           (options.rememberSettings && practiceStore().get().settings[studyKey]?.value) || {},
         );
         setBpmState(settings.bpm);
@@ -250,7 +262,7 @@ export function usePlayback(
 
       engine.setTimeScale(timeScale);
       engine.setRhythmMode(rhythmMode);
-      engine.setGuideBassMode(guideBassMode);
+      engine.setGuideBassMode(guide);
     }
 
     store.refresh();
@@ -293,6 +305,7 @@ export function usePlayback(
   }, []);
 
   const setGuideBassMode = useCallback((mode: GuideBassMode) => {
+    lentBassRef.current = null;
     setGuideBassModeState(mode);
     engineRef.current?.setGuideBassMode(mode);
     // Automatically unmute bass when enabling Guide Bass in Backing Mode so user hears it immediately
@@ -308,6 +321,22 @@ export function usePlayback(
       });
     }
   }, []);
+
+  const lendGuideBass = (lend: boolean) => {
+    const lent = lentBassRef.current;
+    if (lend && !lent && guideBassMode === 'off') {
+      setGuideBassMode('roots');
+      lentBassRef.current = { muteBass: mixer.muteBass };
+    } else if (!lend && lent) {
+      setGuideBassMode('off');
+      // Over the latest mixer, which another document may have just changed
+      setMixerState((prev) => {
+        const next: MixerState = { ...prev, muteBass: lent.muteBass };
+        engineRef.current?.setMixer(next);
+        return next;
+      });
+    }
+  };
 
   const setLoop = useCallback((next: LoopConfig) => {
     setLoopState(next);
@@ -388,6 +417,7 @@ export function usePlayback(
     setFillsEnabled,
     guideBassMode,
     setGuideBassMode,
+    lendGuideBass,
     loop,
     setLoop,
     ramp,

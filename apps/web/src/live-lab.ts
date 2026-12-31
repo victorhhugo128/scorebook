@@ -264,6 +264,18 @@ export function changeComparison(
     : state;
 }
 
+/**
+ * Changes the sound of the lab. When every chord gets another position, or there is no comping,
+ * the one being compared has to be picked again.
+ */
+export function changeLabSound(state: LiveLabState, patch: Partial<LabSound>): LiveLabState {
+  const next = { ...state, sound: { ...state.sound, ...patch } };
+  const isPositionGone =
+    state.comparison?.swap?.type === 'position' &&
+    (next.sound.voicing !== state.sound.voicing || next.sound.comp === 'none');
+  return isPositionGone ? changeComparison(next, { swap: null, heard: 'a' }) : next;
+}
+
 export const closeComparison = (state: LiveLabState): LiveLabState =>
   state.comparison ? { ...state, comparison: null } : state;
 
