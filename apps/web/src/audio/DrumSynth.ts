@@ -33,8 +33,9 @@ export class DrumSynth {
   private shaper: WaveShaperNode;
   private dryGain: GainNode;
   private roomGain: GainNode;
-  private activeOpenHatGain: GainNode | null = null;
-  private activeOpenHatEndTime = 0;
+  /** Apart from the gain that makes the open hi-hat fade, which goes on as it was. */
+  private openHatChoke: GainNode | null = null;
+  private openHatEndTime = 0;
 
   constructor(ctx: AudioContext, destination: AudioNode) {
     this.ctx = ctx;
@@ -116,8 +117,8 @@ export class DrumSynth {
   /** Silences every hit already scheduled; later triggers go through a fresh bus. */
   public silence(): void {
     this.drumBusInput = replaceVoiceBus(this.ctx, this.drumBusInput, this.shaper);
-    this.activeOpenHatGain = null;
-    this.activeOpenHatEndTime = 0;
+    this.openHatChoke = null;
+    this.openHatEndTime = 0;
   }
 
   /**
@@ -352,14 +353,9 @@ export class DrumSynth {
     const ctx = this.ctx;
 
     // Real choke group: a closed hi-hat cuts any ringing open hi-hat cleanly
-    if (!open && this.activeOpenHatGain && time < this.activeOpenHatEndTime) {
-      try {
-        this.activeOpenHatGain.gain.cancelScheduledValues(time);
-        this.activeOpenHatGain.gain.setTargetAtTime(0.0001, time, 0.008);
-      } catch {
-        // ignore if already stopped
-      }
-      this.activeOpenHatGain = null;
+    if (!open && this.openHatChoke && time < this.openHatEndTime) {
+      this.openHatChoke.gain.setTargetAtTime(0, time, 0.008);
+      this.openHatChoke = null;
     }
 
     const decay = open ? 0.34 : 0.052;
@@ -368,10 +364,14 @@ export class DrumSynth {
     hatOut.gain.linearRampToValueAtTime((open ? 0.26 : 0.24) * vel, time + 0.002);
     hatOut.gain.exponentialRampToValueAtTime(0.0001, time + decay);
 
+    let out = dest;
     if (open) {
-      this.activeOpenHatGain = hatOut;
-      this.activeOpenHatEndTime = time + decay;
+      this.openHatChoke = ctx.createGain();
+      this.openHatChoke.connect(dest);
+      this.openHatEndTime = time + decay;
+      out = this.openHatChoke;
     }
+    hatOut.connect(out);
 
     // Metallic inharmonic partial cluster (authentic bronze cymbal timbre)
     const ratios = [205.3, 304.4, 369.6, 522.7, 540.0, 800.0];
@@ -415,8 +415,6 @@ export class DrumSynth {
     noiseGain.connect(hatOut);
     noise.start(time);
     noise.stop(time + decay + 0.03);
-
-    hatOut.connect(dest);
   }
 
   private playRide(time: number, vel: number, dest: AudioNode): void {
