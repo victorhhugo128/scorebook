@@ -39,7 +39,7 @@ interface Shortcut {
   only?: ShortcutPlace;
   /** When this is false, the key is still taken from the browser, but does nothing. */
   when?: (now: ShortcutTargets) => boolean;
-  /** Holding the key down does not do it again. */
+  /** Holding the key down does not do it again. The key is still taken from the browser. */
   once?: boolean;
   run: (now: ShortcutTargets) => void;
   /** How the list of shortcuts shows it. A key without this is in the line of another. */
@@ -64,6 +64,7 @@ const SHORTCUTS: readonly Shortcut[] = [
   {
     key: 'Space',
     shift: false,
+    once: true,
     when: canPlayOrPause,
     run: ({ playback }) => playback.togglePlayPause(),
     label: ['Espaço', 'Tocar ou pausar'],
@@ -71,6 +72,7 @@ const SHORTCUTS: readonly Shortcut[] = [
   {
     key: 'Space',
     shift: true,
+    once: true,
     when: canPlayOrPause,
     run: (now) => {
       if (isPlaying(now)) now.playback.togglePlayPause();
@@ -100,29 +102,34 @@ const SHORTCUTS: readonly Shortcut[] = [
   },
   {
     key: 'h',
+    once: true,
     when: isTempoFree,
     run: ({ playback }) => playback.setTimeScale(playback.timeScale === 0.5 ? 1 : 0.5),
     label: ['H', 'Metade do tempo'],
   },
   {
     key: 'd',
+    once: true,
     when: isTempoFree,
     run: ({ playback }) => playback.setTimeScale(playback.timeScale === 2 ? 1 : 2),
     label: ['D', 'Dobro do tempo'],
   },
   {
     key: 'c',
+    once: true,
     run: ({ playback }) => playback.setCountIn(!playback.countIn),
     label: ['C', 'Contagem inicial'],
   },
   {
     key: 'l',
+    once: true,
     when: isTempoFree,
     run: ({ playback: { loop, setLoop } }) => setLoop({ ...loop, enabled: !loop.enabled }),
     label: ['L', 'Loop'],
   },
   {
     key: 'm',
+    once: true,
     run: ({ playback: { mixer, setMixer } }) => setMixer({ ...mixer, muteBass: !mixer.muteBass }),
     label: ['M', 'Mutar o instrumento'],
   },
@@ -171,13 +178,13 @@ export function runShortcut(e: KeyboardEvent, now: ShortcutTargets): void {
 
   const exists = { 'live-lab': now.generate, assessment: now.assessment };
   const shortcut = SHORTCUTS.find(
-    ({ key: wanted, shift, only, once }) =>
+    ({ key: wanted, shift, only }) =>
       wanted === key &&
       (shift === undefined || shift === e.shiftKey) &&
-      (!only || exists[only]) &&
-      !(once && e.repeat),
+      (!only || exists[only]),
   );
   if (!shortcut) return;
   e.preventDefault();
+  if (shortcut.once && e.repeat) return;
   if (shortcut.when?.(now) ?? true) shortcut.run(now);
 }

@@ -104,12 +104,19 @@ describe('shortcuts of the player', () => {
   it('exist only in their place, once for each time the key goes down', () => {
     expect(press('g')).toEqual(NOTHING);
     expect(press('G', { inLab: true }).asked).toEqual([['generate']]);
-    expect(press('g', { inLab: true }, { repeat: true })).toEqual(NOTHING);
+    expect(press('g', { inLab: true }, { repeat: true })).toEqual(ONLY_TAKEN);
     expect(press('a')).toEqual(NOTHING);
     expect(press('a', { assessment: {} }).asked).toEqual([['start']]);
     expect(press('a', { assessment: { isBusy: true } }).asked).toEqual([['end']]);
     expect(press('a', { assessment: { phase: 'opening' } })).toEqual(ONLY_TAKEN);
-    // The others do go on while they are held
+  });
+
+  it('do not switch back and forth while the key is held, nor let the page scroll', () => {
+    for (const key of [' ', 'h', 'd', 'c', 'l', 'm']) {
+      expect(press(key, {}, { repeat: true })).toEqual(ONLY_TAKEN);
+    }
+    expect(press(' ', {}, { repeat: true, shiftKey: true })).toEqual(ONLY_TAKEN);
+    // The tempo does go on while its keys are held
     expect(press(']', {}, { repeat: true }).asked).toEqual([['bpm', 105]]);
   });
 
