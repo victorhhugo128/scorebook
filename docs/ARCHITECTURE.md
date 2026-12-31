@@ -198,7 +198,7 @@ Endpoints expostos durante `npm run dev`:
 - **`DELETE /api/studies`**: apaga o arquivo e devolve o conteúdo em `yaml`, usado pelo **Desfazer**.
 - **Repertório:** as músicas de `data/repertoire/` vêm na mesma lista, com `id` e `relativePath` iniciados por `repertorio/` (`src/repertoire.ts`). `PUT` e `DELETE` escolhem a pasta por esse prefixo; `POST` só cria estudos.
 - **`GET /api/recordings/<arquivo>.wav`** (`vite-plugin-recordings.ts`): devolve a gravação de uma música.
-- **`GET /api/transcribe`**: informa em `{ ready }` se o transcritor está instalado. **`POST /api/transcribe`** recebe o WAV no corpo e os dados na URL, e cria a música (seção 5.5). Roda uma por vez e para se a página cancelar.
+- **`GET /api/transcribe`**: informa em `{ ready }` se o transcritor está instalado por inteiro: o modelo do último pacote está lá, e o `setup.mjs` não deixou o `.venv/.unfinished`, que ele cria ao começar e apaga ao terminar. **`POST /api/transcribe`** recebe o WAV no corpo e os dados na URL, e cria a música (seção 5.5). Roda uma por vez e para se a página cancelar.
 - **`GET /api/progress`** e **`POST /api/progress`** (`vite-plugin-practice.ts`): leem `data/progress.json` e juntam a ele as novidades enviadas pelo navegador.
 - **`GET /api/ear`** e **`POST /api/ear`**: o mesmo, para `data/ear.json`.
 - **`POST /api/generate`** e **`POST /api/edit`**: criam e alteram estudos com IA (seção 7).

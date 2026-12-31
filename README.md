@@ -204,6 +204,8 @@ Só é preciso para **Transcrever gravação**. Exige o **Python 3.11** e ocupa 
 npm run transcribe:setup
 ```
 
+Se a instalação parar no meio, rode o comando de novo: até ela terminar, o app continua pedindo para instalar.
+
 ### Usar a CLI `epart`
 
 > Certifique-se de ter rodado `npm run build` ao menos uma vez para gerar `packages/cli/dist/index.js`. Rode os comandos na pasta do projeto; se o `npx` não achar o `epart`, rode `npm install` de novo.

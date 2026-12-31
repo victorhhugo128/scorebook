@@ -20,6 +20,8 @@ import { REPERTOIRE_PREFIX } from './src/repertoire';
 /** Half an hour of stereo audio at 48 kHz and 24 bits. */
 const MAX_AUDIO_BYTES = 512 * 1024 * 1024;
 const AUDIO_NAME = /^[\w-]+\.wav$/i;
+/** The model that tools/transcribe/transcribe.py loads, inside the packages of Python. */
+const MODEL = 'basic_pitch/saved_models/icassp_2022/nmp.onnx';
 
 export interface TranscribeRequest {
   title: string;
@@ -77,6 +79,20 @@ export function uniqueSongName(repertoireDir: string, title: string): string {
 function pythonOf(toolDir: string): string {
   const parts = process.platform === 'win32' ? ['Scripts', 'python.exe'] : ['bin', 'python'];
   return path.join(toolDir, '.venv', ...parts);
+}
+
+/**
+ * Whether the setup got to its end. The model is part of the last package it installs, and nothing
+ * works without it, so an installation from before there was a mark is known to be whole by it.
+ */
+export function isTranscriberReady(toolDir: string): boolean {
+  const env = path.join(toolDir, '.venv');
+  if (!fs.existsSync(pythonOf(toolDir)) || fs.existsSync(path.join(env, '.unfinished'))) return false;
+  const lib = path.join(env, process.platform === 'win32' ? 'Lib' : 'lib');
+  const folders = process.platform === 'win32' ? [''] : fs.existsSync(lib) ? fs.readdirSync(lib) : [];
+  return folders.some((folder) =>
+    fs.existsSync(path.join(lib, folder, 'site-packages', MODEL)),
+  );
 }
 
 /** Stops the listener together with the processes it started. */
@@ -137,7 +153,7 @@ async function receiveAudio(req: IncomingMessage, file: string): Promise<void> {
 /** Dev-only routes that turn a recording into a song, on this computer, and play it back. */
 export function recordingsPlugin(options: { repertoireDir: string; toolDir: string }): Plugin {
   const { repertoireDir, toolDir } = options;
-  const isReady = () => fs.existsSync(pythonOf(toolDir));
+  const isReady = () => isTranscriberReady(toolDir);
   let busy = false;
 
   const transcribe = async (req: IncomingMessage, signal: AbortSignal, logger: Logger) => {
@@ -202,7 +218,7 @@ export function recordingsPlugin(options: { repertoireDir: string; toolDir: stri
         if (!isReady()) {
           return sendJson(res, 503, {
             ok: false,
-            error: 'Falta instalar o transcritor: rode npm run transcribe:setup.',
+            error: 'Falta terminar de instalar o transcritor: rode npm run transcribe:setup.',
           });
         }
         if (busy) return sendJson(res, 409, { ok: false, error: 'Já há uma transcrição em andamento.' });

@@ -124,8 +124,9 @@ export const RecordingForm: React.FC<RecordingFormProps> = ({ onCreated }) => {
     return (
       <div className="study-generator">
         <p>
-          O transcritor ainda não está instalado. Com o Python 3.11 no computador, rode{' '}
-          <code>npm run transcribe:setup</code> na pasta do projeto. Ele ocupa cerca de 500 MB.
+          O transcritor ainda não está instalado, ou a instalação não terminou. Com o Python 3.11 no
+          computador, rode <code>npm run transcribe:setup</code> na pasta do projeto. Ele ocupa cerca
+          de 500 MB.
         </p>
         <div className="study-generator-actions">
           <button type="button" className="btn" onClick={() => void checkReady()}>
