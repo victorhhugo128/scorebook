@@ -55,7 +55,7 @@ function leadSoundsOf(doc: EpartDocument): TimbreSpec[] {
 export class StudyInstruments {
   private readonly leadTimbres: TimbreSet;
   private readonly compTimbres: TimbreSet;
-  // What is synthesized goes through these buses, replaced to cut what is scheduled
+  // Everything goes through these buses, replaced to cut what sounds and what is scheduled
   private leadVoices: GainNode;
   private compVoices: GainNode;
   private readonly noise: AudioBuffer;
@@ -66,8 +66,8 @@ export class StudyInstruments {
     private readonly leadOutput: GainNode,
     private readonly compOutput: GainNode,
   ) {
-    this.leadTimbres = new TimbreSet(ctx, leadOutput);
-    this.compTimbres = new TimbreSet(ctx, compOutput);
+    this.leadTimbres = new TimbreSet(ctx);
+    this.compTimbres = new TimbreSet(ctx);
     this.leadVoices = replaceVoiceBus(ctx, null, leadOutput);
     this.compVoices = replaceVoiceBus(ctx, null, compOutput);
     this.noise = createNoise(ctx);
@@ -114,9 +114,9 @@ export class StudyInstruments {
       duration: durationSec,
       velocity: Math.round(noteVelocity * 120),
     }));
-    if (this.leadTimbres.get(name)?.play(notes)) return;
-
     const { ctx, leadVoices } = this;
+    if (this.leadTimbres.get(name)?.play(notes, leadVoices)) return;
+
     if (family === 'bass') {
       midis.forEach((midi) =>
         synthBassNote(ctx, leadVoices, midi, time, durationSec, noteVelocity, isSlap),
@@ -143,7 +143,7 @@ export class StudyInstruments {
       duration: durationSec,
       velocity: Math.round(velocity * 88),
     }));
-    if (this.compTimbres.get(COMP_SOUNDS[instrument].name)?.play(notes)) return;
+    if (this.compTimbres.get(COMP_SOUNDS[instrument].name)?.play(notes, this.compVoices)) return;
     synthChord(this.ctx, this.compVoices, strike, instrument === 'acoustic_guitar');
   }
 
@@ -151,7 +151,5 @@ export class StudyInstruments {
   cut(): void {
     this.leadVoices = replaceVoiceBus(this.ctx, this.leadVoices, this.leadOutput);
     this.compVoices = replaceVoiceBus(this.ctx, this.compVoices, this.compOutput);
-    this.leadTimbres.stop();
-    this.compTimbres.stop();
   }
 }

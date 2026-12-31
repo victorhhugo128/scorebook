@@ -13,6 +13,7 @@ import {
   type PlayOptions,
   type RampConfig,
 } from '../audio/AudioEngine';
+import { clampBpm } from '../audio/tempo';
 import { changeSettings } from '../practice-data';
 import { createPlaybackStore, type PlaybackStore } from '../playback-store';
 import { practiceStore } from '../practice-store';
@@ -178,10 +179,13 @@ export function usePlayback(
     if (doc || !studyKey) lastStudyKeyRef.current = studyKey;
 
     const preservePlayback = !isNewStudy && Boolean(options.preservePlaybackOnDocChange);
+    // A pause is of the study it was made in: the next one begins from the start, and so does this
+    // one if it could not be read. An edit to it does not lose the place
+    if (isNewStudy || !doc) engine.stop();
+    else if (!preservePlayback) engine.pause();
     const { currentMeasureIndex } = engine.getSnapshot();
     const cuedBeat = engine.getCuedBeat();
     engine.setDocument(doc, { preservePlayback });
-    // An edit to the open study does not lose the place
     if (!isNewStudy && engine.getStatus() !== 'playing') {
       engine.seekMeasure(currentMeasureIndex, cuedBeat);
     }
@@ -251,7 +255,8 @@ export function usePlayback(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc, studyKey]);
 
-  const setBpm = useCallback((nextBpm: number) => {
+  const setBpm = useCallback((wanted: number) => {
+    const nextBpm = clampBpm(wanted);
     setBpmState(nextBpm);
     engineRef.current?.setBpm(nextBpm);
     rememberRef.current({ bpm: nextBpm });

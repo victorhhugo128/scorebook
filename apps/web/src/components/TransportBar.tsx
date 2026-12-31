@@ -10,9 +10,11 @@ import type {
   PlaybackSnapshot,
   RampConfig,
 } from '../audio/AudioEngine';
+import { MAX_BPM, MIN_BPM, soundingBpm } from '../audio/tempo';
 import { usePlaybackValue } from '../hooks/usePlaybackValue';
 import type { PlaybackStore } from '../playback-store';
 import { Icon } from './Icon';
+import { NumberField } from './NumberField';
 import { Popover } from './Popover';
 
 export interface TransportBarProps {
@@ -135,7 +137,7 @@ export const TransportBar: React.FC<TransportBarProps> = ({
   const defaultBpm = document?.tempo.default ?? 80;
   const minBpm = Math.max(30, Math.round(defaultBpm * 0.4));
   const maxBpm = Math.min(260, Math.max(document?.tempo.max ?? 160, Math.round(defaultBpm * 1.5)));
-  const effectiveBpm = Math.round(bpm * timeScale);
+  const effectiveBpm = Math.round(soundingBpm(bpm, timeScale));
   const status = usePlaybackValue(playback, (now) => now.status);
   const isPlaying = status === 'playing';
 
@@ -225,18 +227,13 @@ export const TransportBar: React.FC<TransportBarProps> = ({
             onChange={(e) => onBpmChange(Number(e.target.value))}
             aria-label="Controle de BPM"
           />
-          <input
+          <NumberField
             id="transport-bpm"
-            type="number"
-            className="field number-field"
-            min={25}
-            max={280}
+            min={MIN_BPM}
+            max={MAX_BPM}
             value={bpm}
             disabled={tempoDisabled}
-            onChange={(e) => {
-              const v = Number(e.target.value);
-              if (Number.isFinite(v) && v >= 25 && v <= 280) onBpmChange(v);
-            }}
+            onChange={onBpmChange}
           />
           {timeScale !== 1 && <span className="transport-label">soa a {effectiveBpm}</span>}
           {bpm !== defaultBpm && !tempoDisabled && (
@@ -369,32 +366,23 @@ export const TransportBar: React.FC<TransportBarProps> = ({
               <div className="settings-row is-nested">
                 <label>
                   Somar{' '}
-                  <input
-                    type="number"
-                    className="field number-field"
+                  <NumberField
                     min={1}
                     max={30}
+                    whole
                     value={ramp.stepBpm}
-                    onChange={(e) =>
-                      onRampChange({ ...ramp, stepBpm: Math.max(1, Number(e.target.value) || 1) })
-                    }
+                    onChange={(stepBpm) => onRampChange({ ...ramp, stepBpm })}
                     aria-label="Incremento de BPM por volta"
                   />
                 </label>
                 <label>
                   até{' '}
-                  <input
-                    type="number"
-                    className="field number-field"
+                  <NumberField
                     min={40}
-                    max={260}
+                    max={MAX_BPM}
+                    whole
                     value={ramp.targetBpm}
-                    onChange={(e) =>
-                      onRampChange({
-                        ...ramp,
-                        targetBpm: Math.max(40, Number(e.target.value) || defaultBpm),
-                      })
-                    }
+                    onChange={(targetBpm) => onRampChange({ ...ramp, targetBpm })}
                     aria-label="BPM alvo da rampa"
                   />{' '}
                   BPM

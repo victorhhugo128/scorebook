@@ -9,16 +9,12 @@ const sounds = vi.hoisted(() => ({ online: false, asked: [] as string[], played:
 vi.mock('smplr', () => ({
   Soundfont: class {
     load = sounds.online ? Promise.resolve(this) : Promise.reject(new Error('offline'));
-    constructor(
-      _context: unknown,
-      private options: { instrument: string },
-    ) {
-      sounds.asked.push(options.instrument);
+    group = { regions: [{ sampleName: 'A1', midiPitch: 33 }] };
+    player: { buffers: Record<string, unknown> };
+    constructor(_context: unknown, { instrument }: { instrument: string }) {
+      sounds.asked.push(instrument);
+      this.player = { buffers: { A1: { instrument } } };
     }
-    start({ note }: { note: number }) {
-      sounds.played.push(`${this.options.instrument} ${note}`);
-    }
-    stop() {}
   },
 }));
 
@@ -34,7 +30,7 @@ class FakeParam {
 }
 
 class FakeNode {
-  buffer: ReturnType<typeof createSound> | null = null;
+  buffer: (ReturnType<typeof createSound> & { instrument?: string }) | null = null;
   output: FakeNode | null = null;
   startTime = Infinity;
   gain = new FakeParam();
@@ -54,11 +50,16 @@ class FakeNode {
   }
   start(time: number) {
     this.startTime = time;
+    if (!this.buffer?.instrument) return;
+    const note = 33 + Math.round(12 * Math.log2(this.playbackRate.value));
+    sounds.played.push(`${this.buffer.instrument} ${note}`);
   }
   stop() {}
 }
 
 let clock = 0;
+/** What the sound takes to leave the speakers. */
+let outputLatency = 0;
 let sources: FakeNode[] = [];
 let tick: () => void = () => {};
 
@@ -81,6 +82,7 @@ class FakeAudioContext {
   sampleRate = 100;
   state = 'running';
   destination = new FakeNode();
+  outputLatency = outputLatency;
   get currentTime() {
     return clock;
   }
@@ -137,6 +139,7 @@ function createEngine(callbacks?: ConstructorParameters<typeof AudioEngine>[0]):
 
 beforeEach(() => {
   clock = 0;
+  outputLatency = 0;
   sources = [];
   Object.assign(sounds, { online: false, asked: [], played: [] });
   vi.stubGlobal('window', {
@@ -226,6 +229,41 @@ describe('AudioEngine transport', () => {
     expect(wraps).toEqual([2]);
   });
 
+  it('plays at the exact BPM, also with a ramp on it', () => {
+    const measures: number[] = [];
+    const engine = createEngine();
+    engine.setLoop({ enabled: true, startMeasure: 0, endMeasure: 0 });
+    engine.setRamp({ enabled: true, stepBpm: 5, targetBpm: 120 });
+    engine.setBpm(97.5);
+    engine.onMeasureScheduled = ({ secPerQuarter }) => measures.push(60 / secPerQuarter);
+    engine.play();
+    advanceTo(3);
+    expect(measures.map((bpm) => Number(bpm.toFixed(3)))).toEqual([97.5, 102.5]);
+  });
+
+  it('shows what is heard, and not what is still on its way to the speakers', () => {
+    outputLatency = 0.4;
+    const starts: number[] = [];
+    const engine = createEngine();
+    engine.onMeasureScheduled = ({ startTime }) => starts.push(startTime);
+    engine.play();
+    advanceTo(0.3);
+    expect(engine.getSnapshot()).toMatchObject({ currentMeasureIndex: 0, currentBeat: 0 });
+    advanceTo(4.3);
+    expect(engine.getSnapshot().currentMeasureIndex).toBe(0);
+    expect(engine.getSnapshot().currentBeat).toBeCloseTo(clock - 0.06 - 0.4);
+    // It pauses where the player is hearing it
+    engine.pause();
+    expect(engine.getSnapshot().currentMeasureIndex).toBe(0);
+    engine.stop();
+    engine.play();
+    advanceTo(clock + 4.6);
+    expect(engine.getSnapshot().currentMeasureIndex).toBe(1);
+    // The sound itself is scheduled as always
+    expect(starts[0]).toBeCloseTo(0.06);
+    expect(starts[1]).toBeCloseTo(4.06);
+  });
+
   it('silences the count-in on stop', () => {
     const engine = createEngine();
     engine.setCountIn(true);
@@ -245,15 +283,111 @@ time: 4/4
 tempo: { default: 120, min: 40, max: 240 }
 `;
 
+describe('AudioEngine loop changed while a measure sounds', () => {
+  const six = validateEpartYaml(
+    `${SONG}measures:\n${'  - { notes: "C2/1" }\n'.repeat(6)}`,
+  ).document!;
+  /** At 120 BPM, each measure lasts two seconds. */
+  const SEC = 2;
+  const loopOf = (first: number, last: number) => ({
+    enabled: true,
+    startMeasure: first - 1,
+    endMeasure: last - 1,
+  });
+
+  /** Plays until the middle of a measure counted from the first one that sounds. */
+  function playUntilMiddleOf(count: number, loop: ReturnType<typeof loopOf>, from = loop.startMeasure) {
+    const measures: number[] = [];
+    const wraps: number[] = [];
+    const engine = new AudioEngine({ onLoopWrap: (iteration) => wraps.push(iteration) });
+    engine.setDocument(six);
+    engine.setCountIn(false);
+    engine.setLoop(loop);
+    engine.setRamp({ enabled: true, stepBpm: 10, targetBpm: 240 });
+    engine.onMeasureScheduled = ({ measureIndex }) => measures.push(measureIndex + 1);
+    engine.play(from);
+    advanceTo((count - 0.5) * SEC);
+    return { engine, measures, wraps };
+  }
+
+  it('ends the song when the loop is turned off in its last measure', () => {
+    const { engine, measures, wraps } = playUntilMiddleOf(6, loopOf(1, 6));
+    engine.setLoop({ ...loopOf(1, 6), enabled: false });
+    advanceTo(8 * SEC);
+    expect(measures).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(wraps).toEqual([]);
+    expect(engine.getSnapshot()).toMatchObject({ status: 'stopped', currentBpm: 120 });
+  });
+
+  it('goes on to the next measure when the loop is turned off in the last one of it', () => {
+    const { engine, measures } = playUntilMiddleOf(2, loopOf(2, 3));
+    engine.setLoop({ ...loopOf(2, 3), enabled: false });
+    advanceTo(8 * SEC);
+    expect(measures).toEqual([2, 3, 4, 5, 6]);
+    expect(engine.getStatus()).toBe('stopped');
+  });
+
+  it('goes around when the loop is turned on in the last measure', () => {
+    const { engine, measures, wraps } = playUntilMiddleOf(6, { ...loopOf(1, 6), enabled: false }, 0);
+    engine.setLoop(loopOf(1, 6));
+    advanceTo(6.5 * SEC);
+    expect(measures).toEqual([1, 2, 3, 4, 5, 6, 1]);
+    expect(wraps).toEqual([2]);
+    expect(engine.getSnapshot()).toMatchObject({ status: 'playing', currentBpm: 130 });
+  });
+
+  it('repeats a measure alone from the next time on, without playing the one after it', () => {
+    const { engine, measures } = playUntilMiddleOf(3, loopOf(1, 6));
+    engine.setLoop(loopOf(3, 3));
+    advanceTo(4.5 * SEC);
+    expect(measures).toEqual([1, 2, 3, 3, 3]);
+  });
+
+  it('comes back from outside of the loop without counting a pass', () => {
+    const { engine, measures, wraps } = playUntilMiddleOf(4, loopOf(1, 6));
+    engine.setLoop(loopOf(2, 3));
+    advanceTo(4.5 * SEC);
+    expect(measures).toEqual([1, 2, 3, 4, 2]);
+    expect(wraps).toEqual([]);
+    expect(engine.getSnapshot()).toMatchObject({ loopIteration: 1, currentBpm: 120 });
+    advanceTo(6.2 * SEC);
+    expect(wraps).toEqual([2]);
+  });
+
+  it('takes the pass back when the loop is turned off after it was announced', () => {
+    const { engine, measures, wraps } = playUntilMiddleOf(6, loopOf(1, 6));
+    advanceTo(6 * SEC - 0.25);
+    expect(wraps).toEqual([2]);
+    engine.setLoop({ ...loopOf(1, 6), enabled: false });
+    advanceTo(6 * SEC);
+    expect(engine.getSnapshot()).toMatchObject({ loopIteration: 1, currentBpm: 120 });
+    advanceTo(8 * SEC);
+    expect(measures).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(engine.getStatus()).toBe('stopped');
+  });
+
+  it('tells of a pass in time for the document to be changed for it', () => {
+    const { measures, wraps } = playUntilMiddleOf(1, loopOf(1, 1));
+    advanceTo(SEC - 0.4);
+    expect(wraps).toEqual([]);
+    advanceTo(SEC - 0.25);
+    expect(wraps).toEqual([2]);
+    expect(measures).toEqual([1]);
+  });
+});
+
 describe('AudioEngine notes held across a barline', () => {
   /** Pitch and length in seconds of each note struck during one pass of the loop. */
-  function struck(first: string, second: string, loop?: { from: number; to: number }) {
+  function struck(
+    first: string,
+    second: string,
+    loop?: { from: number; to: number },
+    { song = SONG, voice = 'notes' } = {},
+  ) {
     clock = 0;
     const engine = new AudioEngine();
-    engine.setDocument(
-      validateEpartYaml(`${SONG}measures:\n  - { notes: "${first}" }\n  - { notes: "${second}" }\n`)
-        .document!,
-    );
+    const yaml = `${song}measures:\n  - { ${voice}: "${first}" }\n  - { ${voice}: "${second}" }\n`;
+    engine.setDocument(validateEpartYaml(yaml).document!);
     engine.setCountIn(false);
     if (loop) engine.setLoop({ enabled: true, startMeasure: loop.from, endMeasure: loop.to });
     const strike = vi.spyOn(
@@ -271,6 +405,16 @@ describe('AudioEngine notes held across a barline', () => {
   it('holds the note tied from the measure before instead of striking it again', () => {
     expect(struck('C2/2 G2/2', 'G2/2 C2/2').slice(0, 4)).toEqual([[36, 1], [43, 1], [43, 1], [36, 1]]);
     expect(struck('C2/2 G2/2_', 'G2/2 C2/2').slice(0, 3)).toEqual([[36, 1], [43, 2], [36, 1]]);
+  });
+
+  it('holds it in the left hand of the piano too, whatever the right one does', () => {
+    const piano = { song: SONG.replace('bass_4_eadg', 'piano_88'), voice: 'left' };
+    expect(struck('C2/2 G2/2_', 'G2/2 C2/2', undefined, piano)).toEqual([[36, 1], [43, 2], [36, 1]]);
+    expect(struck('C2/2 G2/2_', 'G2/2 C2/2', { from: 1, to: 1 }, piano)[0]).toEqual([43, 1]);
+    // One hand holds and the other does not
+    const both = { ...piano, voice: 'notes: "E4/1", left' };
+    const notes = struck('C2/1_', 'C2/1', undefined, both);
+    expect(notes).toEqual([[64, 2], [36, 4], [64, 2]]);
   });
 
   it('strikes it when the loop begins on it, and lets it go where the loop ends', () => {
@@ -440,6 +584,21 @@ describe('AudioEngine timbres', () => {
     now = 10 * RETRY_AFTER_MS;
     engine.play();
     expect(sounds.asked).toHaveLength(length);
+  });
+
+  it.each(['stop', 'pause'] as const)('cuts a sampled note that is sounding on %s', async (action) => {
+    const engine = new AudioEngine();
+    sounds.online = true;
+    engine.setDocument(validateEpartYaml(`${SONG}measures:\n  - { notes: "D2/1@A5" }\n`).document!);
+    engine.setCountIn(false);
+    engine.getContext();
+    await settle();
+    engine.play();
+    advanceTo(0.5);
+    const [note] = sources.filter((s) => s.buffer?.instrument);
+    expect(isRoutedToOutput(note)).toBe(true);
+    engine[action]();
+    expect(isRoutedToOutput(note)).toBe(false);
   });
 
   it('does not flood the network while offline', async () => {

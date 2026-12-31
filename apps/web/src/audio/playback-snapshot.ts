@@ -67,7 +67,7 @@ export interface PlaybackState {
   bassEventsOf: (measureIndex: number) => ResolvedNoteEvent[];
   /** Where the music will begin; `isPlaced` when that is a place of its own, and not just a start. */
   idle: { measureIndex: number; beat: number; isPlaced: boolean };
-  /** The clock of the audio context; null before there is one. */
+  /** What is heard now, on the clock of the audio context; null before there is one. */
   now: number | null;
   /** What was scheduled, in order, and the measure that comes after it. */
   spans: readonly MeasureSpan[];
@@ -76,9 +76,9 @@ export interface PlaybackState {
 
 const EPSILON = 1e-4;
 
-/** The measure that sounds now or, before the first one, the one about to. */
+/** The measure that sounds now, the one about to before the first or, after the end, the last. */
 export function currentSpan(spans: readonly MeasureSpan[], now: number): MeasureSpan | undefined {
-  return spans.find((s) => now >= s.startTime && now < s.endTime) ?? spans[0];
+  return spans.find((s) => now < s.endTime) ?? spans.at(-1);
 }
 
 /** Index, in the live document, of the measure that follows the given span. */

@@ -55,7 +55,7 @@ const expectSecond = () => expectOpen('Segundo', ['5', '7'], '120');
 beforeEach(async () => {
   // The settings, the practice and the studies that the last test left
   fs.rmSync(path.join(app.dataDir, 'progress.json'), { force: true });
-  for (const id of ['curto', 'longo']) fs.rmSync(studyFile(id), { force: true });
+  for (const id of ['curto', 'longo', 'editado']) fs.rmSync(studyFile(id), { force: true });
   crashes = [];
   page = await openPage(app, crashes);
   page.setDefaultTimeout(8000);
@@ -124,6 +124,18 @@ describe('changing studies', () => {
     await expect
       .poll(() => page.locator('.fretboard-status').textContent(), { timeout: 8000 })
       .toMatch(/^D2, casa 5 da corda A/);
+  });
+
+  it('begins the new study with its count-in after the last one was only paused', async () => {
+    await page.keyboard.press('Shift+Space');
+    await expectPosition(page, /^2 \/ 3/);
+    // Without a player there, the library pauses the music
+    await link('Biblioteca').click();
+    await page.getByRole('link', { name: /^Segundo/ }).click();
+    await expectSecond();
+    await expectStopped(page);
+    await playButton(page).click();
+    await expectPosition(page, /^Contagem/);
   });
 
   it('keeps the tempo, the loop and the mixer of each one', async () => {
@@ -220,5 +232,42 @@ describe('changing studies', () => {
     await page.getByRole('region', { name: 'Revisar notas' }).waitFor();
     // What was played counts as practice
     await page.locator('.workspace-main').getByText(/^Praticado hoje/).waitFor();
+  });
+});
+
+describe('editing the open study', () => {
+  const NOTES = ['E1/1@E0', 'G1/1@E3', 'A1/1@E5', 'G1/1@E3'];
+  const edited = (notes: string[]) => bassStudy('Editado', 100, notes);
+
+  beforeEach(async () => {
+    fs.writeFileSync(studyFile('editado'), edited(NOTES));
+    await link('Biblioteca').click();
+    await page.getByRole('link', { name: /^Editado/ }).click();
+    await expectOpen('Editado', ['0', '3', '5', '3'], '100');
+  });
+
+  it('pauses the music, which goes on from the same place', async () => {
+    await page.keyboard.press('Shift+Space');
+    await expectPosition(page, /^2 \/ 4/);
+    fs.writeFileSync(studyFile('editado'), edited([...NOTES.slice(0, 3), 'D2/1@A5']));
+    await expect.poll(frets, { timeout: 8000 }).toEqual(['0', '3', '5', '5']);
+    await playButton(page).waitFor();
+    const place = (await position(page).textContent())!;
+    expect(place).toMatch(/^[23] \/ 4$/);
+    await playButton(page).click();
+    await pauseButton(page).waitFor();
+    expect(await position(page).textContent()).toBe(place);
+  });
+
+  it('begins from the start again after the file could not be read', async () => {
+    await page.keyboard.press('Shift+Space');
+    await expectPosition(page, /^2 \/ 4/);
+    await page.keyboard.press('Space');
+    fs.writeFileSync(studyFile('editado'), edited(['E1/3@E0']));
+    await expect.poll(() => playButton(page).isDisabled(), { timeout: 8000 }).toBe(true);
+    fs.writeFileSync(studyFile('editado'), edited(NOTES));
+    await expectOpen('Editado', ['0', '3', '5', '3'], '100');
+    await expectStopped(page);
+    await expectPosition(page, '1 / 4');
   });
 });

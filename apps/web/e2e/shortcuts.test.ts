@@ -196,6 +196,14 @@ describe('keyboard shortcuts', () => {
     await expectSettings({});
   });
 
+  it('are heard after a slider was moved with the mouse', async () => {
+    await page.getByLabel('Controle de BPM').click();
+    await press('m');
+    await expect.poll(async () => (await settings()).mixer).toBe('MixerMudo: Baixo');
+    await press('Space');
+    await pauseButton(page).waitFor();
+  });
+
   it('do nothing in the pages without a player', async () => {
     await page.getByRole('link', { name: 'Biblioteca' }).click();
     await page.getByRole('heading', { name: 'Biblioteca' }).waitFor();
@@ -258,6 +266,13 @@ describe('keyboard shortcuts', () => {
     await button('Desfazer').click({ trial: true });
     await press('Control+z');
     await expect.poll(saved, { timeout: 10_000 }).toEqual(NOTES);
+    // Also after the tempo was changed with the mouse
+    await pressAndExpect('Delete', 'D2/4@A5 r D2@A5 A1@E5');
+    await page.getByLabel('Controle de BPM').click();
+    await button('Desfazer').click({ trial: true });
+    await press('Control+z');
+    await expect.poll(saved, { timeout: 10_000 }).toEqual(NOTES);
+    await page.getByTitle('Voltar para 120 BPM').click();
     // Not even with the review open do the others stop working
     await press('m');
     await expectSettings({ mixer: 'MixerMudo: Baixo' });

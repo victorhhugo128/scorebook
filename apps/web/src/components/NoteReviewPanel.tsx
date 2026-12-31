@@ -290,7 +290,8 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.altKey || e.repeat || e.defaultPrevented) return;
       const target = e.target as HTMLElement | null;
-      if (target?.closest('input, textarea, [contenteditable="true"]')) return;
+      const typed = 'input:not([type="range"], [type="checkbox"]), textarea, [contenteditable="true"]';
+      if (target?.closest(typed)) return;
 
       if (e.ctrlKey || e.metaKey) {
         if (e.shiftKey) return;
@@ -312,8 +313,8 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
         return;
       }
 
-      // These keys already do something in lists and in other panels, and Enter does in buttons
-      if (target?.closest('select')) return;
+      // These keys already do something in lists, sliders and other panels, and Enter does in buttons
+      if (target?.closest('select, input')) return;
       if (target?.closest('[role="dialog"]') && !panelRef.current?.contains(target)) return;
       if (e.key === 'Enter' && target?.closest('button, summary, a')) return;
       if (dropMeasures && e.shiftKey && (e.key === 'Delete' || e.key === 'Backspace')) {

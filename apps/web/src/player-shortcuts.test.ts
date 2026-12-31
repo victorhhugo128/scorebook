@@ -67,7 +67,9 @@ function press(
 
 const NOTHING = { asked: [], taken: false };
 const ONLY_TAKEN = { asked: [], taken: true };
-const on = (tagName: string) => ({ target: { tagName } as unknown as EventTarget });
+const on = (tagName: string, type?: string) => ({
+  target: { tagName, type } as unknown as EventTarget,
+});
 
 describe('shortcuts of the player', () => {
   it('play and pause, skipping the count-in only to begin', () => {
@@ -102,12 +104,19 @@ describe('shortcuts of the player', () => {
   it('exist only in their place, once for each time the key goes down', () => {
     expect(press('g')).toEqual(NOTHING);
     expect(press('G', { inLab: true }).asked).toEqual([['generate']]);
-    expect(press('g', { inLab: true }, { repeat: true })).toEqual(NOTHING);
+    expect(press('g', { inLab: true }, { repeat: true })).toEqual(ONLY_TAKEN);
     expect(press('a')).toEqual(NOTHING);
     expect(press('a', { assessment: {} }).asked).toEqual([['start']]);
     expect(press('a', { assessment: { isBusy: true } }).asked).toEqual([['end']]);
     expect(press('a', { assessment: { phase: 'opening' } })).toEqual(ONLY_TAKEN);
-    // The others do go on while they are held
+  });
+
+  it('do not switch back and forth while the key is held, nor let the page scroll', () => {
+    for (const key of [' ', 'h', 'd', 'c', 'l', 'm']) {
+      expect(press(key, {}, { repeat: true })).toEqual(ONLY_TAKEN);
+    }
+    expect(press(' ', {}, { repeat: true, shiftKey: true })).toEqual(ONLY_TAKEN);
+    // The tempo does go on while its keys are held
     expect(press(']', {}, { repeat: true }).asked).toEqual([['bpm', 105]]);
   });
 
@@ -119,6 +128,18 @@ describe('shortcuts of the player', () => {
     expect(press('m', {}, on('BUTTON')).taken).toBe(true);
     for (const held of ['ctrlKey', 'metaKey', 'altKey']) {
       expect(press('c', {}, { [held]: true })).toEqual(NOTHING);
+    }
+  });
+
+  it('are heard on a slider, and on a checkbox only the ones it has no use for', () => {
+    for (const type of ['range', 'checkbox']) {
+      expect(press('m', {}, on('INPUT', type)).asked).toHaveLength(1);
+    }
+    expect(press(' ', {}, on('INPUT', 'range')).asked).toEqual([['toggle']]);
+    expect(press(' ', {}, on('INPUT', 'checkbox'))).toEqual(NOTHING);
+    for (const type of ['number', 'text']) {
+      expect(press('m', {}, on('INPUT', type))).toEqual(NOTHING);
+      expect(press(' ', {}, on('INPUT', type))).toEqual(NOTHING);
     }
   });
 
