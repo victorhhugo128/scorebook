@@ -6,7 +6,6 @@ import {
   linkInto,
   recordedMeasure,
   type BackingTrackEvents,
-  type ChordSegment,
   type CompInstrument,
   type EpartDocument,
   type EventLink,
@@ -17,10 +16,19 @@ import {
   type TimeScaleMultiplier,
 } from '@epart/core';
 import { DrumSynth, replaceVoiceBus } from './DrumSynth';
+import {
+  currentSpan,
+  measureAfter,
+  takeSnapshot,
+  type LoopConfig,
+  type MeasureSpan,
+  type PlaybackSnapshot,
+  type PlaybackStatus,
+} from './playback-snapshot';
 import { boostFor, peaksOf, usualPeak } from '../recording-preview';
 import { stretch } from './time-stretch';
 
-export type PlaybackStatus = 'stopped' | 'playing' | 'paused';
+export type { LoopConfig, PlaybackSnapshot, PlaybackStatus };
 
 export interface MixerState {
   bass: number;
@@ -34,38 +42,10 @@ export interface MixerState {
   muteRecording: boolean;
 }
 
-export interface LoopConfig {
-  enabled: boolean;
-  startMeasure: number; // 0-based inclusive
-  endMeasure: number;   // 0-based inclusive
-}
-
 export interface RampConfig {
   enabled: boolean;
   stepBpm: number;
   targetBpm: number;
-}
-
-export interface PlaybackSnapshot {
-  status: PlaybackStatus;
-  isCountingIn: boolean;
-  countInBeat: number; // 1-based beat during count-in, 0 otherwise
-  currentMeasureIndex: number;
-  currentBeat: number;
-  activeEventId: string | null;
-  activeEvent: ResolvedNoteEvent | null;
-  /** What the left hand is playing, on two-staff instruments. */
-  activeLeftEvent: ResolvedNoteEvent | null;
-  nextEvent: ResolvedNoteEvent | null;
-  activeChord?: ChordSegment;
-  nextChord?: ChordSegment;
-  /** True during the last beat before a chord change, for fretboard ghost-root anticipation. */
-  isApproachingNextChord: boolean;
-  currentBpm: number;
-  effectiveBpm: number;
-  timeScale: TimeScaleMultiplier;
-  loopIteration: number;
-  soundfontStatus: 'idle' | 'loading' | 'ready' | 'fallback';
 }
 
 /** A measure about to sound, on the clock of the audio context. */
@@ -81,23 +61,6 @@ export interface PlayOptions {
   forceCountIn?: boolean;
   /** Stops at the end of the loop instead of going around. */
   once?: boolean;
-}
-
-interface ScheduledMeasureSpan {
-  /** Document and bass line this measure was scheduled from (may differ from the live ones after a swap). */
-  doc: EpartDocument;
-  bassEvents: ResolvedNoteEvent[];
-  isCountIn: boolean;
-  measureIndex: number;
-  startTime: number;
-  endTime: number;
-  quarterBeats: number;
-  /** Where in the measure the music began, when it began in the middle of it. */
-  fromBeat: number;
-  bpm: number;
-  effectiveBpm: number;
-  timeScale: TimeScaleMultiplier;
-  loopIteration: number;
 }
 
 /** A real bass is brighter than the one that plays the tab, and covers it at the same level. */
@@ -221,7 +184,7 @@ export class AudioEngine {
   private leadSilenced = false;
   /** Last automatic tempo step, undone when the pass that triggered it is replayed. */
   private lastRampStep: { from: number; to: number } | null = null;
-  private spans: ScheduledMeasureSpan[] = [];
+  private spans: MeasureSpan[] = [];
 
   // Last paused/stopped position for display & resume
   private idleMeasureIndex = 0;
@@ -620,7 +583,7 @@ export class AudioEngine {
     if (span && (span.doc !== this.doc || (closesLoop && !this.loopWrapPending))) {
       // Listeners were already told about the new pass (and may have replaced the document),
       // so resume from its first measure
-      this.idleMeasureIndex = this.getUpcomingMeasureIndex(span);
+      this.idleMeasureIndex = measureAfter(this.spans, span, this.nextMeasureIndex);
       this.idleBeat = 0;
     } else {
       const snap = this.getSnapshot();
@@ -1297,400 +1260,30 @@ export class AudioEngine {
     });
   }
 
-  private findUpcomingChord(
-    measureIndex: number,
-    activeChord?: ChordSegment,
-  ): ChordSegment | undefined {
-    if (!this.doc || this.doc.measures.length === 0) return undefined;
-    const measure = this.doc.measures[measureIndex];
-    if (measure && activeChord) {
-      const idx = measure.chords.indexOf(activeChord);
-      if (idx >= 0 && idx + 1 < measure.chords.length) {
-        return measure.chords[idx + 1];
-      }
-    }
-
-    const startBound = this.loop.enabled ? this.loop.startMeasure : 0;
-    const endBound = this.loop.enabled
-      ? Math.min(this.loop.endMeasure, this.doc.measures.length - 1)
-      : this.doc.measures.length - 1;
-
-    const spanLen = Math.max(1, endBound - startBound + 1);
-    for (let step = 1; step <= spanLen; step++) {
-      const nextIdx =
-        measureIndex + step <= endBound
-          ? measureIndex + step
-          : startBound + ((measureIndex + step - startBound) % spanLen);
-      const m = this.doc.measures[nextIdx];
-      if (m && m.chords.length > 0) {
-        return m.chords[0];
-      }
-    }
-    return undefined;
+  private findCurrentSpan(): MeasureSpan | undefined {
+    return this.ctx ? currentSpan(this.spans, this.ctx.currentTime) : undefined;
   }
 
-  private findCurrentSpan(): ScheduledMeasureSpan | undefined {
-    if (!this.ctx) return undefined;
-    const now = this.ctx.currentTime;
-    return this.spans.find((s) => now >= s.startTime && now < s.endTime) ?? this.spans[0];
-  }
-
-  /** Index, in the live document, of the measure that follows the given span. */
-  private getUpcomingMeasureIndex(span: ScheduledMeasureSpan): number {
-    return this.spans[this.spans.indexOf(span) + 1]?.measureIndex ?? this.nextMeasureIndex;
-  }
-
+  /** Where the music is now. */
   public getSnapshot(): PlaybackSnapshot {
-    const effectiveBpm = Math.round(this.getEffectiveBpm());
-    if (!this.doc) {
-      return {
-        status: this.status,
-        isCountingIn: false,
-        countInBeat: 0,
-        currentMeasureIndex: 0,
-        currentBeat: 0,
-        activeEventId: null,
-        activeEvent: null,
-        activeLeftEvent: null,
-        nextEvent: null,
-        activeChord: undefined,
-        nextChord: undefined,
-        isApproachingNextChord: false,
-        currentBpm: this.bpm,
-        effectiveBpm,
-        timeScale: this.timeScale,
-        loopIteration: this.loopIteration,
-        soundfontStatus: this.soundfontStatus,
-      };
-    }
-
-    if (this.status !== 'playing' || !this.ctx) {
-      const mIdx = Math.max(0, Math.min(this.doc.measures.length - 1, this.idleMeasureIndex));
-      const measure = this.doc.measures[mIdx];
-      const activeChord = findActiveChord(measure?.chords ?? [], this.idleBeat);
-      const nextChord = this.findUpcomingChord(mIdx, activeChord);
-      const bassEvents = this.getMeasureBassEvents(mIdx);
-      const isPlaced = this.status === 'paused' || this.cue !== null;
-      const activeEvent = isPlaced ? findActiveEvent(bassEvents, this.idleBeat) : null;
-      const nextEvent = findNextPlayableNoteEvent(
-        this.doc,
-        (idx) => this.getMeasureBassEvents(idx),
-        mIdx,
-        this.idleBeat,
-        activeEvent,
-        this.loop,
-        { isBeforeMeasureStart: !isPlaced },
-      );
-      return {
-        status: this.status,
-        isCountingIn: false,
-        countInBeat: 0,
-        currentMeasureIndex: mIdx,
-        currentBeat: this.idleBeat,
-        activeEventId: activeEvent?.id ?? null,
-        activeEvent,
-        activeLeftEvent: isPlaced
-          ? findActiveEvent(measure?.leftEvents ?? [], this.idleBeat)
-          : null,
-        nextEvent,
-        activeChord,
-        nextChord,
-        isApproachingNextChord: false,
-        currentBpm: this.bpm,
-        effectiveBpm,
-        timeScale: this.timeScale,
-        loopIteration: this.loopIteration,
-        soundfontStatus: this.soundfontStatus,
-      };
-    }
-
-    const now = this.ctx.currentTime;
-    const span = this.findCurrentSpan();
-
-    if (!span) {
-      const mIdx = this.nextMeasureIndex;
-      const measure = this.doc.measures[mIdx];
-      const activeChord = measure?.chords[0];
-      const nextEvent = findNextPlayableNoteEvent(
-        this.doc,
-        (idx) => this.getMeasureBassEvents(idx),
-        mIdx,
-        0,
-        null,
-        this.loop,
-        { isBeforeMeasureStart: true },
-      );
-      return {
-        status: this.status,
-        isCountingIn: false,
-        countInBeat: 0,
-        currentMeasureIndex: mIdx,
-        currentBeat: 0,
-        activeEventId: null,
-        activeEvent: null,
-        activeLeftEvent: null,
-        nextEvent,
-        activeChord,
-        nextChord: this.findUpcomingChord(mIdx, activeChord),
-        isApproachingNextChord: false,
-        currentBpm: this.bpm,
-        effectiveBpm,
-        timeScale: this.timeScale,
-        loopIteration: this.loopIteration,
-        soundfontStatus: this.soundfontStatus,
-      };
-    }
-
-    const elapsedSec = Math.max(0, now - span.startTime);
-    const beatInMeasure = Math.min(
-      span.quarterBeats - 0.0001,
-      Math.max(span.fromBeat, elapsedSec * (span.effectiveBpm / 60)),
-    );
-
-    if (span.isCountIn) {
-      const beatNum = Math.floor(beatInMeasure / this.doc.time.beatUnitQuarter) + 1;
-      const upcomingMeasure = this.doc.measures[span.measureIndex];
-      const activeChord = upcomingMeasure?.chords[0];
-      const nextEvent = findNextPlayableNoteEvent(
-        this.doc,
-        (idx) => this.getMeasureBassEvents(idx),
-        span.measureIndex,
-        0,
-        null,
-        this.loop,
-        { isBeforeMeasureStart: true },
-      );
-      return {
-        status: this.status,
-        isCountingIn: true,
-        countInBeat: Math.max(1, Math.min(this.doc.time.numerator, beatNum)),
-        currentMeasureIndex: span.measureIndex,
-        currentBeat: 0,
-        activeEventId: null,
-        activeEvent: null,
-        activeLeftEvent: null,
-        nextEvent,
-        activeChord,
-        nextChord: this.findUpcomingChord(span.measureIndex, activeChord),
-        isApproachingNextChord: true,
-        currentBpm: span.bpm,
-        effectiveBpm: Math.round(span.effectiveBpm),
-        timeScale: span.timeScale,
-        loopIteration: span.loopIteration,
-        soundfontStatus: this.soundfontStatus,
-      };
-    }
-
-    // After a live document swap the sounding measure still comes from the previous document
-    const isStaleSpan = span.doc !== this.doc;
-    const upcomingIndex = isStaleSpan ? this.getUpcomingMeasureIndex(span) : span.measureIndex;
-    const chords = span.doc.measures[span.measureIndex]?.chords ?? [];
-    const bassEvents = isStaleSpan
-      ? span.bassEvents
-      : this.getMeasureBassEvents(span.measureIndex);
-    const activeEvent = findActiveEvent(bassEvents, beatInMeasure);
-    const nextEvent = findNextPlayableNoteEvent(
-      this.doc,
-      (idx) => this.getMeasureBassEvents(idx),
-      upcomingIndex,
-      isStaleSpan ? 0 : beatInMeasure,
-      isStaleSpan ? null : activeEvent,
-      this.loop,
-      { isBeforeMeasureStart: isStaleSpan },
-    );
-    const activeChord = findActiveChord(chords, beatInMeasure);
-    const nextChord = isStaleSpan
-      ? (chords[activeChord ? chords.indexOf(activeChord) + 1 : 0] ??
-        this.doc.measures[upcomingIndex]?.chords[0])
-      : this.findUpcomingChord(span.measureIndex, activeChord);
-
-    let isApproachingNextChord = false;
-    if (activeChord && nextChord && nextChord.symbol !== activeChord.symbol) {
-      const chordEndBeat = activeChord.startBeat + activeChord.durationBeats;
-      const anticipationWindow = Math.min(1.0, activeChord.durationBeats * 0.4);
-      isApproachingNextChord = beatInMeasure >= chordEndBeat - anticipationWindow - EPSILON;
-    }
-
-    return {
+    return takeSnapshot({
       status: this.status,
-      isCountingIn: false,
-      countInBeat: 0,
-      currentMeasureIndex: span.measureIndex,
-      currentBeat: beatInMeasure,
-      activeEventId: activeEvent?.id ?? null,
-      activeEvent,
-      activeLeftEvent: findActiveEvent(
-        span.doc.measures[span.measureIndex]?.leftEvents ?? [],
-        beatInMeasure,
-      ),
-      nextEvent,
-      activeChord,
-      nextChord,
-      isApproachingNextChord,
-      currentBpm: span.bpm,
-      effectiveBpm: Math.round(span.effectiveBpm),
-      timeScale: span.timeScale,
-      loopIteration: span.loopIteration,
+      doc: this.doc,
+      loop: this.loop,
+      bpm: this.bpm,
+      effectiveBpm: this.getEffectiveBpm(),
+      timeScale: this.timeScale,
+      loopIteration: this.loopIteration,
       soundfontStatus: this.soundfontStatus,
-    };
+      bassEventsOf: (measureIndex) => this.getMeasureBassEvents(measureIndex),
+      idle: {
+        measureIndex: this.idleMeasureIndex,
+        beat: this.idleBeat,
+        isPlaced: this.status === 'paused' || this.cue !== null,
+      },
+      now: this.ctx?.currentTime ?? null,
+      spans: this.spans,
+      nextMeasureIndex: this.nextMeasureIndex,
+    });
   }
-}
-
-function isPlayableNote(ev: ResolvedNoteEvent): boolean {
-  return ev.kind === 'note' && ev.midi !== undefined;
-}
-
-/**
- * Finds the next bass note to be attacked on the fretboard, skipping rests,
- * ghost notes, and tied continuations of the currently sustained note, while
- * respecting loop bounds across measures.
- */
-export function findNextPlayableNoteEvent(
-  doc: EpartDocument,
-  getMeasureEvents: (measureIndex: number) => ResolvedNoteEvent[],
-  measureIndex: number,
-  beat: number,
-  activeEvent: ResolvedNoteEvent | null,
-  loop: LoopConfig,
-  options?: { isBeforeMeasureStart?: boolean },
-): ResolvedNoteEvent | null {
-  const totalMeasures = doc.measures.length;
-  if (totalMeasures === 0) return null;
-
-  const safeMeasureIdx = Math.max(0, Math.min(totalMeasures - 1, measureIndex));
-  const currentEvents = getMeasureEvents(safeMeasureIdx);
-
-  let carriesTieAcrossBarline = false;
-  let tiedMidi: number | undefined;
-
-  if (options?.isBeforeMeasureStart) {
-    for (const ev of currentEvents) {
-      if (isPlayableNote(ev)) return ev;
-    }
-  } else if (activeEvent) {
-    const activeIdx = currentEvents.findIndex((e) => e.id === activeEvent.id);
-    if (activeIdx >= 0) {
-      let cursor = activeIdx;
-      if (activeEvent.kind === 'note' && activeEvent.midi !== undefined) {
-        while (
-          currentEvents[cursor].tie &&
-          cursor + 1 < currentEvents.length &&
-          currentEvents[cursor + 1].kind === 'note' &&
-          currentEvents[cursor + 1].midi === activeEvent.midi
-        ) {
-          cursor += 1;
-        }
-        if (cursor === currentEvents.length - 1 && currentEvents[cursor].tie) {
-          carriesTieAcrossBarline = true;
-          tiedMidi = activeEvent.midi;
-        }
-      }
-
-      for (let i = cursor + 1; i < currentEvents.length; i++) {
-        if (isPlayableNote(currentEvents[i])) {
-          return currentEvents[i];
-        }
-      }
-    }
-  } else {
-    for (const ev of currentEvents) {
-      if (ev.startBeat >= beat - EPSILON && isPlayableNote(ev)) {
-        return ev;
-      }
-    }
-  }
-
-  // Scan subsequent measures respecting loop boundaries
-  const candidateMeasures: number[] = [];
-  if (loop.enabled) {
-    const startBound = Math.max(0, Math.min(totalMeasures - 1, loop.startMeasure));
-    const endBound = Math.max(startBound, Math.min(totalMeasures - 1, loop.endMeasure));
-    if (safeMeasureIdx >= startBound && safeMeasureIdx <= endBound) {
-      const spanLen = endBound - startBound + 1;
-      for (let step = 1; step <= spanLen; step++) {
-        const nextIdx =
-          safeMeasureIdx + step <= endBound
-            ? safeMeasureIdx + step
-            : startBound + ((safeMeasureIdx + step - startBound) % spanLen);
-        candidateMeasures.push(nextIdx);
-      }
-    } else {
-      for (let idx = safeMeasureIdx + 1; idx < totalMeasures; idx++) {
-        candidateMeasures.push(idx);
-      }
-    }
-  } else {
-    for (let idx = safeMeasureIdx + 1; idx < totalMeasures; idx++) {
-      candidateMeasures.push(idx);
-    }
-  }
-
-  for (const nextIdx of candidateMeasures) {
-    const evts = getMeasureEvents(nextIdx);
-    if (evts.length === 0) {
-      carriesTieAcrossBarline = false;
-      continue;
-    }
-
-    let startIdx = 0;
-    if (
-      carriesTieAcrossBarline &&
-      tiedMidi !== undefined &&
-      evts[0].kind === 'note' &&
-      evts[0].midi === tiedMidi
-    ) {
-      let cursor = 0;
-      while (
-        evts[cursor].tie &&
-        cursor + 1 < evts.length &&
-        evts[cursor + 1].kind === 'note' &&
-        evts[cursor + 1].midi === tiedMidi
-      ) {
-        cursor += 1;
-      }
-      carriesTieAcrossBarline = cursor === evts.length - 1 && evts[cursor].tie;
-      startIdx = cursor + 1;
-    } else {
-      carriesTieAcrossBarline = false;
-    }
-
-    for (let i = startIdx; i < evts.length; i++) {
-      if (isPlayableNote(evts[i])) {
-        return evts[i];
-      }
-    }
-  }
-
-  return null;
-}
-
-function findActiveEvent(
-  events: ResolvedNoteEvent[],
-  beat: number,
-): ResolvedNoteEvent | null {
-  for (const ev of events) {
-    if (
-      beat >= ev.startBeat - EPSILON &&
-      beat < ev.startBeat + ev.durationBeats - EPSILON
-    ) {
-      return ev;
-    }
-  }
-  return null;
-}
-
-function findActiveChord(
-  chords: ChordSegment[],
-  beat: number,
-): ChordSegment | undefined {
-  if (chords.length === 0) return undefined;
-  for (const seg of chords) {
-    if (
-      beat >= seg.startBeat - EPSILON &&
-      beat < seg.startBeat + seg.durationBeats - EPSILON
-    ) {
-      return seg;
-    }
-  }
-  return chords[chords.length - 1];
 }

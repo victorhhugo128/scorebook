@@ -1,5 +1,5 @@
 import type { ChordSegment, EpartDocument } from '@epart/core';
-import type { PlaybackSnapshot } from './audio/AudioEngine';
+import type { PlaybackSnapshot } from './audio/playback-snapshot';
 
 /**
  * Where the music is, kept outside React: it changes on every frame, and only the components that

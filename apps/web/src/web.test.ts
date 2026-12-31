@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { PROGRESSION_PRESETS, validateEpartYaml } from '@epart/core';
-import { findNextPlayableNoteEvent } from './audio/AudioEngine';
+import { findNextPlayableNoteEvent } from './audio/playback-snapshot';
 import {
   advanceOnLoop,
   buildLabDocument,

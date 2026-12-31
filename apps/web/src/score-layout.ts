@@ -6,7 +6,7 @@ import {
   type ResolvedMeasure,
   type ResolvedNoteEvent,
 } from '@epart/core';
-import type { PlaybackSnapshot } from './audio/AudioEngine';
+import type { PlaybackSnapshot } from './audio/playback-snapshot';
 import type { ScaffoldingSettings } from './types/studies';
 
 export interface PlacedMeasure {

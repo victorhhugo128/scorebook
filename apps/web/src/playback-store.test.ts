@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { validateEpartYaml } from '@epart/core';
-import type { PlaybackSnapshot } from './audio/AudioEngine';
+import type { PlaybackSnapshot } from './audio/playback-snapshot';
 import { activeChordIn, createPlaybackStore, inMeasure, type PlaybackSelector } from './playback-store';
 
 const STOPPED: PlaybackSnapshot = {
