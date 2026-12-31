@@ -6,7 +6,7 @@ import type { ChordSegment, VoicingNote } from './types.js';
 export interface ChordChange {
   /** The bass of each one, or null when it is the same. */
   bass: readonly [from: string, to: string] | null;
-  /** The notes of the comping, whatever their octave, from the lowest up. */
+  /** The notes of the comping, from the lowest up. */
   comping: {
     /** Each note that goes to another, by the shortest way. */
     moved: Array<readonly [from: string, to: string]>;
@@ -14,6 +14,8 @@ export interface ChordChange {
     left: string[];
     entered: string[];
     kept: string[];
+    /** Also in both chords, but in another octave. */
+    shifted: string[];
     /** Not even the octaves change. */
     isSame: boolean;
   };
@@ -55,6 +57,8 @@ export function chordChange(from: PlayedChord, to: PlayedChord): ChordChange {
   const gone = before.filter((note) => !isIn(after)(note));
   const fresh = after.filter((note) => !isIn(before)(note));
   const { pairs } = pairUp(gone, fresh);
+  const shared = before.filter(isIn(after));
+  const isStill = ({ midi }: VoicingNote) => after.some((note) => note.midi === midi);
 
   const [bassBefore, bassAfter] = [bassOf(from), bassOf(to)];
   return {
@@ -63,7 +67,8 @@ export function chordChange(from: PlayedChord, to: PlayedChord): ChordChange {
       moved: pairs.map(([a, b]) => [a.pitch, b.pitch] as const),
       left: gone.filter((note) => !pairs.some(([a]) => a === note)).map(({ pitch }) => pitch),
       entered: fresh.filter((note) => !pairs.some(([, b]) => b === note)).map(({ pitch }) => pitch),
-      kept: before.filter(isIn(after)).map(({ pitch }) => pitch),
+      kept: shared.filter(isStill).map(({ pitch }) => pitch),
+      shifted: shared.filter((note) => !isStill(note)).map(({ pitch }) => pitch),
       isSame:
         before.length === after.length && before.every(({ midi }, i) => midi === after[i].midi),
     },

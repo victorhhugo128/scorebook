@@ -35,7 +35,7 @@ export function changeText({ bass, comping }: ChordChange, hasComping: boolean):
   const bassText = `Baixo: ${bass ? bass.map(noteName).join(' → ') : 'o mesmo'}.`;
   if (!hasComping) return bassText;
 
-  const { moved, left, entered, kept } = comping;
+  const { moved, left, entered, kept, shifted } = comping;
   const changes = [
     ...moved.map((pair) => pair.map(noteName).join(' → ')),
     ...(left.length > 0 ? [`${left.length > 1 ? 'saem' : 'sai'} ${list(left)}`] : []),
@@ -44,6 +44,11 @@ export function changeText({ bass, comping }: ChordChange, hasComping: boolean):
   if (changes.length === 0) {
     return `${bassText} Cama: ${comping.isSame ? 'igual' : 'as mesmas notas, em outra ordem'}.`;
   }
-  const stay = kept.length > 0 ? `; ${kept.length > 1 ? 'ficam' : 'fica'} ${list(kept)}` : '';
-  return `${bassText} Cama: ${changes.join(', ')}${stay}.`;
+  const others = [
+    ...(kept.length > 0 ? [`${kept.length > 1 ? 'ficam' : 'fica'} ${list(kept)}`] : []),
+    ...(shifted.length > 0
+      ? [`${list(shifted)} ${shifted.length > 1 ? 'mudam' : 'muda'} de oitava`]
+      : []),
+  ];
+  return `${bassText} Cama: ${[changes.join(', '), ...others].join('; ')}.`;
 }
