@@ -33,7 +33,7 @@ import {
 } from '@epart/core';
 import { findTriplets, type DrawnNotes } from './score-layout';
 import { arcOver, drawLink, linkLetter, type LinkEnds } from './score-links';
-import { getIntervalColor, type ThemeTokens } from './theme';
+import { getIntervalColor, PRINT_THEME, type ThemeTokens } from './theme';
 import type { ScaffoldingSettings } from './types/studies';
 
 /** What a drawing takes from the measures beside it. */
@@ -67,9 +67,8 @@ export interface MeasureDrawing {
 type Clef = 'bass' | 'treble';
 type DrawnNote = StaveNote | TabNote;
 
-/** What each step of a drawing needs. */
-interface Sheet extends MeasureDrawing {
-  context: RenderContext;
+/** What the staves and the notes are made from, before anything is drawn. */
+interface Plan extends MeasureDrawing {
   /** The clef of the upper staff, or of the only one. */
   mainClef: Clef;
   keySignature: string | null;
@@ -78,11 +77,23 @@ interface Sheet extends MeasureDrawing {
   tabY: number;
 }
 
+/** What each step of a drawing needs. */
+interface Sheet extends Plan {
+  context: RenderContext;
+}
+
 interface Staves {
   main: Stave | null;
   /** The left hand, on two-staff instruments. */
   left: Stave | null;
   tab: TabStave | null;
+}
+
+/** The music of a measure: what is on each of its staves. */
+interface Parts {
+  main: Part<Stave, StaveNote> | null;
+  left: Part<Stave, StaveNote> | null;
+  tab: Part<TabStave, TabNote> | null;
 }
 
 /** A line of music on one of the staves; its notes are in the order of its events. */
@@ -96,6 +107,10 @@ interface Part<S extends Stave = Stave, N extends DrawnNote = DrawnNote> {
 }
 
 const STAFF_HEIGHT = 106;
+/** Between the last note and the barline. */
+const ROOM_AFTER_NOTES = 18;
+/** Added to each column of notes, which would touch the next one if they only just fitted. */
+const ROOM_BETWEEN_NOTES = 3;
 const TAB_LINE_GAP = 13;
 
 const KEY_SIGNATURE_ACCIDENTALS: Record<string, Record<string, '#' | 'b'>> = {
@@ -236,45 +251,27 @@ export function neighborsOf(document: EpartDocument, measureIndex: number): Meas
  */
 export function drawMeasure(host: HTMLDivElement, drawing: MeasureDrawing): DrawnNotes | null {
   host.innerHTML = '';
-  const { measure, neighbors, time, songKey, instrument, width, theme } = drawing;
-  const showTab = drawing.layers.showTab && instrument.strings.length > 0;
-  const layers = { ...drawing.layers, showTab };
-  if (!layers.showScore && !showTab) return null;
+  const plan = planOf(drawing);
+  const { measure, neighbors, instrument, width, layers, theme } = plan;
+  if (!layers.showScore && !layers.showTab) return null;
 
-  // Treble parts carry chords and high notes, which need room above the staff
-  const headroom = layers.showScore && instrument.clef !== 'bass' ? 20 : 0;
   const renderer = new Renderer(host, Renderer.Backends.SVG);
-  renderer.resize(width, heightOfDrawing(instrument, layers, headroom));
+  renderer.resize(width, heightOfDrawing(plan));
   const context = renderer.getContext();
   context.setFont('Inter', 11, '600');
   context.setStrokeStyle(theme.score.noteStroke);
   context.setFillStyle(theme.score.noteFill);
   context.setBackgroundFillStyle(theme.score.bg);
 
-  const scoreY = 4 + headroom;
-  const sheet: Sheet = {
-    ...drawing,
-    layers,
-    context,
-    mainClef: instrument.clef === 'grand' ? 'treble' : instrument.clef,
-    keySignature: normalizeKeyForVexFlow(songKey),
-    scoreY,
-    tabY: scoreY + (layers.showScore ? STAFF_HEIGHT : 14),
-  };
-
-  const staves = drawStaves(sheet);
-  const { noteStartX, noteEndX } = noteArea(staves, width);
+  const sheet: Sheet = { ...plan, context };
+  const staves = createStaves(plan);
+  drawStaves(sheet, staves);
+  const { noteStartX, noteEndX } = noteArea(staves);
 
   const links = linksOf(measure.events, neighbors);
-  const createStaveNote = staveNoteMaker(sheet);
-  const leftEvents = measure.leftEvents ?? [];
-  const left = createPart(staves.left, leftEvents, time, (ev) => createStaveNote(ev, 'bass'));
-  const main = createPart(staves.main, measure.events, time, (ev, idx) =>
-    createStaveNote(ev, sheet.mainClef, links[idx] !== null),
-  );
-  const tab = createPart(staves.tab, measure.events, time, (ev) => createTabNote(sheet, ev));
-
-  placeNotes({ main, left, tab }, Math.max(60, noteEndX - noteStartX - 18));
+  const parts = createParts(plan, staves, links);
+  const { main, left, tab } = parts;
+  placeNotes(parts, Math.max(60, noteEndX - noteStartX - ROOM_AFTER_NOTES));
 
   if (main) {
     drawStaffPart(sheet, main);
@@ -296,7 +293,7 @@ export function drawMeasure(host: HTMLDivElement, drawing: MeasureDrawing): Draw
 
   const svg = host.querySelector('svg')!;
   styleTabNumbers(svg, theme);
-  for (const ev of [...measure.events, ...leftEvents]) tagEvent(svg, ev);
+  for (const ev of [...measure.events, ...(measure.leftEvents ?? [])]) tagEvent(svg, ev);
   if (layers.showScore) writeOctaveMark(svg, sheet);
 
   // Without a staff, the tab tells where the notes are
@@ -307,51 +304,127 @@ export function drawMeasure(host: HTMLDivElement, drawing: MeasureDrawing): Draw
   };
 }
 
-function heightOfDrawing(
-  instrument: InstrumentProfile,
+/** Notes measured before, as most measures are the same when one of them changes. */
+const measuredNotes = new WeakMap<ResolvedMeasure, { of: string; width: number }>();
+
+/**
+ * Tells how wide each measure of the music has to be for everything in it to fit, with the clef and
+ * the signatures when they are there.
+ */
+export function measureWidths(
+  document: EpartDocument,
   layers: MeasureDrawing['layers'],
-  headroom: number,
-): number {
+): (measure: ResolvedMeasure, isFirstInRow: boolean) => number {
+  const { time, key: songKey, instrumentProfile: instrument, measures } = document;
+  const planFor = (measure: ResolvedMeasure, isFirstInRow: boolean): Plan =>
+    planOf({
+      measure,
+      neighbors: { heldFromBefore: false, heldIntoNext: false },
+      time,
+      songKey,
+      instrument,
+      width: 0,
+      isFirstInRow,
+      isLastInRow: true,
+      isLastOverall: measure.index === measures.length - 1,
+      layers,
+      // The colors take no room
+      theme: PRINT_THEME,
+    });
   const { showScore, showTab, showNoteNames, showDegrees, showFingering } = layers;
-  const topPadding = 6;
+  const shown = [showScore, showTab, showNoteNames, showDegrees, showFingering];
+  const of = [songKey, time.raw, instrument.label, ...shown].join();
+
+  const widthOfNotes = (measure: ResolvedMeasure): number => {
+    const known = measuredNotes.get(measure);
+    if (known?.of === of) return known.width;
+    const plan = planFor(measure, false);
+    const joined = joinParts(createParts(plan, createStaves(plan)));
+    let width = 0;
+    if (joined) {
+      joined.formatter.preCalculateMinTotalWidth(joined.voices);
+      const columns = joined.formatter.getTickContexts()!.list.length;
+      width = joined.formatter.getMinTotalWidth() + columns * ROOM_BETWEEN_NOTES;
+    }
+    measuredNotes.set(measure, { of, width });
+    return width;
+  };
+
+  // The clef and the signatures are the same in most of the measures
+  const marginsKnown = new Map<string, number>();
+  const marginsOf = (measure: ResolvedMeasure, isFirstInRow: boolean): number => {
+    const kind = [isFirstInRow, measure.index === 0, measure.index === measures.length - 1].join();
+    const known = marginsKnown.get(kind);
+    if (known !== undefined) return known;
+    const { noteStartX, noteEndX } = noteArea(createStaves(planFor(measure, isFirstInRow)));
+    const beforeNotes = Stave.defaultPadding - Stave.rightPadding;
+    const margins = noteStartX - noteEndX + beforeNotes + ROOM_AFTER_NOTES;
+    marginsKnown.set(kind, margins);
+    return margins;
+  };
+
+  return (measure, isFirstInRow) =>
+    Math.ceil(marginsOf(measure, isFirstInRow) + widthOfNotes(measure));
+}
+
+/** Where things go in a drawing. */
+function planOf(drawing: MeasureDrawing): Plan {
+  const { instrument, songKey } = drawing;
+  const showTab = drawing.layers.showTab && instrument.strings.length > 0;
+  const layers = { ...drawing.layers, showTab };
+  // Treble parts carry chords and high notes, which need room above the staff
+  const headroom = layers.showScore && instrument.clef !== 'bass' ? 20 : 0;
+  const scoreY = 4 + headroom;
+  return {
+    ...drawing,
+    layers,
+    mainClef: instrument.clef === 'grand' ? 'treble' : instrument.clef,
+    keySignature: normalizeKeyForVexFlow(songKey),
+    scoreY,
+    tabY: scoreY + (layers.showScore ? STAFF_HEIGHT : 14),
+  };
+}
+
+function heightOfDrawing({ instrument, layers, scoreY }: Plan): number {
+  const { showScore, showTab, showNoteNames, showDegrees, showFingering } = layers;
+  const bottomPadding = 20;
   const scoreHeight = showScore ? (instrument.clef === 'grand' ? 216 : 108) : 0;
   const tabHeight = showTab ? 28 + instrument.strings.length * TAB_LINE_GAP : 0;
   const overlayExtra = (showNoteNames ? 16 : 0) + (showDegrees ? 16 : 0) + (showFingering ? 14 : 0);
-  return topPadding + headroom + scoreHeight + tabHeight + overlayExtra + 18;
+  return scoreY + scoreHeight + tabHeight + overlayExtra + bottomPadding;
 }
 
-/** Draws the empty staves, with their notes starting at the same place. */
-function drawStaves(sheet: Sheet): Staves {
-  const { measure, time, instrument, width, isFirstInRow, layers, theme, context } = sheet;
+/** The empty staves, with their notes starting at the same place. */
+function createStaves(plan: Plan): Staves {
+  const { measure, time, instrument, width, isFirstInRow, layers, theme } = plan;
   const isFirstOverall = measure.index === 0;
 
   // Neighbours share a barline: only the measure on its right draws it
   const setBarlines = (target: Stave) => {
     if (isFirstInRow) target.setBegBarType(Barline.type.NONE);
     target.setEndBarType(
-      sheet.isLastOverall
+      plan.isLastOverall
         ? Barline.type.END
-        : sheet.isLastInRow
+        : plan.isLastInRow
           ? Barline.type.SINGLE
           : Barline.type.NONE,
     );
   };
 
-  const drawStaff = (y: number, clef: Clef): Stave => {
+  const createStaff = (y: number, clef: Clef): Stave => {
     const stave = new Stave(0, y, width);
     stave.setStyle({ strokeStyle: theme.score.staffLine, fillStyle: theme.score.noteFill });
     if (isFirstInRow) {
       stave.addClef(clef);
-      if (sheet.keySignature) stave.addKeySignature(sheet.keySignature);
+      if (plan.keySignature) stave.addKeySignature(plan.keySignature);
     }
     if (isFirstOverall) stave.addTimeSignature(time.raw);
     setBarlines(stave);
-    stave.setContext(context).draw();
     return stave;
   };
 
-  const drawTab = (): TabStave => {
-    const stave = new TabStave(0, sheet.tabY, width, {
+  const createTab = (): TabStave => {
+    const stave = new TabStave(0, plan.tabY, width, {
       num_lines: instrument.strings.length,
       spacing_between_lines_px: TAB_LINE_GAP,
     });
@@ -359,15 +432,25 @@ function drawStaves(sheet: Sheet): Staves {
     if (isFirstInRow) stave.addClef('tab');
     if (isFirstOverall && !layers.showScore) stave.addTimeSignature(time.raw);
     setBarlines(stave);
-    stave.setContext(context).draw();
     return stave;
   };
 
-  /** Two staves that sound together: aligned and, at the start of a row, joined by a line. */
+  const main = layers.showScore ? createStaff(plan.scoreY, plan.mainClef) : null;
+  const hasLeftHand = layers.showScore && instrument.clef === 'grand';
+  const left = hasLeftHand ? createStaff(plan.scoreY + STAFF_HEIGHT, 'bass') : null;
+  const tab = layers.showTab ? createTab() : null;
+  const staves = [main, left, tab].flatMap((stave) => (stave ? [stave] : []));
+  const startX = Math.max(...staves.map((stave) => stave.getNoteStartX()));
+  staves.forEach((stave) => stave.setNoteStartX(startX));
+  return { main, left, tab };
+}
+
+function drawStaves(sheet: Sheet, { main, left, tab }: Staves): void {
+  const { isFirstInRow, theme, context } = sheet;
+  for (const stave of [main, left, tab]) stave?.setContext(context).draw();
+
+  /** At the start of a row, a line joins the staves that sound together. */
   const join = (upper: Stave, lower: Stave) => {
-    const startX = Math.max(upper.getNoteStartX(), lower.getNoteStartX());
-    upper.setNoteStartX(startX);
-    lower.setNoteStartX(startX);
     if (!isFirstInRow) return;
     const connector = new StaveConnector(upper, lower);
     connector.setType('singleLeft');
@@ -375,17 +458,12 @@ function drawStaves(sheet: Sheet): Staves {
     connector.setContext(context).draw();
   };
 
-  const main = layers.showScore ? drawStaff(sheet.scoreY, sheet.mainClef) : null;
-  const hasLeftHand = layers.showScore && instrument.clef === 'grand';
-  const left = hasLeftHand ? drawStaff(sheet.scoreY + STAFF_HEIGHT, 'bass') : null;
-  const tab = layers.showTab ? drawTab() : null;
   if (main && left) join(main, left);
   if (main && tab) join(main, tab);
-  return { main, left, tab };
 }
 
 /** Where the notes may go, clear of clefs and barlines. */
-function noteArea({ main, tab }: Staves, width: number): Pick<DrawnNotes, 'noteStartX' | 'noteEndX'> {
+function noteArea({ main, tab }: Staves): Pick<DrawnNotes, 'noteStartX' | 'noteEndX'> {
   const staves = [main, tab].flatMap((stave) => (stave ? [stave] : []));
   return {
     noteStartX: Math.max(...staves.map((stave) => stave.getNoteStartX())),
@@ -402,6 +480,25 @@ function linksOf(
     ...events.map((ev, idx) => linkInto(idx > 0 ? events[idx - 1] : linkedBefore, ev)),
     linkInto(events.at(-1), linkedAfter),
   ];
+}
+
+/** The notes of every staff, which share the accidentals already written in the measure. */
+function createParts(
+  plan: Plan,
+  staves: Staves,
+  links: ReadonlyArray<EventLink | null> = [],
+): Parts {
+  const { measure, time } = plan;
+  const createStaveNote = staveNoteMaker(plan);
+  return {
+    left: createPart(staves.left, measure.leftEvents ?? [], time, (ev) =>
+      createStaveNote(ev, 'bass'),
+    ),
+    main: createPart(staves.main, measure.events, time, (ev, idx) =>
+      createStaveNote(ev, plan.mainClef, Boolean(links[idx])),
+    ),
+    tab: createPart(staves.tab, measure.events, time, (ev) => createTabNote(plan, ev)),
+  };
 }
 
 /** Puts the notes of some events on a staff, if there are both. */
@@ -444,7 +541,7 @@ function accidentalReader(keySignature: string | null) {
   };
 }
 
-function roleColor({ layers, theme }: Sheet, role: ResolvedNoteEvent['role']): string {
+function roleColor({ layers, theme }: Plan, role: ResolvedNoteEvent['role']): string {
   return layers.showDegrees && role ? getIntervalColor(theme, role) : theme.score.noteFill;
 }
 
@@ -464,7 +561,7 @@ function annotate(
 }
 
 /** Degree, note name and finger; chords list theirs from the lowest note up. */
-function annotateLayers({ layers, theme }: Sheet, note: DrawnNote, ev: ResolvedNoteEvent): void {
+function annotateLayers({ layers, theme }: Plan, note: DrawnNote, ev: ResolvedNoteEvent): void {
   const tones = tonesLowToHigh(ev);
   const isChord = tones.length > 1;
   const degree = joinToneLabels(tones.map((t) => t.degree));
@@ -486,9 +583,9 @@ function annotateLayers({ layers, theme }: Sheet, note: DrawnNote, ev: ResolvedN
 }
 
 /** Creates the notes of the staves, which share what was already altered in the measure. */
-function staveNoteMaker(sheet: Sheet) {
-  const { theme } = sheet;
-  const accidentalFor = accidentalReader(sheet.keySignature);
+function staveNoteMaker(plan: Plan) {
+  const { theme } = plan;
+  const accidentalFor = accidentalReader(plan.keySignature);
 
   return (ev: ResolvedNoteEvent, clef: Clef, isLinked = false): StaveNote => {
     const isRest = ev.kind === 'rest';
@@ -509,9 +606,9 @@ function staveNoteMaker(sheet: Sheet) {
     if (isRest) {
       note.setStyle({ fillStyle: theme.score.restFill, strokeStyle: theme.score.restFill });
     } else {
-      note.setStyle({ fillStyle: roleColor(sheet, ev.role), strokeStyle: theme.score.noteStroke });
+      note.setStyle({ fillStyle: roleColor(plan, ev.role), strokeStyle: theme.score.noteStroke });
       keys.forEach((_, keyIdx) => {
-        const color = roleColor(sheet, tones[keyIdx]?.role);
+        const color = roleColor(plan, tones[keyIdx]?.role);
         note.setKeyStyle(keyIdx, { fillStyle: color, strokeStyle: color });
       });
     }
@@ -522,7 +619,7 @@ function staveNoteMaker(sheet: Sheet) {
       const needed = accidentalFor(tone.displayPitch!, clef);
       if (!needed) return;
       const accidental = new Accidental(needed);
-      const color = roleColor(sheet, tone.role);
+      const color = roleColor(plan, tone.role);
       accidental.setStyle({ fillStyle: color, strokeStyle: color });
       note.addModifier(accidental, keyIdx);
     });
@@ -537,7 +634,7 @@ function staveNoteMaker(sheet: Sheet) {
     if (technique) {
       annotate(note, technique, theme.score.chordText, Annotation.VerticalJustify.TOP, 9, '700');
     }
-    annotateLayers(sheet, note, ev);
+    annotateLayers(plan, note, ev);
     return note;
   };
 }
@@ -548,8 +645,8 @@ function lineOfString({ strings }: InstrumentProfile, name: string | undefined):
   return index < 0 ? undefined : strings.length - index;
 }
 
-function createTabNote(sheet: Sheet, ev: ResolvedNoteEvent): TabNote {
-  const { instrument, theme } = sheet;
+function createTabNote(plan: Plan, ev: ResolvedNoteEvent): TabNote {
+  const { instrument, theme } = plan;
   const isRest = ev.kind === 'rest';
 
   let positions: Array<{ str: number; fret: string | number }>;
@@ -573,9 +670,9 @@ function createTabNote(sheet: Sheet, ev: ResolvedNoteEvent): TabNote {
     ? 'transparent'
     : ev.chordNotes
       ? theme.score.noteFill
-      : roleColor(sheet, ev.role);
+      : roleColor(plan, ev.role);
   note.setStyle({ fillStyle: color, strokeStyle: color });
-  if (!sheet.layers.showScore) annotateLayers(sheet, note, ev);
+  if (!plan.layers.showScore) annotateLayers(plan, note, ev);
   return note;
 }
 
@@ -593,25 +690,26 @@ function centersOf(part: Part | null): Record<string, number> {
   );
 }
 
-/** Spaces the notes of all staves together, so that what sounds together is in one column. */
-function placeNotes(
-  {
-    main,
-    left,
-    tab,
-  }: { main: Part<Stave, StaveNote> | null; left: Part | null; tab: Part<TabStave, TabNote> | null },
-  width: number,
-): void {
+/** Puts together what is in the same column; null when there is nothing to space. */
+function joinParts({ main, left, tab }: Parts): { formatter: Formatter; voices: Voice[] } | null {
   const voices = [main, tab].flatMap((part) => (part ? [part.voice] : []));
-  if (voices.length === 0 && !left) return;
+  if (voices.length === 0 && !left) return null;
   const formatter = new Formatter();
   if (voices.length > 0) formatter.joinVoices(voices);
   // Aligned in time with the other staff, but with its own accidentals and dots
   if (left) formatter.joinVoices([left.voice]);
-  formatter.format(left ? [...voices, left.voice] : voices, width);
+  return { formatter, voices: left ? [...voices, left.voice] : voices };
+}
+
+/** Spaces the notes of all staves together, so that what sounds together is in one column. */
+function placeNotes(parts: Parts, width: number): void {
+  const joined = joinParts(parts);
+  if (!joined) return;
+  joined.formatter.format(joined.voices, width);
 
   // Guarantee pixel-exact horizontal pairing between each StaveNote and its TabNote
   // (even when accidentals, dots, or multi-digit fret widths introduce small shifts)
+  const { main, tab } = parts;
   if (!main || !tab) return;
   tab.notes.forEach((note, idx) => {
     const delta = centerOfStaveNote(main.notes[idx]) - centerOfTabNote(note);

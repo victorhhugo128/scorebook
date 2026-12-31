@@ -129,8 +129,18 @@ export function beatLabel(tick: number, beatUnitQuarter: number): string {
   return `${whole + 1}${FRACTIONS[Number((beats - whole).toFixed(2))] ?? ''}`;
 }
 
-/** Splits the music in rows that fit the width; the busier the measures, the fewer per row. */
-export function layoutScoreRows(doc: EpartDocument, availableWidth: number): PlacedMeasure[][] {
+/** How wide a measure has to be for its notes to fit. */
+export type WidthNeeded = (measure: ResolvedMeasure, isFirstInRow: boolean) => number;
+
+/**
+ * Splits the music in rows that fit the width; the busier the measures, the fewer per row. A
+ * measure that does not fit even by itself makes a row wider than that: see `rowScale`.
+ */
+export function layoutScoreRows(
+  doc: EpartDocument,
+  availableWidth: number,
+  widthNeeded: WidthNeeded = () => 0,
+): PlacedMeasure[][] {
   const maxEvents = Math.max(
     4,
     ...doc.measures.map((m) => Math.max(m.events.length, m.leftEvents?.length ?? 0)),
@@ -139,16 +149,41 @@ export function layoutScoreRows(doc: EpartDocument, availableWidth: number): Pla
   const perRow = Math.max(1, Math.min(4, Math.floor(availableWidth / minWidth)));
 
   const rows: PlacedMeasure[][] = [];
-  for (let i = 0; i < doc.measures.length; i += perRow) {
-    const measures = doc.measures.slice(i, i + perRow);
-    const bonus = measures.length > 1 ? ROW_START_BONUS : 0;
-    const width = Math.floor((availableWidth - bonus) / measures.length);
-    rows.push(
-      measures.map((measure, column) => ({
-        measure,
-        width: Math.max(MIN_MEASURE_WIDTH, column === 0 ? width + bonus : width),
-      })),
+  for (let i = 0; i < doc.measures.length; i += rows[rows.length - 1].length) {
+    let measures = doc.measures.slice(i, i + perRow);
+    const needed = measures.map((measure, column) =>
+      Math.max(MIN_MEASURE_WIDTH, widthNeeded(measure, column === 0)),
     );
+    while (measures.length > 1 && sum(needed) > availableWidth) {
+      measures = measures.slice(0, -1);
+      needed.pop();
+    }
+    const widths = shareWidth(needed, availableWidth);
+    rows.push(measures.map((measure, column) => ({ measure, width: widths[column] })));
   }
   return rows;
 }
+
+const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
+
+/** Gives the measures of a row the same room, except to the ones that need more than that. */
+function shareWidth(needed: readonly number[], availableWidth: number): number[] {
+  const bonus = needed.length > 1 ? ROW_START_BONUS : 0;
+  const isBusy = needed.map(() => false);
+  for (;;) {
+    const taken = sum(needed.filter((_, column) => isBusy[column]));
+    const others = isBusy.filter((busy) => !busy).length;
+    const free = availableWidth - taken - (isBusy[0] ? 0 : bonus);
+    const share = Math.floor(free / Math.max(1, others));
+    const widths = needed.map((width, column) =>
+      isBusy[column] ? width : column === 0 ? share + bonus : share,
+    );
+    const short = widths.findIndex((width, column) => width < needed[column]);
+    if (short < 0) return widths;
+    isBusy[short] = true;
+  }
+}
+
+/** How much a row has to shrink to fit the width. */
+export const rowScale = (row: readonly PlacedMeasure[], availableWidth: number): number =>
+  Math.min(1, availableWidth / sum(row.map(({ width }) => width)));

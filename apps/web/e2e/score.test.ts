@@ -26,6 +26,10 @@ const times = <T>(count: number, value: T): T[] => Array.from({ length: count },
 
 const SIXTEENTHS =
   'E1/16@E0 G1@E3 A1@E5 B1@A2 D2@A5 E2@D2 D2@A5 B1@A2 A1@E5 G1@E3 E1@E0 G1@E3 A1@E5 B1@A2 A1@E5 G1@E3';
+/** Almost every one with an accidental, in the key of E. */
+const CHROMATIC =
+  'E1/16@E0 G1@E3 G#1@E4 A1@E5 A#1@A1 B1@A2 D2@A5 D#2@A6 E2@D2 D#2@A6 D2@A5 B1@A2 A#1@A1 A1@E5 G#1@E4 G1@E3';
+const QUARTERS = 'D2/4@A5 E2@A7 D2 E2';
 
 let app: TestApp;
 let page: Page;
@@ -34,6 +38,13 @@ let crashes: string[];
 beforeAll(async () => {
   app = await startApp({
     semicolcheias: study({ key: 'G' }, times(6, SIXTEENTHS)),
+    simples: study({}, times(5, QUARTERS)),
+    cheios: study({ key: 'E' }, [
+      ...times(3, CHROMATIC),
+      ...times(2, QUARTERS),
+      // Wider than a row
+      `${CHROMATIC.replace('/16', '/32')} ${CHROMATIC.replace('/16', '/32')}`,
+    ]),
   });
 });
 
@@ -48,16 +59,26 @@ async function open(id: string, width = 1280, height = 900): Promise<void> {
 }
 
 /** How far the last note of each measure is from its barline; negative when it goes over. */
-const roomAtTheEnd = () =>
-  page.evaluate(() =>
-    Array.from(document.querySelectorAll('.score-card [data-measure]'), (el) => {
+const roomAtTheEnd = (place = '.score-card') =>
+  page.evaluate((selector) =>
+    Array.from(document.querySelectorAll(`${selector} [data-measure]`), (el) => {
       const ends = Array.from(
         el.querySelectorAll('.vf-notehead'),
         (head) => head.getBoundingClientRect().right,
       );
       return Math.round(el.getBoundingClientRect().right - Math.max(...ends));
     }),
+    place,
   );
+
+/** The number of measures in each row of the score. */
+const rows = () =>
+  page.evaluate(() => {
+    const tops = Array.from(document.querySelectorAll('.score-card [data-measure]'), (el) =>
+      Math.round(el.getBoundingClientRect().top),
+    );
+    return [...new Set(tops)].map((top) => tops.filter((other) => other === top).length);
+  });
 
 beforeEach(async () => {
   crashes = [];
@@ -76,5 +97,62 @@ describe('spacing of the notes', () => {
     const room = await roomAtTheEnd();
     expect(room).toHaveLength(6);
     for (const px of room) expect(px).toBeGreaterThan(5);
+  });
+
+  it('gives a busy measure the width it needs, in any window', async () => {
+    for (const width of [1024, 1280, 1440]) {
+      await open('cheios', width);
+      const room = await roomAtTheEnd();
+      expect(room).toHaveLength(6);
+      for (const px of room) expect(px, `${width} px`).toBeGreaterThan(5);
+      const viewport = page.locator('.score-viewport');
+      expect(await viewport.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+    }
+    // The simple ones stay as they were
+    await open('simples');
+    expect(await rows()).toEqual([4, 1]);
+  });
+
+  it('gives a busy measure the width it needs on paper too', async () => {
+    await page.addInitScript(() => {
+      window.print = () => {};
+    });
+    await open('cheios');
+    await page.getByRole('button', { name: 'Mais ações', exact: true }).click();
+    await page.getByRole('button', { name: 'Exportar PDF' }).click();
+    await page.locator('.print-sheet .vf-notehead').first().waitFor({ state: 'attached' });
+    const room = await roomAtTheEnd('.print-sheet');
+    expect(room).toHaveLength(6);
+    for (const px of room) expect(px).toBeGreaterThan(3);
+    const widest = await page
+      .locator('.print-row-measures')
+      .evaluateAll((all) => Math.max(...all.map((el) => el.scrollWidth - el.clientWidth)));
+    expect(widest).toBeLessThanOrEqual(1);
+  });
+
+  it('selects the note that is clicked, up to the last one of a busy measure', async () => {
+    await open('cheios', 800);
+    await page.getByRole('button', { name: 'Revisar notas', exact: true }).click();
+    const zoom = (number: number) =>
+      measure(number).evaluate((el) => Number(getComputedStyle(el.parentElement!).zoom));
+    expect(await zoom(1)).toBe(1);
+    // It does not fit even by itself
+    expect(await zoom(6)).toBeLessThan(1);
+    for (const number of [1, 6]) {
+      await measure(number).locator('.vf-notehead').last().click();
+      const title = page.locator('.review-title');
+      await expect.poll(() => title.innerText()).toContain(`compasso ${number}`);
+      const { mark, fret } = await measure(number).evaluate((el) => {
+        const middle = (found: Element) => {
+          const { left, right } = found.getBoundingClientRect();
+          return (left + right) / 2;
+        };
+        return {
+          mark: middle(el.querySelector('.note-mark.is-selected')!),
+          fret: middle([...el.querySelectorAll('.vf-tabnote text')].at(-1)!),
+        };
+      });
+      expect(Math.abs(mark - fret)).toBeLessThan(5);
+    }
   });
 });

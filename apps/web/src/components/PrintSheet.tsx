@@ -2,7 +2,8 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import type { EpartDocument } from '@epart/core';
 import { formatKey, LEVEL_LABELS } from '../library';
-import { layoutScoreRows, showsAsChart } from '../score-layout';
+import { measureWidths } from '../draw-measure';
+import { layoutScoreRows, rowScale, showsAsChart } from '../score-layout';
 import { PRINT_THEME, themeVariables } from '../theme';
 import type { ScaffoldingSettings } from '../types/studies';
 import { ChordChart } from './ChordChart';
@@ -20,13 +21,19 @@ const PAGE_WIDTH = 700;
 /** Brings the notes from screen size to the size of printed music. */
 const SCALE = 0.7;
 
+/** Width of a row of measures, in the size they are drawn. */
+const ROW_WIDTH = PAGE_WIDTH / SCALE;
+
 const SHEET_STYLE = { ...themeVariables(PRINT_THEME), width: PAGE_WIDTH } as React.CSSProperties;
 
 /** The whole study on paper. Opens the print dialog, where it can be saved as a PDF. */
 export const PrintSheet: React.FC<{ job: PrintJob; onDone: () => void }> = ({ job, onDone }) => {
   const { document: doc, scaffolding } = job;
   const sheetRef = useRef<HTMLDivElement | null>(null);
-  const rows = useMemo(() => layoutScoreRows(doc, PAGE_WIDTH / SCALE), [doc]);
+  const rows = useMemo(
+    () => layoutScoreRows(doc, ROW_WIDTH, measureWidths(doc, scaffolding)),
+    [doc, scaffolding],
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -71,7 +78,7 @@ export const PrintSheet: React.FC<{ job: PrintJob; onDone: () => void }> = ({ jo
         ) : (
           rows.map((row) => (
             <div key={row[0].measure.index} className="print-row">
-              <div className="print-row-measures">
+              <div className="print-row-measures" style={{ zoom: rowScale(row, ROW_WIDTH) }}>
                 {row.map(({ measure, width }, column) => (
                   <SingleMeasureSvg
                     key={measure.index}
@@ -88,7 +95,11 @@ export const PrintSheet: React.FC<{ job: PrintJob; onDone: () => void }> = ({ jo
               {scaffolding.showChordsAndTips && row.some(({ measure }) => measure.tip) && (
                 <div className="print-row-measures">
                   {row.map(({ measure, width }) => (
-                    <p key={measure.index} className="print-tip" style={{ width }}>
+                    <p
+                      key={measure.index}
+                      className="print-tip"
+                      style={{ width: width * rowScale(row, ROW_WIDTH) }}
+                    >
                       {measure.tip}
                     </p>
                   ))}

@@ -17,12 +17,13 @@ import { useFollowPlayhead } from '../hooks/useFollowPlayhead';
 import { usePlaybackValue } from '../hooks/usePlaybackValue';
 import { activeChordIn, inMeasure, type PlaybackStore } from '../playback-store';
 import { getHarmonicFunctionColor, useTheme, type ThemeTokens } from '../theme';
-import { drawMeasure, neighborsOf } from '../draw-measure';
+import { drawMeasure, measureWidths, neighborsOf } from '../draw-measure';
 import {
   beatLabel,
   chordIndexAt,
   cursorX,
   layoutScoreRows,
+  rowScale,
   showsAsChart,
   tickAtX,
   xAtTick,
@@ -606,10 +607,11 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
     end: loopEnd,
   });
 
-  const rows = useMemo(
-    () => layoutScoreRows(document, viewportWidth),
-    [document, viewportWidth],
-  );
+  const { showScore, showNoteNames, showDegrees, showFingering } = scaffolding;
+  const rows = useMemo(() => {
+    const layers = { showScore, showTab, showNoteNames, showDegrees, showFingering };
+    return layoutScoreRows(document, viewportWidth, measureWidths(document, layers));
+  }, [document, viewportWidth, showScore, showTab, showNoteNames, showDegrees, showFingering]);
 
   const isPartialLoop =
     loopEnabled && (loopStart > 0 || loopEnd < document.measures.length - 1);
@@ -844,6 +846,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
                   width: '100%',
                   alignItems: 'flex-start',
                   marginBottom: 8,
+                  zoom: rowScale(row, viewportWidth),
                 }}
               >
                 {row.map(({ measure, width }, colIdx) => (
