@@ -6,7 +6,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { HeardNote } from '@epart/core';
 import { createServer, type ViteDevServer } from 'vite';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { isTranscriberReady, recordingsPlugin } from '../vite-plugin-recordings';
 import { sendLikeBrowser } from './send-like-browser.fixture';
 
@@ -152,6 +152,19 @@ describe('transcribing', () => {
     expect(status).toBe(200);
     expect(body).toMatchObject({ id: 'repertorio/fica', notes: 2, tooLow: 2, tooHigh: 0 });
     expect(songs()).toEqual(['fica.epart.yaml', 'fica.wav']);
+  });
+
+  it('lets go of a recording whose download was interrupted', async () => {
+    fs.writeFileSync(path.join(repertoire(), 'longa.wav'), Buffer.alloc(50_000_000));
+    const open = vi.spyOn(fs, 'createReadStream');
+    const abort = new AbortController();
+    const response = await fetch(`${api}/recordings/longa.wav`, { signal: abort.signal });
+    expect(response.headers.get('content-length')).toBe('50000000');
+    await response.body!.getReader().read();
+    abort.abort();
+    const stream = open.mock.results[0].value as fs.ReadStream;
+    open.mockRestore();
+    await vi.waitFor(() => expect(stream.closed).toBe(true), { timeout: 3000 });
   });
 
   it('takes in all of a file it refuses, so the browser gets to read why', async () => {

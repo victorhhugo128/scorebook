@@ -213,9 +213,8 @@ export function recordingsPlugin(options: { repertoireDir: string; toolDir: stri
         }
         res.setHeader('Content-Type', 'audio/wav');
         res.setHeader('Content-Length', fs.statSync(file).size);
-        fs.createReadStream(file)
-          .on('error', () => res.destroy())
-          .pipe(res);
+        // Closes the file too if the page goes away halfway; there is nobody to tell about it
+        pipeline(fs.createReadStream(file), res).catch(() => res.destroy());
       });
 
       server.middlewares.use('/api/transcribe', (req, res, next) => {
