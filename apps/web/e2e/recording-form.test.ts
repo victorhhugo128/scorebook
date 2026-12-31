@@ -74,4 +74,18 @@ describe('choosing a recording', () => {
     expect(await clock().textContent()).toContain('0:04,0');
     expect(await title().inputValue()).toBe('certa');
   });
+
+  it('names the song after it, unless the player wrote a name', async () => {
+    const choose = async (name: string, seconds: number) => {
+      await field().setInputFiles(wav(name, seconds));
+      await expect.poll(() => clock().textContent()).toContain(`0:0${seconds},0`);
+    };
+    await choose('fica', 4);
+    expect(await title().inputValue()).toBe('fica');
+    await choose('vento', 5);
+    expect(await title().inputValue()).toBe('vento');
+    await title().fill('O Vento');
+    await choose('outra', 6);
+    expect(await title().inputValue()).toBe('O Vento');
+  });
 });

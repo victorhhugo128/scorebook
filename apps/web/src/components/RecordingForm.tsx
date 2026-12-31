@@ -36,7 +36,8 @@ function quartersPerMeasure(time: string): number {
 export const RecordingForm: React.FC<RecordingFormProps> = ({ onCreated }) => {
   const [ready, setReady] = useState<boolean | null>(null);
   const [take, setTake] = useState<Take | null>(null);
-  const [title, setTitle] = useState('');
+  const [typedTitle, setTypedTitle] = useState<string | null>(null);
+  const title = typedTitle ?? take?.file.name.replace(/\.wav$/i, '') ?? '';
   const [artist, setArtist] = useState('');
   const [instrument, setInstrument] = useState<InstrumentId>('bass_4_eadg');
   const [time, setTime] = useState(TIMES[0]);
@@ -79,7 +80,7 @@ export const RecordingForm: React.FC<RecordingFormProps> = ({ onCreated }) => {
       setTake({ file, audio, samples, detectedBpm });
       setBpm(detectedBpm === null ? '' : String(detectedBpm));
       setOffset(firstSound(samples, audio.sampleRate).toFixed(2));
-      setTitle((prev) => prev || file.name.replace(/\.wav$/i, ''));
+      setTypedTitle((prev) => prev || null);
     } catch {
       if (chosenRef.current !== file) return;
       setError('Não consegui ler este arquivo. Exporte a gravação em WAV e tente de novo.');
@@ -108,7 +109,7 @@ export const RecordingForm: React.FC<RecordingFormProps> = ({ onCreated }) => {
         return;
       }
       setTake(null);
-      setTitle('');
+      setTypedTitle(null);
       setBpm('');
       setOffset('');
       onCreated(data.id);
@@ -165,7 +166,7 @@ export const RecordingForm: React.FC<RecordingFormProps> = ({ onCreated }) => {
                 maxLength={200}
                 value={title}
                 disabled={busy}
-                onChange={(e) => setTitle(e.target.value)}
+                onChange={(e) => setTypedTitle(e.target.value)}
               />
             </label>
             <label>
