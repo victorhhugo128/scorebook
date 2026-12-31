@@ -641,6 +641,14 @@ describe('importers: chords', () => {
     expect(chordsOf('| % G7 |')).toEqual(['G7']);
   });
 
+  it('spells the tritone substitute of the bossa preset as a bII', () => {
+    const substitute = (key: string) =>
+      buildPresetProgression('bossa_classic_16', key).split('|').map((bar) => bar.trim())[9];
+    expect(['C', 'D', 'G', 'A', 'E', 'F', 'Bb'].map(substitute)).toEqual([
+      'Db7', 'Eb7', 'Ab7', 'Bb7', 'F7', 'Gb7', 'B7',
+    ]);
+  });
+
   it('moves the marches through other keys, spelled in each one', () => {
     expect(buildPresetProgression('march_two_five_12', 'C')).toBe(
       '| Dm7 G7 | Cmaj7 | Cm7 F7 | Bbmaj7 |\n' +

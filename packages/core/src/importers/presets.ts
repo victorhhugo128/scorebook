@@ -717,7 +717,8 @@ export function buildPresetProgression(presetId: ProgressionPresetId, key: strin
             M(2, 'm7'),
             M(7, '7'),
             M(0, 'maj7'),
-            M(1, '7'),
+            // The subV7 falls to the tonic, so it is a bII in every key
+            `${transposeClean(key, 1, true)}7`,
           ],
         },
         {
