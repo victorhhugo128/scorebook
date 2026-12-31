@@ -544,6 +544,21 @@ describe('importers: chords', () => {
     expect(validation.document?.backing.count_in).toBe(false);
   });
 
+  it('ends a measure at the end of each line', () => {
+    const chordsOf = (chart: string) => parseChordProgression(chart, 'C').measures.map((m) => m.chord);
+    expect(chordsOf('Dm7 | G7\nCmaj7 | A7')).toEqual(['Dm7', 'G7', 'Cmaj7', 'A7']);
+    expect(chordsOf('| Dm7 | G7 |\r\nCmaj7 A7')).toEqual(['Dm7', 'G7', 'Cmaj7', 'A7']);
+    expect(chordsOf('Intro: C | G\nVerso 1: Am | F')).toEqual(['C', 'G', 'Am', 'F']);
+    // Sections and repeats still reach the next line
+    const { measures } = parseChordProgression('[A]\n| Dm7 G7 |\n| % |\n[B] C\n%');
+    expect(measures.map((m) => [m.section, m.chord])).toEqual([
+      ['A', 'Dm7 G7'],
+      [undefined, 'Dm7 G7'],
+      ['B', 'C'],
+      [undefined, 'C'],
+    ]);
+  });
+
   it('moves the marches through other keys, spelled in each one', () => {
     expect(buildPresetProgression('march_two_five_12', 'C')).toBe(
       '| Dm7 G7 | Cmaj7 | Cm7 F7 | Bbmaj7 |\n' +

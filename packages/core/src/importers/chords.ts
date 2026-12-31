@@ -43,19 +43,12 @@ export function parseChordProgression(
   const measures: ParsedProgressionMeasure[] = [];
   const invalidChords: string[] = [];
 
-  const normalizedInput = input
+  // Split around [Section] markers while keeping them as tokens. Lines are read one by one,
+  // because the end of a line also ends its measure
+  const segments = input
     .split(/\r?\n/)
-    .map((line) => line.replace(/^[A-Za-zÀ-ÿ0-9\s]+:\s*/, '').trim())
-    .filter(Boolean)
-    .join(' ');
-
-  if (!normalizedInput) {
-    return { measures: [], invalidChords: [] };
-  }
-
-  // Split around [Section] markers while keeping them as tokens
-  const segments = normalizedInput
-    .split(/(\[[^\]]+\])/)
+    .map((line) => line.replace(/^[A-Za-zÀ-ÿ0-9\s]+:\s*/, ''))
+    .flatMap((line) => line.split(/(\[[^\]]+\])/))
     .map((s) => s.trim())
     .filter(Boolean);
 
