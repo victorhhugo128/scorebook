@@ -216,6 +216,13 @@ function tonesLowToHigh(event: ResolvedNoteEvent) {
   return eventTones(event).sort((a, b) => (a.midi ?? 0) - (b.midi ?? 0));
 }
 
+/** Whether a tie leads to the same sound; to any other, the note is not held. */
+function isHeld(from: ResolvedNoteEvent | undefined, to: ResolvedNoteEvent | undefined): boolean {
+  if (!from?.tie || !to) return false;
+  const sound = (event: ResolvedNoteEvent) => eventTones(event).map((t) => t.midi).join();
+  return sound(from) !== '' && sound(from) === sound(to);
+}
+
 /** Whether a measure begins with the note the one before is still holding. */
 function isHeldInto(
   document: EpartDocument,
@@ -224,9 +231,7 @@ function isHeldInto(
 ): boolean {
   const last = document.measures[measureIndex - 1]?.[hand]?.at(-1);
   const first = document.measures[measureIndex]?.[hand]?.[0];
-  if (!last?.tie || !first) return false;
-  const sound = (event: ResolvedNoteEvent) => eventTones(event).map((t) => t.midi).join();
-  return sound(last) !== '' && sound(last) === sound(first);
+  return isHeld(last, first);
 }
 
 /** What the drawing of a measure needs from the ones beside it. */
@@ -799,7 +804,7 @@ function drawTies(
   color: string,
 ): void {
   for (let idx = 0; idx < events.length - 1; idx++) {
-    if (!events[idx].tie) continue;
+    if (!isHeld(events[idx], events[idx + 1])) continue;
     const ends = { first_note: notes[idx], last_note: notes[idx + 1] };
     drawTie(sheet, Tie, ends, tieIndices(events[idx], events[idx + 1]), color);
   }

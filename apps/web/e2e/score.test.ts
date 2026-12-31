@@ -67,6 +67,7 @@ beforeAll(async () => {
       'notes: "C5/1", left: "G2/2_ G2_"',
       'notes: "C5/1", left: "C3/1"',
     ]),
+    ligaduras: study({}, ['D2/4@A5_ E2@A7 D2@A5_ r', 'D2/2@A5_ D2@A5']),
     simples: study({}, times(5, QUARTERS)),
     cheios: study({ key: 'E' }, [
       ...times(3, CHROMATIC),
@@ -159,6 +160,12 @@ describe('ties', () => {
     await open('piano');
     // Half of it, then the other half and the one inside; what is held to another pitch has none
     expect([await ties(1), await ties(2), await ties(3)]).toEqual([1, 2, 0]);
+  });
+
+  it('only join notes of the same pitch', async () => {
+    await open('ligaduras');
+    // On the staff and on the tab
+    expect([await ties(1), await ties(2)]).toEqual([0, 2]);
   });
 });
 
