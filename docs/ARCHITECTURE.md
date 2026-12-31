@@ -139,7 +139,7 @@ flowchart LR
 - **`importers/chords.ts`, `importers/presets.ts` e `importers/midi.ts`**
   - `chords.ts`: parseia cifras livres com barras (`|`), subdivisões (`Dm7(2) G7(2)`), repetições (`%` / `/`) e cabeçalhos de seção (`[A]`, `Verso:`), emitindo `.epart.yaml` válido em `mode: backing`.
   - `presets.ts`: gera as progressões dos presets nas 12 tonalidades com enarmonia limpa; `buildMarch` repete um padrão em outros tons (marchas modulantes).
-  - `midi.ts`: lê buffers `.mid` via `@tonejs/midi`, detecta automaticamente a faixa de baixo (por programa GM `32–39`, nome ou tessitura média), quantiza eventos em compassos no formato de tokens `.epart` e estima a harmonia por compasso.
+  - `midi.ts`: lê buffers `.mid` via `@tonejs/midi`, detecta automaticamente a faixa de baixo (por programa GM `32–39`, nome ou tessitura média), quantiza as notas, escreve os compassos com `note-line.ts`, ligando as que atravessam a barra, e estima a harmonia por compasso. Uma nota conta para o acorde de cada compasso em que soa, menos quando só o antecipa ou passa um pouco da barra.
 
 ---
 

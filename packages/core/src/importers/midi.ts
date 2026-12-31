@@ -2,6 +2,14 @@ import * as midiPkg from '@tonejs/midi';
 import type { Midi as MidiType } from '@tonejs/midi';
 import { Chord, Note } from 'tonal';
 import { midiToPitch } from '../instruments.js';
+import {
+  measureTicks,
+  SIXTEENTH,
+  TICKS_PER_QUARTER,
+  writeMeasureNotes,
+  type LineNote,
+} from '../note-line.js';
+import type { TimeSignature } from '../types.js';
 
 type MidiModuleShape = {
   Midi?: typeof MidiType;
@@ -40,6 +48,8 @@ export interface QuantizedBassNote {
   durationBeats: number;
   midi: number;
   pitch: string;
+  /** Not played here: it goes on from the measure before. */
+  held?: true;
 }
 
 export interface MidiMeasureSummary {
@@ -90,96 +100,60 @@ function isTrackLikelyBass(
   return false;
 }
 
-function quantizeToSixteenth(beats: number): number {
-  return Math.round(beats * 4) / 4;
+/** A note on the grid, in the ticks of `note-line.ts`. */
+interface GridNote {
+  start: number;
+  length: number;
+  midi: number;
+  pitch: string;
 }
 
-/**
- * Converts a duration in quarter-note beats (multiple of 0.25) into a sequence of
- * standard DSL duration suffixes (e.g. 1 -> ['4'], 1.5 -> ['4.'], 1.25 -> ['4', '16']).
- */
-function splitBeatsToDurations(beats: number): string[] {
-  const units = Math.max(1, Math.round(beats * 4)); // in 16th-note units
-  const table: Array<{ u: number; suffix: string }> = [
-    { u: 16, suffix: '1' },
-    { u: 12, suffix: '2.' },
-    { u: 8, suffix: '2' },
-    { u: 6, suffix: '4.' },
-    { u: 4, suffix: '4' },
-    { u: 3, suffix: '8.' },
-    { u: 2, suffix: '8' },
-    { u: 1, suffix: '16' },
-  ];
+const toSixteenths = (quarters: number) => Math.round(quarters * 4) * SIXTEENTH;
 
-  const out: string[] = [];
-  let rem = units;
-  while (rem > 0) {
-    const entry = table.find((t) => t.u <= rem) ?? table[table.length - 1];
-    out.push(entry.suffix);
-    rem -= entry.u;
-  }
-  return out;
+function placeOnGrid(notes: MidiType['tracks'][number]['notes'], ppq: number): GridNote[] {
+  return notes.map(({ midi, ticks, durationTicks }) => {
+    const start = toSixteenths(ticks / ppq);
+    const end = toSixteenths((ticks + durationTicks) / ppq);
+    return { start, length: Math.max(SIXTEENTH, end - start), midi, pitch: midiToPitch(midi) };
+  });
 }
 
-/**
- * Converts quantized monophonic bass notes within a single measure into compact `.epart.yaml` tokens.
- */
-function encodeMeasureNotesToTokens(
-  notes: QuantizedBassNote[],
-  measureQuarterBeats: number,
-): string {
-  const sorted = [...notes].sort((a, b) => a.beat - b.beat);
-  // Collapse overlapping notes into monophonic line (keep earliest/lowest at each slot)
-  const mono: QuantizedBassNote[] = [];
-  for (const n of sorted) {
-    const prev = mono[mono.length - 1];
-    if (prev && Math.abs(prev.beat - n.beat) < 1e-4) {
-      if (n.midi < prev.midi) {
-        mono[mono.length - 1] = n;
-      }
-      continue;
-    }
-    mono.push({ ...n });
+/** One note at a time: the lowest of those that begin together, until the next one begins. */
+function toSingleLine(notes: readonly GridNote[]): LineNote[] {
+  const line: LineNote[] = [];
+  for (const { start, length, midi, pitch } of [...notes].sort(
+    (a, b) => a.start - b.start || a.midi - b.midi,
+  )) {
+    const previous = line[line.length - 1];
+    if (previous?.start === start) continue;
+    if (previous) previous.length = Math.min(previous.length, start - previous.start);
+    line.push({ start, length, kind: 'note', tones: [{ midi, pitch }], techniques: [] });
   }
+  return line;
+}
 
-  // Clamp durations so notes do not overlap the next note or measure boundary
-  for (let i = 0; i < mono.length; i++) {
-    const nextStart = i + 1 < mono.length ? mono[i + 1].beat : measureQuarterBeats;
-    const maxDur = Math.max(0.25, quantizeToSixteenth(nextStart - mono[i].beat));
-    mono[i].durationBeats = Math.min(Math.max(0.25, mono[i].durationBeats), maxDur);
+interface Portion {
+  measure: number;
+  start: number;
+  length: number;
+}
+
+/** The parts of a note in each measure it goes through. */
+function splitByMeasure({ start, length }: GridNote, size: number): Portion[] {
+  const portions: Portion[] = [];
+  for (let at = start; at < start + length; ) {
+    const measure = Math.floor(at / size);
+    const end = Math.min(start + length, (measure + 1) * size);
+    portions.push({ measure, start: at, length: end - at });
+    at = end;
   }
+  return portions;
+}
 
-  const tokens: string[] = [];
-  let cursor = 0;
-  let lastDur = '';
-
-  const emit = (head: string, beats: number, tieBetweenParts: boolean) => {
-    const parts = splitBeatsToDurations(beats);
-    parts.forEach((dur, idx) => {
-      const durPart = dur === lastDur ? '' : `/${dur}`;
-      lastDur = dur;
-      const tie = tieBetweenParts && idx < parts.length - 1 ? '_' : '';
-      tokens.push(`${head}${durPart}${tie}`);
-    });
-  };
-
-  for (const n of mono) {
-    if (n.beat > cursor + 1e-4) {
-      emit('r', n.beat - cursor, false);
-      cursor = n.beat;
-    }
-    const end = Math.min(measureQuarterBeats, cursor + n.durationBeats);
-    if (end > cursor + 1e-4) {
-      emit(n.pitch, end - cursor, true);
-      cursor = end;
-    }
-  }
-
-  if (cursor < measureQuarterBeats - 1e-4) {
-    emit('r', measureQuarterBeats - cursor, false);
-  }
-
-  return tokens.join(' ');
+/** Leaves out what only anticipates the harmony of the next measure, or is let go of a bit late. */
+function harmonicPortions(portions: readonly Portion[]): readonly Portion[] {
+  const longest = Math.max(...portions.map(({ length }) => length));
+  return portions.filter(({ length }) => length === longest || length >= TICKS_PER_QUARTER);
 }
 
 function estimateChordFromPitchClasses(
@@ -226,8 +200,16 @@ export function inspectMidiBuffer(
   const firstTs = midi.header.timeSignatures[0];
   const numerator = firstTs?.timeSignature?.[0] ?? 4;
   const denominator = firstTs?.timeSignature?.[1] ?? 4;
-  const quarterBeats = numerator * (4 / denominator);
-  const ticksPerMeasure = ppq * quarterBeats;
+  const beatUnitQuarter = 4 / denominator;
+  const quarterBeats = numerator * beatUnitQuarter;
+  const time: TimeSignature = {
+    numerator,
+    denominator,
+    raw: `${numerator}/${denominator}`,
+    quarterBeats,
+    beatUnitQuarter,
+  };
+  const measureSize = measureTicks(time);
 
   const tracks: MidiTrackSummary[] = midi.tracks.map((track, index) => {
     const noteCount = track.notes.length;
@@ -299,7 +281,9 @@ export function inspectMidiBuffer(
     }
   }
 
-  const totalMeasuresRaw = Math.max(1, Math.ceil(midi.durationTicks / ticksPerMeasure));
+  const onGrid = midi.tracks.map((track) => placeOnGrid(track.notes, ppq));
+  const lastEnd = onGrid.flat().reduce((last, n) => Math.max(last, n.start + n.length), 0);
+  const totalMeasuresRaw = Math.max(1, Math.ceil(lastEnd / measureSize));
   const totalMeasures =
     options.maxMeasures !== undefined
       ? Math.min(totalMeasuresRaw, options.maxMeasures)
@@ -316,63 +300,54 @@ export function inspectMidiBuffer(
   );
   const measureLowestBassMidi: number[] = Array.from({ length: totalMeasures }, () => Infinity);
 
-  midi.tracks.forEach((track, tIdx) => {
-    const summary = tracks[tIdx];
-    if (summary.isPercussion) return;
+  onGrid.forEach((notes, tIdx) => {
+    if (tracks[tIdx].isPercussion) return;
+    const isBass = tIdx === selectedBassTrackIndex;
 
-    for (const n of track.notes) {
-      const mIdx = Math.floor(n.ticks / ticksPerMeasure);
-      if (mIdx < 0 || mIdx >= totalMeasures) continue;
-      const pc = Note.pitchClass(midiToPitch(n.midi));
-      const weight = Math.max(0.25, n.durationTicks / ppq) * (tIdx === selectedBassTrackIndex ? 2 : 1);
-      measurePitchWeights[mIdx].set(pc, (measurePitchWeights[mIdx].get(pc) ?? 0) + weight);
+    for (const n of notes) {
+      const pc = Note.pitchClass(n.pitch);
+      for (const { measure, length } of harmonicPortions(splitByMeasure(n, measureSize))) {
+        if (measure >= totalMeasures) continue;
+        const weight = (length / TICKS_PER_QUARTER) * (isBass ? 2 : 1);
+        const weights = measurePitchWeights[measure];
+        weights.set(pc, (weights.get(pc) ?? 0) + weight);
 
-      if (tIdx === selectedBassTrackIndex && n.midi < measureLowestBassMidi[mIdx]) {
-        measureLowestBassMidi[mIdx] = n.midi;
-        measureLowestBassPc[mIdx] = pc;
+        if (isBass && n.midi < measureLowestBassMidi[measure]) {
+          measureLowestBassMidi[measure] = n.midi;
+          measureLowestBassPc[measure] = pc;
+        }
       }
     }
   });
 
   // Bucket quantized bass notes per measure
   const measureBassNotes: QuantizedBassNote[][] = Array.from({ length: totalMeasures }, () => []);
-  if (selectedBassTrackIndex !== null) {
-    const bassTrack = midi.tracks[selectedBassTrackIndex];
-    for (const n of bassTrack.notes) {
-      const startQuarterAbs = quantizeToSixteenth(n.ticks / ppq);
-      const mIdx = Math.floor(startQuarterAbs / quarterBeats);
-      if (mIdx < 0 || mIdx >= totalMeasures) continue;
-
-      const beatInMeasure = quantizeToSixteenth(startQuarterAbs - mIdx * quarterBeats);
-      if (beatInMeasure >= quarterBeats) continue;
-
-      const durQuarter = Math.max(0.25, quantizeToSixteenth(n.durationTicks / ppq));
-      measureBassNotes[mIdx].push({
-        beat: beatInMeasure,
-        durationBeats: Math.min(durQuarter, quarterBeats - beatInMeasure),
+  const bass = selectedBassTrackIndex === null ? [] : onGrid[selectedBassTrackIndex];
+  for (const n of bass) {
+    splitByMeasure(n, measureSize).forEach(({ measure, start, length }, part) => {
+      measureBassNotes[measure]?.push({
+        beat: (start - measure * measureSize) / TICKS_PER_QUARTER,
+        durationBeats: length / TICKS_PER_QUARTER,
         midi: n.midi,
-        pitch: midiToPitch(n.midi),
+        pitch: n.pitch,
+        ...(part > 0 ? { held: true } : {}),
       });
-    }
+    });
   }
+  const bassLine = toSingleLine(bass);
 
   const measures: MidiMeasureSummary[] = [];
   for (let mIdx = 0; mIdx < totalMeasures; mIdx++) {
-    const bassNotes = measureBassNotes[mIdx];
     const estimatedChord = estimateChordFromPitchClasses(
       measurePitchWeights[mIdx],
       measureLowestBassPc[mIdx],
     );
-    const bassTokens =
-      bassNotes.length > 0
-        ? encodeMeasureNotesToTokens(bassNotes, quarterBeats)
-        : encodeMeasureNotesToTokens([], quarterBeats);
-
     measures.push({
       number: mIdx + 1,
       estimatedChord,
-      bassNotes,
-      bassTokens,
+      bassNotes: measureBassNotes[mIdx],
+      // Every place of the grid has a figure
+      bassTokens: writeMeasureNotes(bassLine, mIdx, time) ?? '',
     });
   }
 

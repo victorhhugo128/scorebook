@@ -1,0 +1,116 @@
+import midiPkg from '@tonejs/midi';
+import type { Midi as MidiType } from '@tonejs/midi';
+import { describe, expect, it } from 'vitest';
+import {
+  formatMidiInspectionSummary,
+  inspectMidiBuffer,
+  type MidiInspectOptions,
+} from './importers/midi.js';
+import { validateEpartYaml } from './validator.js';
+
+const MidiCtor =
+  (midiPkg as unknown as { Midi?: typeof MidiType }).Midi ??
+  (midiPkg as unknown as typeof MidiType);
+
+/** Start and length in quarters, and pitch. */
+type Note = readonly [beat: number, length: number, midi: number];
+
+interface Track {
+  name: string;
+  program?: number;
+  notes: readonly Note[];
+}
+
+const BASS = 33;
+const AM = [57, 60, 64];
+const C = [60, 64, 67];
+const G = [55, 59, 62];
+const chord = (beat: number, length: number, pitches: readonly number[]) =>
+  pitches.map((midi): Note => [beat, length, midi]);
+
+function makeMidi(tracks: readonly Track[], time: [number, number] = [4, 4]): MidiType {
+  const midi = new MidiCtor();
+  midi.header.setTempo(120);
+  midi.header.timeSignatures.push({ ticks: 0, timeSignature: time });
+  const { ppq } = midi.header;
+  tracks.forEach(({ name, program = 0, notes }, channel) => {
+    const track = midi.addTrack();
+    track.name = name;
+    track.instrument.number = program;
+    track.channel = channel;
+    for (const [beat, length, pitch] of notes) {
+      track.addNote({
+        midi: pitch,
+        ticks: Math.round(beat * ppq),
+        durationTicks: Math.round(length * ppq),
+        velocity: 0.8,
+      });
+    }
+  });
+  return midi;
+}
+
+function inspect(tracks: readonly Track[], time?: [number, number], options?: MidiInspectOptions) {
+  const report = inspectMidiBuffer(makeMidi(tracks, time).toArray(), options);
+  const lines = report.measures.map((m) => m.bassTokens);
+  // Whatever comes out must be ready for a study
+  const yaml = [
+    `title: T\ninstrument: bass_5_beadg\ntime: ${report.timeSignature.raw}\nmeasures:`,
+    ...lines.map((line) => `  - notes: "${line}"`),
+  ].join('\n');
+  expect(validateEpartYaml(yaml).errors).toEqual([]);
+  return { report, lines, chords: report.measures.map((m) => m.estimatedChord) };
+}
+
+describe('MIDI notes and barlines', () => {
+  it('ties a note held into the next measure, and its harmony goes along', () => {
+    const { report, lines, chords } = inspect([
+      { name: 'Bass', program: BASS, notes: [[0, 8, 33]] },
+      { name: 'Pad', notes: chord(0, 8, AM) },
+    ]);
+    expect(lines).toEqual(['A1/1_', 'A1/1']);
+    expect(chords).toEqual(['Am', 'Am']);
+    expect(report.measures.map((m) => m.bassNotes)).toEqual([
+      [{ beat: 0, durationBeats: 4, midi: 33, pitch: 'A1' }],
+      [{ beat: 0, durationBeats: 4, midi: 33, pitch: 'A1', held: true }],
+    ]);
+  });
+
+  it('keeps an anticipation, whose chord belongs to the measure it leads to', () => {
+    const { lines, chords } = inspect([
+      { name: 'Bass', program: BASS, notes: [[0, 3.5, 33], [3.5, 4.5, 36]] },
+      { name: 'Keys', notes: [...chord(0, 3.5, AM), ...chord(3.5, 4.5, C)] },
+    ]);
+    expect(lines).toEqual(['A1/2_ A1/4. C2/8_', 'C2/1']);
+    expect(chords).toEqual(['Am', 'CM']);
+  });
+
+  it('puts a chord played a little before the barline in the measure of its bass', () => {
+    const early = (measure: number, pitches: readonly number[]) =>
+      chord(Math.max(0, measure * 4 - 0.02), 3.9, pitches);
+    const { lines, chords } = inspect([
+      { name: 'Bass', program: BASS, notes: [...early(0, [33]), ...early(1, [36]), ...early(2, [31])] },
+      { name: 'Keys', notes: [...early(0, AM), ...early(1, C), ...early(2, G)] },
+    ]);
+    expect(lines).toEqual(['A1/1', 'C2/1', 'G1/1']);
+    expect(chords).toEqual(['Am', 'CM', 'GM']);
+  });
+
+  it('does not add a chord released a little late to the next measure, nor a measure for it', () => {
+    const { chords } = inspect([
+      { name: 'Bass', program: BASS, notes: [[0, 4, 33], [4, 4.02, 31]] },
+      { name: 'Keys', notes: [...chord(0, 4.3, AM), ...chord(4, 4.02, G)] },
+    ]);
+    expect(chords).toEqual(['Am', 'GM']);
+  });
+
+  it('works in compound time and with notes on top of each other', () => {
+    expect(
+      inspect([{ name: 'Bass', program: BASS, notes: [[0, 1.5, 33], [1.5, 3, 40], [4.5, 1.5, 33]] }], [6, 8])
+        .lines,
+    ).toEqual(['A1/4. E2_', 'E2/4. A1']);
+    expect(
+      inspect([{ name: 'Bass', program: BASS, notes: [[0, 4, 40], [0, 4, 28], [2, 2, 33]] }]).lines,
+    ).toEqual(['E1/2 A1']);
+  });
+});
