@@ -79,6 +79,8 @@ const LOOKAHEAD_SEC = 0.14;
 const SCHEDULER_INTERVAL_MS = 25;
 /** Extra time listeners get, before the loop's first measure is scheduled, to swap the document. */
 const LOOP_WRAP_LEAD_SEC = 0.25;
+/** Lets the last note fade before the music stops by itself. */
+const END_SEC = 0.05;
 const EPSILON = 1e-4;
 
 export class AudioEngine {
@@ -106,7 +108,7 @@ export class AudioEngine {
   });
   /** Measure whose first note is already sounding, held from the one before. */
   private heldIntoMeasure: number | null = null;
-  /** The measure that leads into the next one, when the music went through its end. */
+  /** The last measure that was scheduled, which leads into the next one. */
   private lastPlayedMeasure: number | null = null;
 
   private bpm = 80;
@@ -132,14 +134,15 @@ export class AudioEngine {
   // Scheduler cursor state
   private schedulerTimer: number | null = null;
   private nextMeasureStartTime = 0;
-  private nextMeasureIndex = 0;
+  /** Where the music begins; what comes after each measure is only chosen when it is time for it. */
+  private firstMeasureIndex = 0;
   private pendingCountIn = false;
-  private scheduledEndStopTime: number | null = null;
   private loopIteration = 1;
-  private loopWrapPending = false;
+  /** The loop closes in the last measure that was scheduled, and listeners were already told. */
+  private wrapAnnounced = false;
   private playingOnce = false;
   private leadSilenced = false;
-  /** Last automatic tempo step, undone when the pass that triggered it is replayed. */
+  /** Tempo step of the pass that was announced last, undone if the loop does not close after all. */
   private lastRampStep: { from: number; to: number } | null = null;
   private spans: MeasureSpan[] = [];
 
@@ -196,7 +199,7 @@ export class AudioEngine {
       this.doc = doc;
       this.rebuildDerivedTracks();
       const maxIdx = Math.max(0, doc.measures.length - 1);
-      this.nextMeasureIndex = Math.min(this.nextMeasureIndex, maxIdx);
+      this.firstMeasureIndex = Math.min(this.firstMeasureIndex, maxIdx);
       this.loop = {
         ...this.loop,
         startMeasure: Math.min(this.loop.startMeasure, maxIdx),
@@ -420,9 +423,8 @@ export class AudioEngine {
     this.spans = [];
     this.heldIntoMeasure = null;
     this.lastPlayedMeasure = null;
-    this.loopWrapPending = false;
-    this.scheduledEndStopTime = null;
-    this.nextMeasureIndex = startMeasure;
+    this.wrapAnnounced = false;
+    this.firstMeasureIndex = startMeasure;
     this.pendingCountIn = shouldCountIn;
     if (this.status === 'stopped') {
       this.loopIteration = 1;
@@ -441,24 +443,15 @@ export class AudioEngine {
   public pause(): void {
     if (this.status !== 'playing') return;
     const span = this.findCurrentSpan();
-    const closesLoop = Boolean(span && span.loopIteration < this.loopIteration);
-    if (span && (span.doc !== this.doc || (closesLoop && !this.loopWrapPending))) {
+    if (span && (span.doc !== this.doc || span.loopIteration < this.loopIteration)) {
       // Listeners were already told about the new pass (and may have replaced the document),
       // so resume from its first measure
-      this.idleMeasureIndex = measureAfter(this.spans, span, this.nextMeasureIndex);
+      this.idleMeasureIndex = measureAfter(this.spans, span, this.upcomingMeasure());
       this.idleBeat = 0;
     } else {
       const snap = this.getSnapshot();
       this.idleMeasureIndex = snap.currentMeasureIndex;
       this.idleBeat = snap.currentBeat;
-      if (span && closesLoop) {
-        // This measure will be replayed and will close the loop again: undo the first count
-        this.loopIteration = span.loopIteration;
-        if (this.lastRampStep && this.bpm === this.lastRampStep.to) {
-          this.bpm = this.lastRampStep.from;
-          this.onBpmChange?.(this.bpm);
-        }
-      }
     }
     this.clearScheduler();
     this.stopActiveVoices();
@@ -471,7 +464,6 @@ export class AudioEngine {
     this.stopActiveVoices();
     this.spans = [];
     this.cue = null;
-    this.scheduledEndStopTime = null;
     this.loopIteration = 1;
     this.idleMeasureIndex = this.loop.enabled ? this.loop.startMeasure : 0;
     this.idleBeat = 0;
@@ -526,29 +518,25 @@ export class AudioEngine {
     if (!this.ctx || !this.doc || this.status !== 'playing') return;
     const now = this.ctx.currentTime;
 
-    if (this.scheduledEndStopTime !== null && now >= this.scheduledEndStopTime) {
-      this.stop();
-      return;
-    }
-
     while (this.spans.length > 0 && this.spans[0].endTime < now - 1.5) {
       this.spans.shift();
     }
 
     // Announce the wrap only when the new pass is about to be scheduled, so a document
     // swapped by listeners does not replace the last measure while it is still sounding.
-    if (
-      this.loopWrapPending &&
-      this.nextMeasureStartTime < now + LOOKAHEAD_SEC + LOOP_WRAP_LEAD_SEC
-    ) {
-      this.loopWrapPending = false;
-      this.onLoopWrap?.(this.loopIteration);
-    }
+    if (this.nextMeasureStartTime < now + LOOKAHEAD_SEC + LOOP_WRAP_LEAD_SEC) this.announceWrap();
 
-    while (
-      this.scheduledEndStopTime === null &&
-      this.nextMeasureStartTime < now + LOOKAHEAD_SEC
-    ) {
+    while (this.nextMeasureStartTime < now + LOOKAHEAD_SEC) {
+      // The loop may have changed since then, or the measure be too short for the notice
+      if (this.isWrapUndone()) this.takeWrapBack();
+      else this.announceWrap();
+      const mIdx = this.measureToPlay();
+      if (mIdx === null) {
+        // Until the very end the loop may still be turned on
+        if (now >= this.nextMeasureStartTime + END_SEC) this.stop();
+        return;
+      }
+
       const effectiveBpm = this.getEffectiveBpm();
       const secPerQuarter = 60 / effectiveBpm;
       const measureDurationSec = this.doc.time.quarterBeats * secPerQuarter;
@@ -559,7 +547,7 @@ export class AudioEngine {
           doc: this.doc,
           bassEvents: [],
           isCountIn: true,
-          measureIndex: this.nextMeasureIndex,
+          measureIndex: mIdx,
           startTime: this.nextMeasureStartTime,
           endTime: this.nextMeasureStartTime + measureDurationSec,
           quarterBeats: this.doc.time.quarterBeats,
@@ -574,9 +562,7 @@ export class AudioEngine {
         continue;
       }
 
-      const mIdx = this.nextMeasureIndex;
-      const measureBpm = this.bpm;
-      const measureScale = this.timeScale;
+      this.wrapAnnounced = false;
       const fromBeat = this.firstBeat;
       this.firstBeat = 0;
       this.scheduleMusicMeasure(mIdx, this.nextMeasureStartTime, secPerQuarter, fromBeat);
@@ -590,9 +576,9 @@ export class AudioEngine {
         endTime: this.nextMeasureStartTime + measureDurationSec,
         quarterBeats: this.doc.time.quarterBeats,
         fromBeat,
-        bpm: measureBpm,
+        bpm: this.bpm,
         effectiveBpm,
-        timeScale: measureScale,
+        timeScale: this.timeScale,
         loopIteration: this.loopIteration,
       });
 
@@ -602,34 +588,67 @@ export class AudioEngine {
         secPerQuarter,
       });
       this.nextMeasureStartTime += measureDurationSec;
+    }
+  }
 
-      const lastIndex = this.loop.enabled
-        ? Math.min(this.loop.endMeasure, this.doc.measures.length - 1)
-        : this.doc.measures.length - 1;
+  /** The last measure before the music goes around or ends. */
+  private lastMeasureIndex(): number {
+    const last = (this.doc?.measures.length ?? 1) - 1;
+    return this.loop.enabled ? Math.min(this.loop.endMeasure, last) : last;
+  }
 
-      if (mIdx >= lastIndex) {
-        if (this.loop.enabled && !this.playingOnce) {
-          this.nextMeasureIndex = this.loop.startMeasure;
-          this.loopIteration += 1;
+  /**
+   * The measure that comes after the last one that was scheduled, with the loop as it is now; null
+   * at the end of the music.
+   */
+  private measureToPlay(): number | null {
+    if (this.lastPlayedMeasure === null) return this.firstMeasureIndex;
+    if (this.wrapAnnounced) return this.loop.startMeasure;
+    if (this.lastPlayedMeasure < this.lastMeasureIndex()) return this.lastPlayedMeasure + 1;
+    return this.loop.enabled && !this.playingOnce ? this.loop.startMeasure : null;
+  }
 
-          // Apply BPM ramp on loop wrap
-          this.lastRampStep = null;
-          if (this.ramp.enabled && this.ramp.stepBpm > 0 && this.bpm < this.ramp.targetBpm) {
-            const nextBpm = Math.min(this.ramp.targetBpm, this.bpm + this.ramp.stepBpm);
-            if (nextBpm !== this.bpm) {
-              this.lastRampStep = { from: this.bpm, to: nextBpm };
-              this.bpm = nextBpm;
-              this.onBpmChange?.(nextBpm);
-            }
-          }
+  /** The same, to show it: at the end, it is still the last one. */
+  private upcomingMeasure(): number {
+    return this.measureToPlay() ?? this.lastPlayedMeasure ?? 0;
+  }
 
-          this.loopWrapPending = true;
-        } else {
-          this.scheduledEndStopTime = this.nextMeasureStartTime + 0.05;
-        }
-      } else {
-        this.nextMeasureIndex = mIdx + 1;
-      }
+  /** Whether the loop ends in the last measure scheduled. One left out of it does not count. */
+  private closesLoop(): boolean {
+    return (
+      this.loop.enabled && !this.playingOnce && this.lastPlayedMeasure === this.lastMeasureIndex()
+    );
+  }
+
+  /** Counts the pass that begins after this measure, and raises the tempo for it. */
+  private announceWrap(): void {
+    if (this.wrapAnnounced || !this.closesLoop()) return;
+    this.wrapAnnounced = true;
+    this.loopIteration += 1;
+    this.lastRampStep = null;
+    if (this.ramp.enabled && this.ramp.stepBpm > 0 && this.bpm < this.ramp.targetBpm) {
+      const nextBpm = Math.min(this.ramp.targetBpm, this.bpm + this.ramp.stepBpm);
+      this.lastRampStep = { from: this.bpm, to: nextBpm };
+      this.bpm = nextBpm;
+      this.onBpmChange?.(nextBpm);
+    }
+    this.onLoopWrap?.(this.loopIteration);
+  }
+
+  /**
+   * Whether the loop no longer closes where it was announced to. With another document, which may
+   * have been brought by the notice itself, the new pass goes on.
+   */
+  private isWrapUndone(): boolean {
+    return this.wrapAnnounced && !this.closesLoop() && this.spans.at(-1)?.doc === this.doc;
+  }
+
+  private takeWrapBack(): void {
+    this.wrapAnnounced = false;
+    this.loopIteration -= 1;
+    if (this.lastRampStep && this.bpm === this.lastRampStep.to) {
+      this.bpm = this.lastRampStep.from;
+      this.onBpmChange?.(this.bpm);
     }
   }
 
@@ -744,9 +763,7 @@ export class AudioEngine {
     measureIndex: number,
     last: ResolvedNoteEvent,
   ): { heldBeats: number; from: ResolvedNoteEvent; next?: ResolvedNoteEvent } {
-    const lastIndex = this.loop.enabled
-      ? this.loop.endMeasure
-      : (this.doc?.measures.length ?? 1) - 1;
+    const lastIndex = this.lastMeasureIndex();
     const sound = soundingMidis(last).join();
     let heldBeats = 0;
     let from = last;
@@ -879,7 +896,7 @@ export class AudioEngine {
       },
       now: this.ctx?.currentTime ?? null,
       spans: this.spans,
-      nextMeasureIndex: this.nextMeasureIndex,
+      nextMeasureIndex: this.upcomingMeasure(),
     });
   }
 }

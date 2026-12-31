@@ -244,6 +244,99 @@ time: 4/4
 tempo: { default: 120, min: 40, max: 240 }
 `;
 
+describe('AudioEngine loop changed while a measure sounds', () => {
+  const six = validateEpartYaml(
+    `${SONG}measures:\n${'  - { notes: "C2/1" }\n'.repeat(6)}`,
+  ).document!;
+  /** At 120 BPM, each measure lasts two seconds. */
+  const SEC = 2;
+  const loopOf = (first: number, last: number) => ({
+    enabled: true,
+    startMeasure: first - 1,
+    endMeasure: last - 1,
+  });
+
+  /** Plays until the middle of a measure counted from the first one that sounds. */
+  function playUntilMiddleOf(count: number, loop: ReturnType<typeof loopOf>, from = loop.startMeasure) {
+    const measures: number[] = [];
+    const wraps: number[] = [];
+    const engine = new AudioEngine({ onLoopWrap: (iteration) => wraps.push(iteration) });
+    engine.setDocument(six);
+    engine.setCountIn(false);
+    engine.setLoop(loop);
+    engine.setRamp({ enabled: true, stepBpm: 10, targetBpm: 240 });
+    engine.onMeasureScheduled = ({ measureIndex }) => measures.push(measureIndex + 1);
+    engine.play(from);
+    advanceTo((count - 0.5) * SEC);
+    return { engine, measures, wraps };
+  }
+
+  it('ends the song when the loop is turned off in its last measure', () => {
+    const { engine, measures, wraps } = playUntilMiddleOf(6, loopOf(1, 6));
+    engine.setLoop({ ...loopOf(1, 6), enabled: false });
+    advanceTo(8 * SEC);
+    expect(measures).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(wraps).toEqual([]);
+    expect(engine.getSnapshot()).toMatchObject({ status: 'stopped', currentBpm: 120 });
+  });
+
+  it('goes on to the next measure when the loop is turned off in the last one of it', () => {
+    const { engine, measures } = playUntilMiddleOf(2, loopOf(2, 3));
+    engine.setLoop({ ...loopOf(2, 3), enabled: false });
+    advanceTo(8 * SEC);
+    expect(measures).toEqual([2, 3, 4, 5, 6]);
+    expect(engine.getStatus()).toBe('stopped');
+  });
+
+  it('goes around when the loop is turned on in the last measure', () => {
+    const { engine, measures, wraps } = playUntilMiddleOf(6, { ...loopOf(1, 6), enabled: false }, 0);
+    engine.setLoop(loopOf(1, 6));
+    advanceTo(6.5 * SEC);
+    expect(measures).toEqual([1, 2, 3, 4, 5, 6, 1]);
+    expect(wraps).toEqual([2]);
+    expect(engine.getSnapshot()).toMatchObject({ status: 'playing', currentBpm: 130 });
+  });
+
+  it('repeats a measure alone from the next time on, without playing the one after it', () => {
+    const { engine, measures } = playUntilMiddleOf(3, loopOf(1, 6));
+    engine.setLoop(loopOf(3, 3));
+    advanceTo(4.5 * SEC);
+    expect(measures).toEqual([1, 2, 3, 3, 3]);
+  });
+
+  it('comes back from outside of the loop without counting a pass', () => {
+    const { engine, measures, wraps } = playUntilMiddleOf(4, loopOf(1, 6));
+    engine.setLoop(loopOf(2, 3));
+    advanceTo(4.5 * SEC);
+    expect(measures).toEqual([1, 2, 3, 4, 2]);
+    expect(wraps).toEqual([]);
+    expect(engine.getSnapshot()).toMatchObject({ loopIteration: 1, currentBpm: 120 });
+    advanceTo(6.2 * SEC);
+    expect(wraps).toEqual([2]);
+  });
+
+  it('takes the pass back when the loop is turned off after it was announced', () => {
+    const { engine, measures, wraps } = playUntilMiddleOf(6, loopOf(1, 6));
+    advanceTo(6 * SEC - 0.25);
+    expect(wraps).toEqual([2]);
+    engine.setLoop({ ...loopOf(1, 6), enabled: false });
+    advanceTo(6 * SEC);
+    expect(engine.getSnapshot()).toMatchObject({ loopIteration: 1, currentBpm: 120 });
+    advanceTo(8 * SEC);
+    expect(measures).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(engine.getStatus()).toBe('stopped');
+  });
+
+  it('tells of a pass in time for the document to be changed for it', () => {
+    const { measures, wraps } = playUntilMiddleOf(1, loopOf(1, 1));
+    advanceTo(SEC - 0.4);
+    expect(wraps).toEqual([]);
+    advanceTo(SEC - 0.25);
+    expect(wraps).toEqual([2]);
+    expect(measures).toEqual([1]);
+  });
+});
+
 describe('AudioEngine notes held across a barline', () => {
   /** Pitch and length in seconds of each note struck during one pass of the loop. */
   function struck(first: string, second: string, loop?: { from: number; to: number }) {
