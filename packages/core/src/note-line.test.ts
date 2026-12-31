@@ -157,6 +157,25 @@ describe('note edits', () => {
     expect(readNoteLine(read(straight.yaml))[1]).toMatchObject({ start: 24, length: 24 });
   });
 
+  it('never drops the note before the one that goes to triplets', () => {
+    const near = song(['  - { notes: "D2/16@A5 E2/16@A7 F2/8@A8 r/2." }']);
+    const later = edit(near, 0.25, { type: 'move', steps: 1, by: 'triplet' });
+    expect(notesOf(later.yaml)[0]).toBe('D2/8t@A5 E2@A7 F2@A8 r/2.');
+    const dragged = moveNotes(near, read(near), [12], 4, 'triplet');
+    // The next note stays where it is
+    expect(notesOf(dragged.yaml)[0]).toBe('D2/8t@A5 E2/16t@A7 F2/8@A8 r/2.');
+
+    const apart = song(['  - { notes: "D2/16@A5 r/16 E2/8@A7 r/2.", review: [0] }']);
+    const earlier = edit(apart, 0.5, { type: 'move', steps: -1, by: 'triplet' });
+    expect(notesOf(earlier.yaml)[0]).toBe('D2/8t@A5 E2@A7 r r/2.');
+    expect(reviewMarks(read(earlier.yaml))).toEqual([0]);
+
+    // Whole beats away it may not land on the grid, and then the one before stays as it is
+    const off = song(['  - { notes: "r/16 E2/16@A7 r/8 D2/32@A5 r r/16 r/8 r/2" }']);
+    const beatLater = moveNotes(off, read(off), [12], 48, 'triplet');
+    expect(notesOf(beatLater.yaml)[0]).toBe('r/4 D2/32@A5 r E2/16@A7 r/8 r/2');
+  });
+
   it('starts the triplet grid over at each barline', () => {
     const line = song(['  - { notes: "r/2. D2/8@A5" }', '  - { notes: "E2/4@A7 r/2 r/8" }'], '7/8');
     // The last place of a 7/8 measure is half a triplet away from the barline

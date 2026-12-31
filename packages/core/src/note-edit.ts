@@ -168,7 +168,8 @@ function lengthFor(length: number, by: NoteStep): number {
 
 /**
  * Ends the previous note on the triplet grid when the note that was moved leaves less than a
- * triplet eighth between them, which would be hard to read.
+ * triplet eighth between them, which would be hard to read. One that is too short for that is held
+ * up to the note that was moved, when that is the next place of the grid.
  */
 function fitBeforeTriplet(previous: LineNote, start: number, doc: EpartDocument): void {
   const size = measureTicks(doc.time);
@@ -176,7 +177,9 @@ function fitBeforeTriplet(previous: LineNote, start: number, doc: EpartDocument)
   const end = previous.start + previous.length;
   const gap = start - end;
   if (gap <= 0 || gap >= NOTE_STEPS.triplet || onGrid(end) || !onGrid(previous.start)) return;
-  previous.length = stepFrom(end, -1, 'triplet', doc) - previous.start;
+  const length = stepFrom(end, -1, 'triplet', doc) - previous.start;
+  if (length > 0) previous.length = length;
+  else if (onGrid(start)) previous.length = start - previous.start;
 }
 
 /** Where the link into a note goes; zero when nothing could link it to the one before. */
