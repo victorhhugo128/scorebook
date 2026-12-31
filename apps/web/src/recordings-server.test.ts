@@ -152,4 +152,16 @@ describe('transcribing', () => {
     expect(body).toMatchObject({ id: 'repertorio/fica', notes: 2, tooLow: 2, tooHigh: 0 });
     expect(songs()).toEqual(['fica.epart.yaml', 'fica.wav']);
   });
+
+  it('says what to check when none of the notes can be used', async () => {
+    hear(23, 24, 26);
+    const tooLow = await transcribe();
+    hear(33, 35, 36);
+    const tooEarly = await transcribe({ offset: '20' });
+    for (const { status, body } of [tooLow, tooEarly]) {
+      expect(status).toBe(400);
+      expect(body.error).toContain('Confira o baixo escolhido e onde começa o tempo 1');
+    }
+    expect(songs()).toEqual([]);
+  });
 });

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { songFromRecording, type HeardNote, type RecordingSongOptions } from './importers/recording.js';
+import {
+  EmptySongError,
+  songFromRecording,
+  type HeardNote,
+  type RecordingSongOptions,
+} from './importers/recording.js';
 import { reviewMarks } from './note-edit.js';
 import { validateEpartYaml } from './validator.js';
 
@@ -196,6 +201,6 @@ describe('song from a recording', () => {
 
   it('works in other time signatures and refuses silence', () => {
     expect(write([heard(0, 12, 38), heard(12, 12, 40)], '3/4').rows).toEqual(['D2/2.', 'E2/2.']);
-    expect(() => write([])).toThrow();
+    expect(() => write([])).toThrow(EmptySongError);
   });
 });

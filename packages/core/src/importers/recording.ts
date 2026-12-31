@@ -61,6 +61,9 @@ export interface RecordingSong {
   tooHigh: number;
 }
 
+/** None of the notes is one the instrument has, from the first beat on. */
+export class EmptySongError extends Error {}
+
 type Verdict = 'plucked' | 'held' | 'unsure';
 
 /** Tells a note played again from one that is only wavering while it rings. */
@@ -396,7 +399,7 @@ export function songFromRecording(
   const inSong = heard.filter((n) => n.start > recording.offset - stepSec / 2);
   const placed = placeOnGrid(inRange, stepSec, recording.offset);
   const drafts = closeGaps(settleByRepetition(placed.drafts, perMeasure));
-  if (drafts.length === 0) throw new Error('No notes were heard.');
+  if (drafts.length === 0) throw new EmptySongError('No notes were heard.');
 
   const linked = drafts.map((note, i) => isLinked(note, drafts[i - 1]));
   const places = placeOnNeck(

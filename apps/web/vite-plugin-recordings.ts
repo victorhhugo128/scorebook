@@ -7,6 +7,7 @@ import { pipeline } from 'node:stream/promises';
 import type { IncomingMessage } from 'node:http';
 import type { Logger, Plugin } from 'vite';
 import {
+  EmptySongError,
   getInstrument,
   INSTRUMENT_LIST,
   songFromRecording,
@@ -231,11 +232,16 @@ export function recordingsPlugin(options: { repertoireDir: string; toolDir: stri
           .then((song) => song && sendJson(res, 200, { ok: true, ...song }))
           .catch((error: unknown) => {
             if (abort.signal.aborted) return;
-            const known = error instanceof BadRequestError;
+            const known =
+              error instanceof BadRequestError
+                ? error.message
+                : error instanceof EmptySongError
+                  ? 'Ouvi notas, mas nenhuma serve. Confira o baixo escolhido e onde começa o tempo 1.'
+                  : undefined;
             if (!known) server.config.logger.error(String(error));
             sendJson(res, known ? 400 : 500, {
               ok: false,
-              error: known ? error.message : 'A transcrição falhou. O motivo está no terminal.',
+              error: known ?? 'A transcrição falhou. O motivo está no terminal.',
             });
           })
           .finally(() => {
