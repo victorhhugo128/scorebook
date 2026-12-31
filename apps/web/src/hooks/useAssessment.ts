@@ -335,10 +335,13 @@ export function useAssessment(
   }, [canReadDevices, readDevices]);
 
   const { pause, tryOut } = playback;
+  const isLoaded = doc !== null;
   const restoreTempo = useCallback(() => {
+    // The player may have gone on to something else, which has a tempo of its own
+    if (!isLoaded) return;
     if (beforeTrainingRef.current) tryOut(beforeTrainingRef.current);
     beforeTrainingRef.current = null;
-  }, [tryOut]);
+  }, [tryOut, isLoaded]);
 
   // Another study, or an edit to this one: what was heard no longer matches the score
   const lastStudyRef = useRef(studyId);

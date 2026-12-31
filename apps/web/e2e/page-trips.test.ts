@@ -123,6 +123,25 @@ describe('going to another page and back', () => {
     await button('Começar avaliação').waitFor();
   });
 
+  it('leaves the tempo and the loop of a training in its study', async () => {
+    const loopEnd = page.getByLabel('Compasso final do loop', { exact: true });
+    const settings = async () => [await bpm(page).inputValue(), await loopEnd.inputValue()];
+    await goTo('Toque Livre');
+    const inLab = await settings();
+    await goTo('Praticar');
+    await loopEnd.selectOption({ value: '0' });
+    await button('Avaliar').click();
+    const playing = page.evaluate(() => window.e2e.playLoop('mistakes'));
+    await button('Começar avaliação').click();
+    await playing;
+    await button('Treinar o que errei').click();
+    await expect.poll(settings).toEqual(['84', '0']);
+    await goTo('Toque Livre');
+    expect(await settings()).toEqual(inLab);
+    await goTo('Praticar');
+    expect(await settings()).toEqual(['120', '0']);
+  });
+
   it('keeps the conversation with the AI, which waits out of sight', async () => {
     await measure(2).click();
     await button('Editar com IA').click();
