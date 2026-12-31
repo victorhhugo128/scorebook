@@ -109,7 +109,16 @@ function normalize(text: string): string {
   return text
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
+    // Keyboards do not have these
+    .replace(/♯/g, '#')
+    .replace(/♭/g, 'b')
     .toLowerCase();
+}
+
+/** The ways to name a key that `studySummary` does not show. */
+function otherKeyNames(key: string): string {
+  const spelled = formatKey(key).replace('♯', ' sustenido').replace('♭', ' bemol');
+  return `${key} ${spelled}`;
 }
 
 export function filterStudies(
@@ -131,6 +140,7 @@ export function filterStudies(
         entry.relativePath,
         studyTitle(entry),
         ...(doc ? [doc.artist ?? '', studySummary(doc), studyDetails(doc)] : []),
+        ...(doc?.key ? [otherKeyNames(doc.key)] : []),
       ].join(' '),
     );
     return words.every((word) => haystack.includes(word));
