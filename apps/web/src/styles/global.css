@@ -1605,6 +1605,18 @@ kbd {
   color: var(--epart-score-tip-text);
 }
 
+.backing-voicing {
+  display: flex;
+  flex-direction: column;
+  margin-top: 4px;
+  font-size: var(--text-s);
+  color: var(--epart-ui-text-secondary);
+}
+
+.backing-voicing span:last-child {
+  color: var(--epart-ui-text-primary);
+}
+
 /* Only the current measure counts its beats; the others keep the space */
 .backing-beats-bar {
   display: grid;

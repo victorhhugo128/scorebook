@@ -103,6 +103,14 @@ describe('Toque Livre', () => {
     await expectChords(['Em7', 'A7', 'Dmaj7']);
   });
 
+  it('tells in which position each chord is played', async () => {
+    const positions = () => chart().locator('.backing-voicing span:first-child').allTextContents();
+    const notes = () => chart().locator('.backing-voicing span:last-child').allTextContents();
+    await write('| F | G | C | F |');
+    await expect.poll(positions).toEqual(['Fundamental', 'Fundamental', '2ª inversão', '1ª inversão']);
+    expect(await notes()).toEqual(['Fá Lá Dó', 'Sol Si Ré', 'Sol Dó Mi', 'Lá Dó Fá']);
+  });
+
   it('keeps the minor key of a preset when its chords are edited', async () => {
     await button(/^Presets/).click();
     await button(/Campo Harmônico Menor/).click();
