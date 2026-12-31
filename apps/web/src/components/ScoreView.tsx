@@ -806,7 +806,8 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
             <ScoreTip document={document} playback={playback} />
           )}
         </p>
-        {isPartialLoop && loopStart === loopEnd && (
+        {/* While reviewing, a click picks a note instead */}
+        {isPartialLoop && loopStart === loopEnd && !review && (
           <span className="score-hint">Clique em outro para completar o trecho</span>
         )}
         {isPartialLoop ? (

@@ -169,6 +169,18 @@ describe('ties', () => {
   });
 });
 
+describe('while the notes are reviewed', () => {
+  it('does not ask for another click to complete the loop', async () => {
+    await open('simples');
+    await page.getByRole('button', { name: 'Revisar notas', exact: true }).click();
+    await measure(2).locator('.vf-notehead').first().click();
+    await page.getByRole('button', { name: 'Ouvir trecho', exact: true }).click();
+    const toolbar = page.locator('.score-toolbar');
+    await expect.poll(() => toolbar.innerText()).toContain('Repetindo o compasso 2');
+    expect(await toolbar.innerText()).not.toContain('Clique em outro');
+  });
+});
+
 describe('without the staff', () => {
   it('writes slap, pop and staccato over the tab', async () => {
     await open('tecnicas');
