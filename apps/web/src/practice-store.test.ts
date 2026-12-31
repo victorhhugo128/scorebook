@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   changeSettings,
+  clearChoices,
   EMPTY_PRACTICE,
   favoriteIds,
   mergePractice,
@@ -128,6 +129,36 @@ describe('practice store', () => {
     expect(notified).toHaveBeenCalledTimes(1);
     expect(favoriteIds(first.get())).toEqual(['b']);
     expect(progressByStudy(first.get().sessions).a.seconds).toBe(100);
+  });
+
+  it('starts a new study without the choices of the one that had its name', async () => {
+    openBrowser();
+    const store = createPracticeStore(remote);
+    await store.sync();
+    store.change((data) => toggleFavorite(data, 'a', NOW));
+    store.change((data) => changeSettings(data, 'a', { bpm: 150 }, NOW));
+    store.change((data) => recordPractice(data, 'a', { seconds: 30, bpm: 150 }, NOW));
+    await vi.advanceTimersByTimeAsync(1000);
+    const old = readPracticeFile(file, warn);
+    expect(old.settings.a.value).toEqual({ bpm: 150 });
+
+    // Even if the clock went back
+    store.change((data) => clearChoices(data, 'a', NOW - 1000));
+    await vi.advanceTimersByTimeAsync(1000);
+    for (const data of [store.get(), readPracticeFile(file, warn), mergePractice(old, store.get())]) {
+      expect(favoriteIds(data)).toEqual([]);
+      expect(data.settings.a.value).toEqual({});
+      // What was practiced is still the player's
+      expect(progressByStudy(data.sessions).a).toMatchObject({ seconds: 30, maxBpm: 150 });
+    }
+    // A browser that still has the old copy gets the news
+    openBrowser({ 'epart-practice-v1': old });
+    const other = createPracticeStore(remote);
+    await other.sync();
+    expect(other.get().settings.a.value).toEqual({});
+    expect(favoriteIds(readPracticeFile(file, warn))).toEqual([]);
+    expect(clearChoices(store.get(), 'a', NOW)).toBe(store.get());
+    expect(clearChoices(EMPTY_PRACTICE, 'a', NOW)).toBe(EMPTY_PRACTICE);
   });
 
   it('keeps working with the server off and catches up when it is back', async () => {
