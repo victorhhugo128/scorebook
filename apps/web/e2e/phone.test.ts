@@ -10,7 +10,10 @@ let page: Page;
 let crashes: string[];
 
 beforeAll(async () => {
-  app = await startApp({ baixo: bassStudy('Teste', 240, NOTES) });
+  app = await startApp({
+    baixo: bassStudy('Teste', 240, NOTES),
+    cheio: bassStudy('Cheio', 100, [`E1/16@E0${' F#1@E2 G1@E3'.repeat(7)} E1@E0`]),
+  });
 });
 
 afterAll(() => app?.stop());
@@ -60,5 +63,26 @@ describe('on a phone', () => {
     }
     await page.goto(`${app.url}#/toque-livre`);
     expect(await coveredIn('Salvar'), 'Salvar').toEqual([]);
+  });
+
+  it('shows every note without scrolling the score sideways', async () => {
+    for (const id of ['baixo', 'cheio']) {
+      await page.goto(`${app.url}#/praticar/${id}`);
+      await page.getByRole('heading', { name: id === 'cheio' ? 'Cheio' : 'Teste' }).waitFor();
+      for (const width of [375, 390]) {
+        await page.setViewportSize({ width, height: 780 });
+        const hidden = () =>
+          page.locator('.score-viewport').evaluate((view) => {
+            const { left, right } = view.getBoundingClientRect();
+            const heads = [...view.querySelectorAll('.vf-notehead')];
+            const isHidden = (head: Element) => {
+              const box = head.getBoundingClientRect();
+              return box.left < left || box.right > right;
+            };
+            return heads.length === 0 ? 'no notes' : heads.filter(isHidden).length;
+          });
+        await expect.poll(hidden, { message: `${id}, ${width} px` }).toBe(0);
+      }
+    }
   });
 });

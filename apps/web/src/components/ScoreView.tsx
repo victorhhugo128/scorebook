@@ -75,6 +75,8 @@ export interface ScoreReview {
   onMove: (starts: readonly number[], ticks: number) => void;
 }
 
+/** Narrower than any phone. On one, the rows have a single measure, for no note to be out of sight. */
+const MIN_ROW_WIDTH = 240;
 /** A hand that moves less than this meant to click, not to drag. */
 const DRAG_PX = 4;
 /** How far from the middle of a note it can still be grabbed. */
@@ -593,7 +595,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
       const available = el.clientWidth - 36;
       // Bigger notes instead of longer staves on wide screens
       const scale = Math.min(1.35, Math.max(1, available / 1400));
-      setViewport({ width: Math.max(480, Math.floor(available / scale)), scale });
+      setViewport({ width: Math.max(MIN_ROW_WIDTH, Math.floor(available / scale)), scale });
     };
     update();
     const observer = new ResizeObserver(update);
