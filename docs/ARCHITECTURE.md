@@ -139,7 +139,7 @@ flowchart LR
 - **`importers/chords.ts`, `importers/presets.ts` e `importers/midi.ts`**
   - `chords.ts`: parseia cifras livres com barras (`|`), subdivisões (`Dm7(2) G7(2)`), repetições (`%` / `/`) e cabeçalhos de seção (`[A]`, `Verso:`), emitindo `.epart.yaml` válido em `mode: backing`.
   - `presets.ts`: gera as progressões dos presets nas 12 tonalidades com enarmonia limpa; `buildMarch` repete um padrão em outros tons (marchas modulantes).
-  - `midi.ts`: lê buffers `.mid` via `@tonejs/midi`, detecta automaticamente a faixa de baixo (por programa GM `32–39`, nome ou tessitura média), quantiza eventos em compassos no formato de tokens `.epart` e estima a harmonia por compasso.
+  - `midi.ts`: lê buffers `.mid` via `@tonejs/midi`, detecta automaticamente a faixa de baixo (por programa GM `32–39` ou nome e, só na falta deles, pela tessitura média), quantiza as notas, escreve os compassos com `note-line.ts`, ligando as que atravessam a barra, e estima a harmonia por compasso. Uma nota conta para o acorde de cada compasso em que soa, menos quando só o antecipa ou passa um pouco da barra.
 
 ---
 
@@ -187,7 +187,7 @@ sequenceDiagram
 
 As rotas ficam nos plugins `vite-plugin-*.ts`. O que eles têm em comum fica em `server/`:
 
-- **`http.ts`**: resposta em JSON, leitura do corpo com limite de tamanho, a exigência de JSON e `BadRequestError`, cuja mensagem pode ser mostrada ao usuário.
+- **`http.ts`**: resposta em JSON, leitura do corpo com limite de tamanho (o que passa dele é lido e jogado fora, porque o navegador só vê a resposta depois de enviar tudo), a exigência de JSON, `BadRequestError`, cuja mensagem pode ser mostrada ao usuário, e `guardApi`, que todo plugin chama antes de criar suas rotas: responde `403` a quem chega por um nome que o Vite também recusaria (fora de `localhost`, endereços IP, `server.host` e `server.allowedHosts`). Sem isso, um site poderia apontar o próprio domínio para este computador e usar a API.
 - **`study-files.ts`**: lista e valida os arquivos de estudo, escolhe nomes livres e seguros e regrava, apaga e restaura sem sair da pasta. O plugin só trata do pedido e avisa a página.
 - **`replace-file.ts`**: troca um arquivo inteiro de uma vez só.
 
@@ -198,7 +198,7 @@ Endpoints expostos durante `npm run dev`:
 - **`DELETE /api/studies`**: apaga o arquivo e devolve o conteúdo em `yaml`, usado pelo **Desfazer**.
 - **Repertório:** as músicas de `data/repertoire/` vêm na mesma lista, com `id` e `relativePath` iniciados por `repertorio/` (`src/repertoire.ts`). `PUT` e `DELETE` escolhem a pasta por esse prefixo; `POST` só cria estudos.
 - **`GET /api/recordings/<arquivo>.wav`** (`vite-plugin-recordings.ts`): devolve a gravação de uma música.
-- **`GET /api/transcribe`**: informa em `{ ready }` se o transcritor está instalado. **`POST /api/transcribe`** recebe o WAV no corpo e os dados na URL, e cria a música (seção 5.5). Roda uma por vez e para se a página cancelar.
+- **`GET /api/transcribe`**: informa em `{ ready }` se o transcritor está instalado por inteiro: o modelo do último pacote está lá, e o `setup.mjs` não deixou o `.venv/.unfinished`, que ele cria ao começar e apaga ao terminar. **`POST /api/transcribe`** recebe o WAV no corpo e os dados na URL, e cria a música (seção 5.5). Roda uma por vez e para se a página cancelar.
 - **`GET /api/progress`** e **`POST /api/progress`** (`vite-plugin-practice.ts`): leem `data/progress.json` e juntam a ele as novidades enviadas pelo navegador.
 - **`GET /api/ear`** e **`POST /api/ear`**: o mesmo, para `data/ear.json`.
 - **`POST /api/generate`** e **`POST /api/edit`**: criam e alteram estudos com IA (seção 7).

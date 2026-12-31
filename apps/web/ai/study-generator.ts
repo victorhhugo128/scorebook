@@ -37,18 +37,27 @@ export function buildStudyRequest(request: string, instrument: InstrumentId): st
   return `Instrumento: ${instrument}\n\nPedido do aluno:\n${request}`;
 }
 
-const YAML_BLOCK = /```(?:ya?ml)?[^\S\n]*\n([\s\S]*?)```/i;
+/** The end of the reply closes it too: the service says when a reply was cut short. */
+const YAML_BLOCK = /```(?:ya?ml)?[^\S\n]*\n([\s\S]*?)(?:```|$)/i;
+
+/** Leaves out the blank lines around a block and the indentation that all of its lines share. */
+function dedent(block: string): string {
+  const lines = block.replace(/^(?:[^\S\n]*\n)+/, '').trimEnd().split('\n');
+  const indents = lines.filter((line) => line.trim()).map((line) => line.search(/\S/));
+  const shared = Math.min(...indents);
+  return lines.map((line) => line.slice(shared)).join('\n');
+}
 
 /** Splits a reply into its YAML block, when there is one, and the text around it. */
 export function splitReply(reply: string): { yaml?: string; text: string } {
-  const block = YAML_BLOCK.exec(reply);
+  const block = YAML_BLOCK.exec(reply.trimEnd());
   if (!block) return { text: reply.trim() };
   const text = `${reply.slice(0, block.index)}${reply.slice(block.index + block[0].length)}`;
-  return { yaml: `${block[1].trim()}\n`, text: text.trim() };
+  return { yaml: `${dedent(block[1])}\n`, text: text.trim() };
 }
 
 export function extractYaml(reply: string): string {
-  return splitReply(reply).yaml ?? `${reply.trim()}\n`;
+  return splitReply(reply).yaml ?? `${dedent(reply)}\n`;
 }
 
 function describeIssue(issue: ValidationIssue): string {
@@ -90,7 +99,15 @@ export async function converseUntilValid<T>(
   let best: { result: T; warnings: number } | undefined;
 
   for (let attempts = 1; attempts <= MAX_ATTEMPTS; attempts++) {
-    const { problems, warnings, result } = review(await send(message));
+    let reply: string;
+    try {
+      reply = await send(message);
+    } catch (error) {
+      // What failed was only the attempt to improve a study that is already good
+      if (best) return { result: best.result, attempts };
+      throw error;
+    }
+    const { problems, warnings, result } = review(reply);
     if (result !== undefined && problems.length === 0) {
       const improved = !best || warnings.length < best.warnings;
       if (improved) best = { result, warnings: warnings.length };

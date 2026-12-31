@@ -40,9 +40,11 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
 
 ### 2. CLI `epart` e Importadores (`@epart/cli`)
 - `epart validate <arquivo-ou-pasta> [--json]` — valida estudos individualmente ou em lote, reportando linha, compasso, token e sugestão.
-- `epart from-chords "<progressão>"` — converte cifras (ex.: `"| Dm7 | G7 | Cmaj7 | % |"`, incluindo subdivisões `"| Dm7(2) G7(2) | Cmaj7 |"`) em um arquivo `.epart.yaml` pronto em `mode: backing`.
-- `epart midi-inspect <arquivo.mid>` — analisa arquivos MIDI (`@tonejs/midi`), identifica BPM, fórmula de compasso, faixas disponíveis, extrai a faixa de baixo quantizada e estima acordes por compasso em formato compacto para consumo por IA.
+- `epart from-chords "<progressão>"` — converte cifras (ex.: `"| Dm7 | G7 | Cmaj7 | % |"`, incluindo subdivisões `"| Dm7(2) G7(2) | Cmaj7 |"`) em um arquivo `.epart.yaml` pronto em `mode: backing`. Sem `--time` e `--tempo`, usa o compasso e o andamento do estilo.
+- `epart midi-inspect <arquivo.mid>` — analisa arquivos MIDI (`@tonejs/midi`), identifica BPM, fórmula de compasso, faixas disponíveis, extrai a faixa de baixo quantizada (em semicolcheias ou, nos tempos em que couber melhor, em tercinas de colcheia) e estima acordes por compasso em formato compacto para consumo por IA. Se a fórmula de compasso ou o andamento mudar no meio do arquivo, o relatório avisa: ele usa só os primeiros.
 - `epart info <arquivo.epart.yaml>` — exibe resumo estruturado de compassos, duração estimada, acordes, contagem de notas, extensão de pitches, casas e cordas utilizadas.
+- Em `from-chords` e `midi-inspect`, `--out <arquivo>` grava o resultado. Se o arquivo já existir, o comando para sem tocar nele; `--force` sobrescreve.
+- Com `--json` (em `validate`, `midi-inspect` e `info`), os erros também saem em JSON, na saída padrão: `{ "valid": false, "error": "…" }`. O código de saída é 1.
 
 ### 3. Estúdio Web (`@epart/web`)
 - **Seis páginas**, cada uma com endereço próprio (o botão voltar do navegador funciona e cada estudo tem seu link):
@@ -55,7 +57,7 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
 - **Hot-Reload em tempo real sobre `data/studies/`:** salvar, criar ou remover qualquer `.epart.yaml` em `data/studies/` atualiza o navegador instantaneamente, exibindo inclusive erros/avisos de validação na tela (`DiagnosticsPanel`).
 - **Transcrever gravação (servidor dev, instalação opcional):**
   - Em **Repertório → Transcrever gravação**, envie um WAV só do baixo, gravado com metrônomo, e confira BPM, compasso e onde começa o tempo 1. O app detecta o BPM; se vier a metade ou o dobro, corrija com **½** e **2×**, e se ele ficar em dúvida, o campo vem vazio. O valor pode vir quebrado, como 138,09: mantenha assim, porque um décimo de diferença já desloca a tab no fim da música. Em **Região do braço**, escolha as casas onde você toca, ou deixe **Automática**. O **player** toca a gravação inteira com o clique: pause, clique para pular, arraste a onda para navegar, use a roda do mouse para o zoom, arraste a linha do tempo 1 e mude o BPM enquanto ouve, com as batidas desenhadas sobre a onda. A tecla `F` abre em tela cheia. A tab sai em cerca de um minuto, sem enviar o áudio para a internet.
-  - A tab é um rascunho bom, não uma versão final: as notas em que o transcritor ficou em dúvida vêm marcadas, como as repetidas que podem ser uma só e as que ele subiu uma oitava. Quando a altura muda sem um novo ataque, a nota sai como **ligada**, ou como **slide** se o som passou pelas casas do caminho. As duas se confundem, por isso vêm sempre marcadas: em **Revisar notas**, a tecla `T` troca uma pela outra. Uma segunda nota tocada junto também entra, com a mesma marca, quando soa tão forte quanto a primeira e não é um harmônico dela, como a oitava. A menor figura é a semicolcheia; tercinas, *swing*, *slap*, *pop* e *ghost notes* não são detectados, e as casas são uma sugestão.
+  - A tab é um rascunho bom, não uma versão final: as notas em que o transcritor ficou em dúvida vêm marcadas, como as repetidas que podem ser uma só e as que ele subiu uma oitava. Quando a altura muda sem um novo ataque, a nota sai como **ligada**, ou como **slide** se o som passou pelas casas do caminho. As duas se confundem, por isso vêm sempre marcadas: em **Revisar notas**, a tecla `T` troca uma pela outra. Uma segunda nota tocada junto também entra, com a mesma marca, quando soa tão forte quanto a primeira e não é um harmônico dela, como a oitava. A menor figura é a semicolcheia; tercinas, *swing*, *slap*, *pop* e *ghost notes* não são detectados, e as casas são uma sugestão. Notas que não existem no baixo escolhido em **Escrever para** ficam de fora, e o app avisa quantas foram.
 - **Revisar notas (servidor dev):** na página Praticar, clique em uma nota para levar a música até ela e para juntar à anterior, dividir, separar uma ligadura, mover, mudar início, fim, altura, oitava ou casa, ou apagar. As ferramentas ficam em três grupos: **Nota**, **Ritmo** e **Técnica**. Em **Nota**, os botões mudam a altura em meio tom ou uma oitava, e a lista ao lado troca a corda e a casa sem mudar a altura (com várias notas, **Corda** leva todas para a corda vizinha, mais grave ou mais aguda). Em **Ritmo**, a lista escolhe a duração da nota, sem mudar onde ela começa. Em **Mover**, dá para levar a **Nota** inteira ou só o **Início** ou o **Fim**, e o **Passo** define quanto eles andam por clique: semicolcheia, colcheia, semínima ou tercina de colcheia. Para levar a nota a qualquer outro tempo, também em outro compasso, **arraste-a** na partitura ou na tablatura: uma marca mostra o tempo em que ela vai cair, de **Passo** em **Passo**, e `Esc` cancela. As outras notas ficam onde estão: a nota arrastada acaba onde a próxima começa e só substitui uma nota que comece exatamente no mesmo tempo. Se ela for uma das selecionadas, todas vão junto. Em **Dividir** ficam também juntar e separar ligadura. Dá para dividir ao meio ou em semicolcheias, colcheias, semínimas ou tercinas, para quando várias notas repetidas foram ouvidas como uma só. As partes contam do início da nota, ficam todas selecionadas e, se sobrar um pedaço, a última é mais curta. Clique em uma pausa, ou em um compasso sem notas, e use **Adicionar nota** para pôr uma nota ali, igual à anterior e com a **Duração** escolhida. Em **Técnica** ficam **Ligada** (*hammer-on* ou *pull-off*), **Slide**, **Slap**, **Pop** e **Nota morta**: a que vale para a nota aparece destacada, e outro clique a remove. Ligada e slide saem da nota anterior, que precisa estar encostada e ter outra altura. O app descobre sozinho se é para cima ou para baixo e, se preciso, leva a nota para a corda da anterior. A tecla `T` troca uma pela outra, porque as duas soam parecidas, sem mexer na altura, no tempo nem no lugar; com várias notas, troca cada uma, e aparece também um botão com duas setas. Marcar ou trocar a técnica não confirma a dúvida. **+ Nota**, no grupo **Nota**, põe outra nota tocada ao mesmo tempo: a oitava, a 5ª ou a 10ª da mais grave, ou a corda e a casa que você escolher, uma nota por corda. Depois, cada uma tem a própria altura, o próprio lugar e um **×** para sair do conjunto. Com **Ctrl + clique** você seleciona várias notas, uma a uma, e com **Shift + clique**, todas até a nota clicada; as mudanças valem para todas de uma vez. A **lixeira** apaga a nota (`Delete`) ou o compasso. **Apagar compasso** (`Shift + Delete`) tira da música os compassos do que está selecionado, e os seguintes vêm para o lugar; uma parte que perde o primeiro compasso passa a começar no seguinte. A gravação pula o mesmo trecho e continua junto da tab. O loop, a parte em revisão e a parte copiada acompanham a mudança, e **Desfazer** os traz de volta. **Ctrl + C** copia as notas selecionadas e **Ctrl + V** (ou **Colar**) as cola a partir da nota ou pausa em que você clicar, no lugar do que houver ali. **Está certa** confirma a nota e leva à próxima marcada, **Pular** vai para ela sem confirmar (em uma nota sem marca, o botão é **Ir para a dúvida**), **Ouvir trecho** repete o compasso e **Desfazer** volta cada mudança. Pelo teclado: `Enter` confirma a nota e vai para a próxima dúvida (ou adiciona a nota, em uma pausa), `↑` e `↓` mudam meio tom (com `Shift`, uma oitava), `←` e `→` movem a nota um **Passo**, `T` troca ligada por slide, `Delete` apaga e `Ctrl + Z` desfaz. Nas músicas transcritas, o canal **Gravação** do mixer toca o seu baixo junto da tab, também em outros BPMs, sem mudar a afinação.
 - **Menu do botão direito:** na partitura, clique com o botão direito (ou segure o dedo) em um compasso para tocar dali, repetir só ele ou dar um nome ao trecho escolhido. Em **Revisar notas**, sobre uma nota ou pausa, o menu traz o que mais se usa na revisão: confirmar, ouvir, técnica, juntar, dividir, copiar, colar e apagar. Se a nota for uma das selecionadas, vale para todas; no resto do compasso, o menu tem **Apagar compasso**. Na faixa de partes, o menu de uma parte traz tudo o que se faz com ela, sem precisar clicar nela antes, e o de um trecho sem nome serve para marcá-lo ou colar uma parte ali. `Shift + F10` abre o menu da nota selecionada, as setas escolhem e `Esc` fecha.
 - **Partes da música:** na página Praticar, a faixa acima da partitura mostra as partes, cada nome com sua cor. Clique em uma para repetir só ela, e de novo para voltar à música toda. A faixa acompanha a rolagem, no topo da página; com pouco espaço na tela, fica no lugar dela.
@@ -203,27 +205,31 @@ Só é preciso para **Transcrever gravação**. Exige o **Python 3.11** e ocupa 
 npm run transcribe:setup
 ```
 
+Se a instalação parar no meio, rode o comando de novo: até ela terminar, o app continua pedindo para instalar.
+
 ### Usar a CLI `epart`
 
-> Certifique-se de ter rodado `npm run build` ao menos uma vez para gerar `packages/cli/dist/index.js`.
+> Certifique-se de ter rodado `npm run build` ao menos uma vez para gerar `packages/cli/dist/index.js`. Rode os comandos na pasta do projeto; se o `npx` não achar o `epart`, rode `npm install` de novo.
 
 ```bash
 # Validar todos os estudos da pasta data/studies/
-npm run epart -- validate data/studies/
+npx epart validate data/studies/
 
 # Validar um arquivo específico com saída em JSON (ideal para agentes de IA)
-npm run epart -- validate data/studies/meu-ii-v-i.epart.yaml --json
+npx epart validate data/studies/meu-ii-v-i.epart.yaml --json
 
 # Exibir resumo detalhado (extensão de notas, casas, cordas, acordes, duração)
-npm run epart -- info data/studies/meu-ii-v-i.epart.yaml
+npx epart info data/studies/meu-ii-v-i.epart.yaml
 
 # Gerar um backing a partir de uma cifra e salvar diretamente em data/studies/
-npm run epart -- from-chords "| Dm7 | G7 | Cmaj7 | A7 |" --key C --instrument bass_5_beadg --style bossa --comp rhodes --tempo 92 --out data/studies/meu-ii-v-i.epart.yaml
+npx epart from-chords "| Dm7 | G7 | Cmaj7 | A7 |" --key C --instrument bass_5_beadg --style bossa --comp rhodes --tempo 92 --out data/studies/meu-ii-v-i.epart.yaml
 
 # Inspecionar um arquivo MIDI para extrair faixas, acordes estimados e linha de baixo
-npm run epart -- midi-inspect caminho/para/musica.mid
-npm run epart -- midi-inspect caminho/para/musica.mid --track 1 --max-measures 16 --json
+npx epart midi-inspect caminho/para/musica.mid
+npx epart midi-inspect caminho/para/musica.mid --track 1 --max-measures 16 --json
 ```
+
+> `npm run epart -- …` também funciona, menos no PowerShell: ele não repassa o `--`, e o npm fica com as opções. Além disso, o npm escreve um cabeçalho antes da saída, o que atrapalha quem vai ler o JSON.
 
 ### Rodar Testes Automatizados
 

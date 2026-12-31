@@ -109,7 +109,33 @@ function normalize(text: string): string {
   return text
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
+    // Keyboards do not have these
+    .replace(/♯/g, '#')
+    .replace(/♭/g, 'b')
     .toLowerCase();
+}
+
+/** The ways to name a key that `studySummary` does not show. */
+function otherKeyNames(key: string): string {
+  const spelled = formatKey(key).replace('♯', ' sustenido').replace('♭', ' bemol');
+  return `${key} ${spelled}`;
+}
+
+/**
+ * The filters without the ones whose value no study has anymore: the menus cannot show it, and the
+ * list would be empty for no visible reason.
+ */
+export function availableFilters(
+  filters: StudyFilters,
+  { instruments, keys, levels }: ReturnType<typeof filterOptions>,
+): StudyFilters {
+  const { instrument, key, level } = filters;
+  return {
+    ...filters,
+    instrument: instruments.includes(instrument) ? instrument : '',
+    key: keys.includes(key) ? key : '',
+    level: level && levels.includes(level) ? level : '',
+  };
 }
 
 export function filterStudies(
@@ -131,6 +157,7 @@ export function filterStudies(
         entry.relativePath,
         studyTitle(entry),
         ...(doc ? [doc.artist ?? '', studySummary(doc), studyDetails(doc)] : []),
+        ...(doc?.key ? [otherKeyNames(doc.key)] : []),
       ].join(' '),
     );
     return words.every((word) => haystack.includes(word));

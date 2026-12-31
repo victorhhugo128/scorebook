@@ -102,7 +102,11 @@ export function practiceTimeline(
 
 /** Days in a row with practice. Today only counts once practiced, but does not break it before. */
 export function practiceStreak(sessions: PracticeData['sessions'], now: number): number {
-  const practiced = new Set(Object.values(sessions).map((s) => daysBetween(s.startedAt, now)));
+  const practiced = new Set(
+    Object.values(sessions)
+      .filter(({ seconds }) => seconds > 0)
+      .map(({ startedAt }) => daysBetween(startedAt, now)),
+  );
   const first = practiced.has(0) ? 0 : 1;
   let day = first;
   while (practiced.has(day)) day += 1;

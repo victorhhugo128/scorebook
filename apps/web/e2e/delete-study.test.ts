@@ -124,6 +124,23 @@ describe('deleting a study', () => {
     await heading('Segundo').waitFor();
   });
 
+  it('leaves no filter on that the library no longer shows', async () => {
+    fs.writeFileSync(fileOf('a'), `key: Am\nlevel: advanced\n${STUDIES.a}`);
+    const level = page.getByLabel('Nível', { exact: true });
+    await level.selectOption('advanced');
+    await page.getByLabel('Tom', { exact: true }).selectOption('Am');
+    await expectCards(['Primeiro']);
+    await button('Deletar Primeiro').click();
+    await button('Deletar').click();
+    await expectCards(['Segundo', 'Terceiro']);
+    await level.waitFor({ state: 'detached' });
+    await button('Limpar').waitFor({ state: 'detached' });
+    // The filter comes back with what it was for
+    await button('Desfazer').click();
+    await expectCards(['Primeiro']);
+    expect(await level.inputValue()).toBe('advanced');
+  });
+
   it('is not undone over another file with the same name', async () => {
     await open('Primeiro');
     await deleteOpenStudy();

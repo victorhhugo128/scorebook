@@ -5,7 +5,7 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {
-    "epart": "./dist/index.js"
+    "epart": "./bin/epart.js"
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",

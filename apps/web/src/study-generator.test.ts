@@ -66,6 +66,20 @@ describe('study generator', () => {
     }
   });
 
+  it('keeps the valid study when the service fails while improving it', async () => {
+    const failAfter = (...replies: string[]) => {
+      const { sent, send } = scripted(...replies);
+      return (text: string) =>
+        sent.length < replies.length ? send(text) : Promise.reject(new Error('429'));
+    };
+    const generate = (send: (text: string) => Promise<string>) =>
+      generateStudy('groove', 'bass_4_eadg', send);
+    expect((await generate(failAfter(STRETCHED))).yaml).toContain('G2@E15');
+    expect((await generate(failAfter(STRETCHED, SHORT))).yaml).toContain('G2@E15');
+    // With nothing to keep, the failure is what there is to tell
+    await expect(generate(failAfter(SHORT))).rejects.toThrow('429');
+  });
+
   it('rejects a study written for another instrument', async () => {
     const { sent, send } = scripted(study('G1/1@E3:1', 'bass_5_beadg'), VALID);
     expect((await generateStudy('groove', 'bass_4_eadg', send)).attempts).toBe(2);
@@ -81,6 +95,7 @@ describe('study generator', () => {
   it('extracts YAML with or without a code fence', () => {
     expect(extractYaml('Aqui está:\n```yaml\ntitle: A\n```\nBom estudo!')).toBe('title: A\n');
     expect(extractYaml('title: A')).toBe('title: A\n');
+    expect(extractYaml('Aqui está:\n```yaml\ntitle: A')).toBe('title: A\n');
   });
 
   it('teaches the DSL and only the chosen instrument', () => {

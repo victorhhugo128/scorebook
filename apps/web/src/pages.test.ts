@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { validateEpartYaml } from '@epart/core';
-import { filterOptions, filterStudies, formatKey, NO_FILTERS, studySummary } from './library';
+import {
+  availableFilters,
+  filterOptions,
+  filterStudies,
+  formatKey,
+  NO_FILTERS,
+  studySummary,
+} from './library';
 import { parseRoute, routeHref, type Route } from './routes';
 import type { StudyEntry } from './types/studies';
 
@@ -82,6 +89,17 @@ describe('library', () => {
     expect(entry('z', 'Z', 'backing', 'bass_5_beadg', 'C', 'expert').validation.valid).toBe(false);
   });
 
+  it('drops a filter whose value no study has anymore', () => {
+    const { label } = studies[1].validation.document!.instrumentProfile;
+    const chosen = { ...NO_FILTERS, query: 'a', instrument: label, key: 'Am' };
+    expect(availableFilters(chosen, filterOptions(studies))).toEqual(chosen);
+    const others = studies.filter(({ id }) => id !== 'b');
+    expect(availableFilters({ ...chosen, level: 'advanced' }, filterOptions(others))).toEqual({
+      ...NO_FILTERS,
+      query: 'a',
+    });
+  });
+
   it('writes keys in Portuguese and leaves anything else alone', () => {
     expect(formatKey('C')).toBe('Dó maior');
     expect(formatKey('F#m')).toBe('Fá♯ menor');
@@ -94,6 +112,22 @@ describe('library', () => {
     expect(ids({ query: 'LA MENOR' })).toEqual(['b']);
     expect(ids({ query: 'quebrado' })).toEqual(['quebrado']);
     expect(ids({ query: 'inexistente' })).toEqual([]);
+  });
+
+  it('finds the key however it is written', () => {
+    const inKeys = [
+      entry('fa', 'X', 'backing', 'bass_5_beadg', 'F#m'),
+      entry('si', 'Y', 'backing', 'bass_5_beadg', 'Bb'),
+      entry('do', 'Z', 'backing', 'bass_5_beadg', 'C'),
+    ];
+    const find = (query: string) =>
+      filterStudies(inKeys, { ...NO_FILTERS, query }).map((s) => s.id);
+    for (const query of ['fá#', 'fá♯', 'Fá# menor', 'fa sustenido menor', 'F#m', 'f♯m']) {
+      expect([query, find(query)]).toEqual([query, ['fa']]);
+    }
+    for (const query of ['sib', 'Si♭', 'sib maior', 'si bemol', 'Bb']) {
+      expect([query, find(query)]).toEqual([query, ['si']]);
+    }
   });
 
   it('combines filters and keeps broken files out of the specific ones', () => {

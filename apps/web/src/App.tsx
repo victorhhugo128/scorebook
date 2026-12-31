@@ -62,6 +62,7 @@ export function App() {
   const [aiEffort, setAiEffort] = useAiEffort();
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
+  const [songNotice, setSongNotice] = useState<string | null>(null);
   const [printJob, setPrintJob] = useState<PrintJob | null>(null);
   const practice = usePractice();
   const favorites = useMemo(() => favoriteIds(practice), [practice]);
@@ -214,6 +215,7 @@ export function App() {
       <PracticeLogger
         studyId={isLabMode ? null : selectedId}
         measureCount={activeDocument?.measures.length ?? 0}
+        measureBeats={activeDocument?.time.quarterBeats ?? 4}
         playback={playback.store}
       />
       <TopBar
@@ -240,6 +242,14 @@ export function App() {
           <div className="status-banner is-error" role="alert">
             <span>{fileError}</span>
             <button type="button" className="btn" onClick={() => setFileError(null)}>
+              Fechar
+            </button>
+          </div>
+        )}
+        {songNotice && (
+          <div className="status-banner" role="alert">
+            <span>{songNotice}</span>
+            <button type="button" className="btn" onClick={() => setSongNotice(null)}>
               Fechar
             </button>
           </div>
@@ -284,7 +294,8 @@ export function App() {
             recorder={
               hasLocalServer && (
                 <RecordingForm
-                  onCreated={async (songId) => {
+                  onCreated={async (songId, notice) => {
+                    setSongNotice(notice);
                     practiceStore().change((data) => clearChoices(data, songId, Date.now()));
                     await refresh();
                     if (pageRef.current !== 'repertoire') return;

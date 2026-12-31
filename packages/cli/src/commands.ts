@@ -57,6 +57,30 @@ export function collectEpartFiles(targetPath: string): string[] {
   return found.sort();
 }
 
+/** What a command that could not do its work says; in JSON, for who asked for it. */
+export function failure(
+  message: string,
+  json = false,
+  details: object = {},
+): { exitCode: number; output: string } {
+  return {
+    exitCode: 1,
+    output: json
+      ? JSON.stringify({ valid: false, error: message, ...details }, null, 2)
+      : `Error: ${message}`,
+  };
+}
+
+const isFolder = (file: string) => fs.statSync(file, { throwIfNoEntry: false })?.isDirectory();
+
+/** Path of a file that must be there to be read. */
+function existingFile(filePath: string, what: string): string {
+  const resolved = path.resolve(filePath);
+  if (!fs.existsSync(resolved)) throw new Error(`${what} not found: ${filePath}`);
+  if (isFolder(resolved)) throw new Error(`${filePath} is a folder, not a file.`);
+  return resolved;
+}
+
 function formatIssueLine(issue: ValidationIssue): string {
   const locParts: string[] = [];
   if (issue.line !== undefined) locParts.push(`line ${issue.line}`);
@@ -153,6 +177,25 @@ export function runValidateCommand(
   };
 }
 
+/** Saves a result and says so. A file that is already there is only replaced when told to. */
+function saveOutput(
+  out: string,
+  content: string,
+  what: string,
+  { force, json }: { force?: boolean; json?: boolean },
+): { exitCode: number; output: string } {
+  const outPath = path.resolve(out);
+  if (isFolder(outPath)) return failure(`${out} is a folder, not a file.`, json);
+  fs.mkdirSync(path.dirname(outPath), { recursive: true });
+  try {
+    fs.writeFileSync(outPath, content, { encoding: 'utf8', flag: force ? 'w' : 'wx' });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    return failure(`${out} already exists. Use --force to replace it.`, json);
+  }
+  return { exitCode: 0, output: `Wrote ${what} to ${out}` };
+}
+
 export interface FromChordsCliOptions {
   key?: string;
   instrument?: InstrumentId;
@@ -162,6 +205,8 @@ export interface FromChordsCliOptions {
   time?: string;
   title?: string;
   out?: string;
+  /** Replaces the file of `out` if there is one. */
+  force?: boolean;
 }
 
 export function runFromChordsCommand(
@@ -205,14 +250,9 @@ export function runFromChordsCommand(
   }
 
   if (options.out) {
-    const outPath = path.resolve(options.out);
-    fs.mkdirSync(path.dirname(outPath), { recursive: true });
-    fs.writeFileSync(outPath, result.yaml, 'utf8');
-    return {
-      exitCode: 0,
-      yaml: result.yaml,
-      output: `Wrote ${result.measures.length}-measure backing file to ${options.out}`,
-    };
+    const what = `${result.measures.length}-measure backing file`;
+    const { force } = options;
+    return { ...saveOutput(options.out, result.yaml, what, { force }), yaml: result.yaml };
   }
 
   return {
@@ -226,6 +266,8 @@ export interface MidiInspectCliOptions {
   track?: number;
   maxMeasures?: number;
   out?: string;
+  /** Replaces the file of `out` if there is one. */
+  force?: boolean;
   json?: boolean;
 }
 
@@ -233,29 +275,29 @@ export function runMidiInspectCommand(
   midiFilePath: string,
   options: MidiInspectCliOptions = {},
 ): { exitCode: number; output: string } {
-  const resolved = path.resolve(midiFilePath);
-  if (!fs.existsSync(resolved)) {
-    return { exitCode: 1, output: `Error: MIDI file not found: ${midiFilePath}` };
+  const buffer = fs.readFileSync(existingFile(midiFilePath, 'MIDI file'));
+  if (buffer.toString('latin1', 0, 4) !== 'MThd') {
+    return failure(`${midiFilePath} is not a MIDI file.`, options.json);
   }
-
-  const buffer = fs.readFileSync(resolved);
   const report = inspectMidiBuffer(buffer, {
     trackIndex: options.track,
     maxMeasures: options.maxMeasures,
   });
+
+  if (options.track !== undefined && !report.tracks[options.track]) {
+    const known = report.tracks.map(({ index, name }) => `${index} (${name})`).join(', ');
+    return failure(
+      `track ${options.track} not found. The file has: ${known || 'no tracks'}.`,
+      options.json,
+    );
+  }
 
   const formatted = options.json
     ? JSON.stringify(report, null, 2)
     : formatMidiInspectionSummary(report);
 
   if (options.out) {
-    const outPath = path.resolve(options.out);
-    fs.mkdirSync(path.dirname(outPath), { recursive: true });
-    fs.writeFileSync(outPath, formatted, 'utf8');
-    return {
-      exitCode: 0,
-      output: `Wrote MIDI inspection report to ${options.out}`,
-    };
+    return saveOutput(options.out, formatted, 'MIDI inspection report', options);
   }
 
   return {
@@ -290,15 +332,13 @@ export function runInfoCommand(
   filePath: string,
   options: { json?: boolean } = {},
 ): { exitCode: number; output: string; info?: StudyInfoSummary } {
-  const resolved = path.resolve(filePath);
-  if (!fs.existsSync(resolved)) {
-    return { exitCode: 1, output: `Error: file not found: ${filePath}` };
-  }
-
-  const content = fs.readFileSync(resolved, 'utf8');
+  const content = fs.readFileSync(existingFile(filePath, 'File'), 'utf8');
   const result = validateEpartYaml(content);
 
   if (!result.document) {
+    if (options.json) {
+      return failure(`Could not parse ${filePath}.`, true, { errors: result.errors });
+    }
     const errLines = result.errors.map(formatIssueLine).join('\n');
     return {
       exitCode: 1,

@@ -56,7 +56,13 @@ export interface RecordingSong {
   notes: number;
   /** How many of the notes are marked to be checked. */
   review: number;
+  /** How many of those heard were left out, because the instrument does not go that low or high. */
+  tooLow: number;
+  tooHigh: number;
 }
+
+/** None of the notes is one the instrument has, from the first beat on. */
+export class EmptySongError extends Error {}
 
 type Verdict = 'plucked' | 'held' | 'unsure';
 
@@ -388,10 +394,12 @@ export function songFromRecording(
   if (!Number.isInteger(perMeasure)) throw new Error(`Unsupported time signature "${options.time}".`);
 
   const { low, high } = instrument.range;
+  const stepSec = 60 / recording.bpm / 4;
   const inRange = heard.filter((n) => n.midi >= low && n.midi <= high);
-  const placed = placeOnGrid(inRange, 60 / recording.bpm / 4, recording.offset);
+  const inSong = heard.filter((n) => n.start > recording.offset - stepSec / 2);
+  const placed = placeOnGrid(inRange, stepSec, recording.offset);
   const drafts = closeGaps(settleByRepetition(placed.drafts, perMeasure));
-  if (drafts.length === 0) throw new Error('No notes were heard.');
+  if (drafts.length === 0) throw new EmptySongError('No notes were heard.');
 
   const linked = drafts.map((note, i) => isLinked(note, drafts[i - 1]));
   const places = placeOnNeck(
@@ -474,5 +482,12 @@ export function songFromRecording(
     ...rows,
     '',
   ].join('\n');
-  return { yaml, measures, notes: drafts.length, review: doubtful.length };
+  return {
+    yaml,
+    measures,
+    notes: drafts.length,
+    review: doubtful.length,
+    tooLow: inSong.filter((n) => n.midi < low).length,
+    tooHigh: inSong.filter((n) => n.midi > high).length,
+  };
 }

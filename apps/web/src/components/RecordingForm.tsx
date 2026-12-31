@@ -2,12 +2,13 @@ import React, { useEffect, useRef, useState } from 'react';
 import { INSTRUMENT_LIST, parseTimeSignature, type InstrumentId } from '@epart/core';
 import { firstSound, isValidBpm, mixDown } from '../recording-preview';
 import { detectTempo, findAttacks } from '../recording-tempo';
+import { leftOutNotice } from '../repertoire';
 import { Icon } from './Icon';
 import { RecordingPlayer } from './RecordingPlayer';
 
 export interface RecordingFormProps {
-  /** Called with the id of the song once it is in data/repertoire/. */
-  onCreated: (songId: string) => void;
+  /** Called with the id of the song once it is in data/repertoire/, and what to know about it. */
+  onCreated: (songId: string, notice: string | null) => void;
 }
 
 const BASSES = INSTRUMENT_LIST.filter(({ family }) => family === 'bass');
@@ -36,7 +37,8 @@ function quartersPerMeasure(time: string): number {
 export const RecordingForm: React.FC<RecordingFormProps> = ({ onCreated }) => {
   const [ready, setReady] = useState<boolean | null>(null);
   const [take, setTake] = useState<Take | null>(null);
-  const [title, setTitle] = useState('');
+  const [typedTitle, setTypedTitle] = useState<string | null>(null);
+  const title = typedTitle ?? take?.file.name.replace(/\.wav$/i, '') ?? '';
   const [artist, setArtist] = useState('');
   const [instrument, setInstrument] = useState<InstrumentId>('bass_4_eadg');
   const [time, setTime] = useState(TIMES[0]);
@@ -46,6 +48,8 @@ export const RecordingForm: React.FC<RecordingFormProps> = ({ onCreated }) => {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+  /** The latest file chosen, because a long one may be read after the one that replaced it. */
+  const chosenRef = useRef<File | null>(null);
 
   const checkReady = () =>
     fetch('/api/transcribe')
@@ -64,19 +68,22 @@ export const RecordingForm: React.FC<RecordingFormProps> = ({ onCreated }) => {
 
   const chooseFile = async (file: File | undefined) => {
     if (!file) return;
+    chosenRef.current = file;
     setError(null);
     setTake(null);
     const context = new AudioContext();
     try {
       const audio = await context.decodeAudioData(await file.arrayBuffer());
+      if (chosenRef.current !== file) return;
       const channels = Array.from({ length: audio.numberOfChannels }, (_, i) => audio.getChannelData(i));
       const samples = mixDown(channels);
       const detectedBpm = detectTempo(findAttacks(samples, audio.sampleRate));
       setTake({ file, audio, samples, detectedBpm });
       setBpm(detectedBpm === null ? '' : String(detectedBpm));
       setOffset(firstSound(samples, audio.sampleRate).toFixed(2));
-      setTitle((prev) => prev || file.name.replace(/\.wav$/i, ''));
+      setTypedTitle((prev) => prev || null);
     } catch {
+      if (chosenRef.current !== file) return;
       setError('Não consegui ler este arquivo. Exporte a gravação em WAV e tente de novo.');
     } finally {
       void context.close();
@@ -97,16 +104,23 @@ export const RecordingForm: React.FC<RecordingFormProps> = ({ onCreated }) => {
         body: take.file,
         signal: abort.signal,
       });
-      const data = (await res.json()) as { ok: boolean; id?: string; error?: string };
+      const data = (await res.json()) as {
+        ok: boolean;
+        id?: string;
+        tooLow?: number;
+        tooHigh?: number;
+        error?: string;
+      };
       if (!data.ok || !data.id) {
         setError(data.error ?? 'Não foi possível transcrever a gravação.');
         return;
       }
       setTake(null);
-      setTitle('');
+      setTypedTitle(null);
       setBpm('');
       setOffset('');
-      onCreated(data.id);
+      const { tooLow = 0, tooHigh = 0 } = data;
+      onCreated(data.id, leftOutNotice({ title: title.trim(), instrument, tooLow, tooHigh }));
     } catch {
       if (!abort.signal.aborted) setError('O servidor local não respondeu.');
     } finally {
@@ -118,8 +132,9 @@ export const RecordingForm: React.FC<RecordingFormProps> = ({ onCreated }) => {
     return (
       <div className="study-generator">
         <p>
-          O transcritor ainda não está instalado. Com o Python 3.11 no computador, rode{' '}
-          <code>npm run transcribe:setup</code> na pasta do projeto. Ele ocupa cerca de 500 MB.
+          O transcritor ainda não está instalado, ou a instalação não terminou. Com o Python 3.11 no
+          computador, rode <code>npm run transcribe:setup</code> na pasta do projeto. Ele ocupa cerca
+          de 500 MB.
         </p>
         <div className="study-generator-actions">
           <button type="button" className="btn" onClick={() => void checkReady()}>
@@ -160,7 +175,7 @@ export const RecordingForm: React.FC<RecordingFormProps> = ({ onCreated }) => {
                 maxLength={200}
                 value={title}
                 disabled={busy}
-                onChange={(e) => setTitle(e.target.value)}
+                onChange={(e) => setTypedTitle(e.target.value)}
               />
             </label>
             <label>

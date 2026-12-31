@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { useStored } from '../hooks/useStored';
 import {
+  availableFilters,
   filterOptions,
   filterStudies,
   formatKey,
@@ -59,7 +60,13 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
   deletingId,
   generator,
 }) => {
-  const [filters, setFilters] = useState<StudyFilters>(NO_FILTERS);
+  const [chosenFilters, setFilters] = useState<StudyFilters>(NO_FILTERS);
+  const options = useMemo(() => filterOptions(studies), [studies]);
+  const { instruments, keys, levels } = options;
+  const filters = useMemo(
+    () => availableFilters(chosenFilters, options),
+    [chosenFilters, options],
+  );
   const [generating, setGenerating] = useState(false);
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
 
@@ -74,7 +81,6 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
     [studies, progress],
   );
   const now = Date.now();
-  const { instruments, keys, levels } = useMemo(() => filterOptions(studies), [studies]);
   const patch = (next: Partial<StudyFilters>) => setFilters((prev) => ({ ...prev, ...next }));
   const isFiltered = Object.keys(NO_FILTERS).some(
     (k) => filters[k as keyof StudyFilters] !== NO_FILTERS[k as keyof StudyFilters],
