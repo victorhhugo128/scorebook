@@ -543,6 +543,20 @@ measures:
     });
   });
 
+  it('keeps the default tempo between the limits it works out', () => {
+    const tempoOf = (tempo: string) =>
+      validateEpartYaml(`title: T\nmode: backing\ntempo: ${tempo}\nmeasures:\n  - chord: C\n`).document!
+        .tempo;
+    for (const bpm of [20, 25, 250, 290, 300]) {
+      const { min, max } = tempoOf(`{ default: ${bpm} }`);
+      expect(min, `${bpm}`).toBeLessThanOrEqual(bpm);
+      expect(max, `${bpm}`).toBeGreaterThanOrEqual(bpm);
+    }
+    expect(tempoOf('{ default: 100 }')).toEqual({ default: 100, min: 60, max: 160 });
+    expect(tempoOf('{ default: 40 }')).toEqual({ default: 40, min: 30, max: 64 });
+    expect(tempoOf('{ default: 200 }')).toEqual({ default: 200, min: 120, max: 240 });
+  });
+
   it('emits ergonomic warnings for wide stretch, 16th jump without slide, and bad fingering', () => {
     const yaml = `
 title: "Ergonomia"

@@ -267,10 +267,11 @@ export function parseEpartYaml(yamlText: string): InternalParseOutcome {
     drums: raw.backing?.mix?.drums ?? 0.65,
   };
 
+  const bpm = raw.tempo.default;
   const tempo = {
-    default: raw.tempo.default,
-    min: raw.tempo.min ?? Math.max(30, Math.round(raw.tempo.default * 0.6)),
-    max: raw.tempo.max ?? Math.min(240, Math.round(raw.tempo.default * 1.6)),
+    default: bpm,
+    min: raw.tempo.min ?? Math.min(bpm, Math.max(30, Math.round(bpm * 0.6))),
+    max: raw.tempo.max ?? Math.max(bpm, Math.min(240, Math.round(bpm * 1.6))),
     ...(raw.tempo.ramp_bpm !== undefined ? { ramp_bpm: raw.tempo.ramp_bpm } : {}),
   };
 
