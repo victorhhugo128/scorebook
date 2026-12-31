@@ -78,19 +78,22 @@ export class StudyInstruments {
     return this.soundfontStatus;
   }
 
-  /** Loads the timbres of the accompaniment and the ones of the study that is open, if any. */
-  async loadAll(doc: EpartDocument | null): Promise<void> {
+  /**
+   * Loads what is missing of the timbres of the accompaniment and of the study that is open, if any.
+   * To be called whenever they are about to be needed, as it is also what tries again the ones that
+   * failed.
+   */
+  async load(doc: EpartDocument | null): Promise<void> {
+    const timbres = [
+      ...Object.values(COMP_SOUNDS).map((sound) => this.compTimbres.load(sound)),
+      ...(doc ? leadSoundsOf(doc) : []).map((sound) => this.leadTimbres.load(sound)),
+    ];
+    if (this.soundfontStatus === 'ready' || !timbres.some((timbre) => timbre.isLoading)) return;
     this.soundfontStatus = 'loading';
-    const comps = Object.values(COMP_SOUNDS).map((sound) => this.compTimbres.load(sound).loaded);
-    const loads = await Promise.allSettled([this.loadLead(doc), ...comps]);
-    const isAnyReady = loads.some(({ status }) => status === 'fulfilled');
-    this.soundfontStatus = isAnyReady ? 'ready' : 'fallback';
-  }
-
-  /** Loads the timbres of a study's own instrument. Fails when one of them cannot be fetched. */
-  async loadLead(doc: EpartDocument | null): Promise<void> {
-    if (!doc) return;
-    await Promise.all(leadSoundsOf(doc).map((sound) => this.leadTimbres.load(sound).loaded));
+    const loads = await Promise.allSettled(timbres.map(({ loaded }) => loaded));
+    // Another study may have loaded its own meanwhile
+    if (loads.some(({ status }) => status === 'fulfilled')) this.soundfontStatus = 'ready';
+    else if (this.soundfontStatus === 'loading') this.soundfontStatus = 'fallback';
   }
 
   /** Plays a note or chord on the study's own instrument. */

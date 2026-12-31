@@ -15,23 +15,39 @@ export interface TimbreNote {
   velocity: number;
 }
 
+/** How long one that failed rests before another try, so that being offline does not flood the network. */
+export const RETRY_AFTER_MS = 10_000;
+
 /** A sampled instrument, which comes from the internet. */
 export class Timbre {
   private sf: Soundfont | null = null;
   private isReady = false;
+  /** When it failed to load, on the clock of the page. */
+  private failedAt: number | null = null;
   /** Fails when the samples cannot be fetched. */
   readonly loaded: Promise<void>;
 
   constructor(ctx: AudioContext, destination: AudioNode, spec: TimbreSpec) {
     this.loaded = this.load(ctx, destination, spec);
     // Whoever does not wait for it finds out in `play`
-    this.loaded.catch(() => undefined);
+    this.loaded.catch(() => {
+      this.failedAt = performance.now();
+    });
   }
 
   private async load(ctx: AudioContext, destination: AudioNode, spec: TimbreSpec): Promise<void> {
     this.sf = new Soundfont(ctx, { instrument: spec.name, destination, volume: spec.volume });
     await this.sf.load;
     this.isReady = true;
+  }
+
+  get isLoading(): boolean {
+    return !this.isReady && this.failedAt === null;
+  }
+
+  /** Whether it failed long enough ago to be worth another try. */
+  get canRetry(): boolean {
+    return this.failedAt !== null && performance.now() - this.failedAt >= RETRY_AFTER_MS;
   }
 
   /** Plays some notes, or tells that it cannot, for a synthesizer to do it instead. */
@@ -50,7 +66,10 @@ export class Timbre {
   }
 }
 
-/** The timbres that sound through one output, each loaded the first time it is asked for. */
+/**
+ * The timbres that sound through one output, each loaded the first time it is asked for. One that
+ * failed is loaded again when somebody asks for it later.
+ */
 export class TimbreSet {
   private readonly timbres = new Map<string, Timbre>();
 
@@ -61,7 +80,7 @@ export class TimbreSet {
 
   load(spec: TimbreSpec): Timbre {
     const known = this.timbres.get(spec.name);
-    if (known) return known;
+    if (known && !known.canRetry) return known;
     const timbre = new Timbre(this.ctx, this.destination, spec);
     this.timbres.set(spec.name, timbre);
     return timbre;
@@ -70,11 +89,6 @@ export class TimbreSet {
   /** A timbre that was already asked for. */
   get(name: string): Timbre | undefined {
     return this.timbres.get(name);
-  }
-
-  /** Lets a timbre be loaded again. */
-  forget(name: string): void {
-    this.timbres.delete(name);
   }
 
   /** Silences everything, also what was scheduled. */

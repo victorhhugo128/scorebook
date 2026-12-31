@@ -169,8 +169,7 @@ export class AudioEngine {
 
   private rebuildDerivedTracks(): void {
     void this.recording.load(this.doc?.recording?.file);
-    // Offline or blocked: the synthesizer keeps playing
-    void this.instruments?.loadLead(this.doc).catch(() => undefined);
+    void this.instruments?.load(this.doc);
     if (!this.doc) {
       this.backingEvents = { drums: [], comp: [] };
       this.guideBassEvents = new Map();
@@ -361,7 +360,7 @@ export class AudioEngine {
       this.recording.connect(this.ctx, this.recordingGain);
       this.drumSynth = new DrumSynth(this.ctx, this.drumsGain);
       this.applyMixerGains();
-      void this.instruments.loadAll(this.doc);
+      void this.instruments.load(this.doc);
     }
     void this.recording.load(this.doc?.recording?.file);
 
@@ -393,6 +392,8 @@ export class AudioEngine {
   public play(fromMeasureIndex?: number, options?: PlayOptions): void {
     if (!this.doc || this.doc.measures.length === 0) return;
     const ctx = this.ensureContext();
+    // The internet may be back since they failed
+    void this.instruments?.load(this.doc);
 
     this.clearScheduler();
     this.stopActiveVoices();

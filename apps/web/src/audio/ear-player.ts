@@ -99,8 +99,7 @@ export class EarPlayer {
   private load(timbres: TimbreSet, id: EarTimbre | 'bass'): Timbre {
     const timbre = timbres.load(SOUNDS[id]);
     if (this.settled.has(timbre)) return timbre;
-    // Offline: another question may find the connection back
-    const loaded = timbre.loaded.catch(() => timbres.forget(SOUNDS[id].name));
+    const loaded = timbre.loaded.catch(() => undefined);
     const tooLong = new Promise<void>((resolve) => setTimeout(resolve, LOAD_TIMEOUT_MS));
     this.settled.set(timbre, Promise.race([loaded, tooLong]));
     return timbre;

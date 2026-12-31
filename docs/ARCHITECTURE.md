@@ -249,7 +249,7 @@ flowchart LR
 Detalhes-chave do `AudioEngine.ts`:
 - **Grafo de áudio:** 5 barramentos independentes (`bassGain`, `compGain`, `drumsGain`, `recordingGain`, `countInGain`) somados em `masterGain` → `DynamicsCompressorNode` (proteção contra clipping em acordes densos + graves de `B0`) → saída.
 - **O que o motor faz e o que ele pede:** o motor guarda o transporte, o mixer e o agendador, e decide o que soa e quando. Quem faz soar são `StudyInstruments.ts` (o instrumento do estudo e o acompanhamento), `RecordingTrack.ts` (a gravação) e `DrumSynth.ts` (bateria e cliques), sempre em um horário já calculado.
-- **Carregamento resiliente de timbres** (`timbres.ts` e `synth.ts`)**:** instancia `Soundfont` (`smplr`) de forma preguiçosa na primeira interação do usuário (respeitando políticas de *autoplay* dos navegadores). Enquanto os SoundFonts carregam ou em ambiente offline, os osciladores/filtros Web Audio embutidos assumem transparentemente.
+- **Carregamento resiliente de timbres** (`timbres.ts` e `synth.ts`)**:** instancia `Soundfont` (`smplr`) de forma preguiçosa na primeira interação do usuário (respeitando políticas de *autoplay* dos navegadores). Enquanto os SoundFonts carregam ou em ambiente offline, os osciladores/filtros Web Audio embutidos assumem transparentemente. Um timbre que falha é pedido de novo quando volta a ser preciso (no próximo play, ao abrir outro estudo ou na próxima pergunta do treino de ouvido), mas só 10 s depois da falha, para não encher a rede de pedidos sem internet; se ele chega com a música tocando, entra no compasso seguinte.
 - **Recursos de treino integrados ao scheduler:**
   - *Count-in* de 1 compasso antes de iniciar a música.
   - Loop preciso de compassos (`startMeasure..endMeasure`) sem lacunas temporais.

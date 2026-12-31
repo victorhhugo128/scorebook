@@ -1,6 +1,7 @@
 import { EAR_CLICK, type EarNote } from '@epart/core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EarPlayer } from './ear-player';
+import { RETRY_AFTER_MS } from './timbres';
 
 const sounds = vi.hoisted(() => ({
   /** Names of the timbres asked for. */
@@ -131,7 +132,12 @@ describe('ear player', () => {
     expect(oscillators.length).toBeGreaterThan(0);
     expect(sounds.started).toEqual([]);
     sounds.load = () => Promise.resolve();
+    // Not at every question, while it is probably still offline
+    await player.play([note(62)], 'piano', 1);
+    expect(sounds.asked).toHaveLength(1);
+    vi.advanceTimersByTime(RETRY_AFTER_MS);
     await player.play([note(64)], 'piano', 1);
+    expect(sounds.asked).toHaveLength(2);
     expect(sounds.started.map((s) => s.note)).toEqual([64]);
   });
 

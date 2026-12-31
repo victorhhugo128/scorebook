@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { validateEpartYaml } from '@epart/core';
 import { AudioEngine } from './AudioEngine';
+import { RETRY_AFTER_MS } from './timbres';
 
 /** Sounds that were asked for, what each one played, and whether they can be fetched. */
 const sounds = vi.hoisted(() => ({ online: false, asked: [] as string[], played: [] as string[] }));
@@ -400,6 +401,67 @@ describe('AudioEngine techniques', () => {
     for (const notes of ['D2/4@A5 A2@D7[h] r/2', 'D2/4@A5 r E2@A7[h] r']) {
       expect(play([notes])[1].velocity).toBeCloseTo(0.84);
     }
+  });
+});
+
+describe('AudioEngine timbres', () => {
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+  let now = 0;
+  beforeEach(() => {
+    now = 0;
+    const clockOfThePage = vi.spyOn(performance, 'now').mockImplementation(() => now);
+    return () => clockOfThePage.mockRestore();
+  });
+
+  /** An engine that found no internet for any of its timbres. */
+  async function openOffline() {
+    const engine = new AudioEngine();
+    engine.setDocument(validateEpartYaml(`${SONG}measures:\n  - { notes: "D2/1@A5" }\n`).document!);
+    engine.setCountIn(false);
+    engine.play();
+    await settle();
+    expect(engine.getSnapshot().soundfontStatus).toBe('fallback');
+    return engine;
+  }
+
+  it('tries again the ones that failed, also in the middle of the music', async () => {
+    const engine = await openOffline();
+    sounds.online = true;
+    now = RETRY_AFTER_MS;
+    engine.play();
+    expect(engine.getSnapshot().soundfontStatus).toBe('loading');
+    expect(sounds.played).toEqual([]);
+    await settle();
+    expect(engine.getSnapshot().soundfontStatus).toBe('ready');
+    advanceTo(2);
+    expect(sounds.played).toEqual(['electric_bass_finger 38']);
+    // What is here is not asked for again
+    const { length } = sounds.asked;
+    now = 10 * RETRY_AFTER_MS;
+    engine.play();
+    expect(sounds.asked).toHaveLength(length);
+  });
+
+  it('does not flood the network while offline', async () => {
+    const engine = await openOffline();
+    const first = [...sounds.asked];
+    expect(new Set(first).size).toBe(first.length);
+    for (now = 100; now < RETRY_AFTER_MS; now += 500) {
+      engine.play();
+      engine.stop();
+      engine.setDocument(doc);
+      await settle();
+    }
+    expect(sounds.asked).toEqual(first);
+    // One more round, however many times it is asked for
+    now = RETRY_AFTER_MS;
+    engine.play();
+    engine.play();
+    await settle();
+    engine.play();
+    expect([...sounds.asked].sort()).toEqual([...first, ...first].sort());
+    // Without a request, nothing seems to be loading
+    expect(engine.getSnapshot().soundfontStatus).toBe('fallback');
   });
 });
 
