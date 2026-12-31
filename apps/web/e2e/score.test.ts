@@ -60,6 +60,7 @@ beforeAll(async () => {
     ...Object.fromEntries(
       BEAMS.map(([time, measures]) => [beamsId(time), study({ time }, measures)]),
     ),
+    nomes: study({ time: '3/8' }, ['G2/8@D5 D2@A5 B1@A2']),
     simples: study({}, times(5, QUARTERS)),
     cheios: study({ key: 'E' }, [
       ...times(3, CHROMATIC),
@@ -129,6 +130,19 @@ describe('beams', () => {
     for (const [idx, sizes] of expected.entries()) {
       expect(await beams(idx + 1), `measure ${idx + 1}`).toEqual(sizes);
     }
+  });
+});
+
+describe('note names', () => {
+  it('are written below the beams', async () => {
+    await open('nomes');
+    const { name, beam } = await measure(1).evaluate((el) => ({
+      name: el.querySelector('.vf-annotation')!.getBoundingClientRect().top,
+      beam: el.querySelector('.vf-beam')!.getBoundingClientRect().top,
+    }));
+    // The beam goes down from the first note, so its box begins there
+    const BEAM_WIDTH = 5;
+    expect(name).toBeGreaterThanOrEqual(beam + BEAM_WIDTH);
   });
 });
 

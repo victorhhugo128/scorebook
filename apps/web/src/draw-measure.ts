@@ -790,9 +790,11 @@ function drawBarlineTies(
 /** The notes of a staff, with their beams, triplets and ties. */
 function drawStaffPart(sheet: Sheet, part: Part<Stave, StaveNote>): void {
   const { context, theme } = sheet;
-  part.beams.forEach((b) =>
-    b.setStyle({ fillStyle: theme.score.noteStroke, strokeStyle: theme.score.noteStroke }),
-  );
+  part.beams.forEach((b) => {
+    b.setStyle({ fillStyle: theme.score.noteStroke, strokeStyle: theme.score.noteStroke });
+    // Before the notes are drawn, for what is written under them to clear the whole stem
+    b.postFormat();
+  });
   part.voice.draw(context, part.stave);
   part.beams.forEach((b) => b.setContext(context).draw());
   part.tuplets.forEach((t) => {
