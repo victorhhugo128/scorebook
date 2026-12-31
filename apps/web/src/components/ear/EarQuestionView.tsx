@@ -84,7 +84,11 @@ const SingleChoice: React.FC<AnswerAreaProps> = ({ question, given, onAnswer, on
           type="button"
           className={`btn ear-option${isRight ? ' is-right' : ''}${isWrong ? ' is-wrong' : ''}`}
           title={given ? 'Ouvir como soaria' : undefined}
-          onClick={() => (given ? onHear([id]) : onAnswer([id]))}
+          onClick={(e) => {
+            if (!given) onAnswer([id]);
+            // The second click of a double one was not meant to interrupt the comparison
+            else if (e.detail < 2) onHear([id]);
+          }}
         >
           <kbd aria-hidden="true">{OPTION_KEYS[i]}</kbd>
           <span>{getEarItem(question.skill, id).label}</span>

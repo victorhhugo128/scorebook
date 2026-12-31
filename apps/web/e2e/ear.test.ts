@@ -128,3 +128,20 @@ describe('a page left open', () => {
     await toReview.first().waitFor();
   });
 });
+
+describe('an exercise with a single answer', () => {
+  it('compares the answers even after a double click', async () => {
+    await button(/^Treinar Intervalos/).click();
+    const isWrong = page.getByText('Não foi desta vez');
+    // The first option is the right one now and then
+    for (let n = 1; n < 10; n++) {
+      await page.locator('.ear-option').first().dblclick();
+      await page.locator('.ear-feedback').waitFor();
+      if (await isWrong.isVisible()) break;
+      await button('Próxima').click();
+    }
+    const hearing = () => page.locator('.ear-hearing').textContent();
+    await expect.poll(hearing).toBe('Tocando a sua resposta');
+    await expect.poll(hearing, { timeout: 8000 }).toBe('Tocando a certa');
+  });
+});
