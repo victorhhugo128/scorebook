@@ -376,6 +376,17 @@ describe('training', () => {
     for (let i = 0; i < 10; i++) training = afterPass(training, 0).training;
     expect(training.bpm).toBe(30);
   });
+
+  it('never asks for less than the player can do', () => {
+    let training = planTraining(report({ 0: 8, 5: 1 }), 30)!;
+    expect(training.bpm).toBe(25);
+    expect(afterPass(training, 0)).toMatchObject({ step: 'again', training: { bpm: 25 } });
+    training = afterPass({ ...training, bpm: 30 }, 1).training;
+    expect(training).toMatchObject({ current: 1, bpm: 25 });
+    training = planTraining(report({ 0: 8 }), 40)!;
+    for (let i = 0; i < 5; i++) training = afterPass(training, 0).training;
+    expect(training.bpm).toBe(25);
+  });
 });
 
 describe('delay of each input', () => {

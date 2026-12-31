@@ -26,11 +26,15 @@ export const PASS_PRECISION = 0.9;
 const TOO_HARD_PRECISION = 0.6;
 const START_PACE = 0.7;
 const SLOWEST_PACE = 0.5;
+/** The player does not go slower than this, in BPM. */
+const SLOWEST_BPM = 25;
 /** Good passes it takes to go from the first tempo to the one of the take. */
 const STEPS = 4;
 /** More than this at once would not fit in one sitting. */
 const MAX_WEAK_MEASURES = 8;
 const MAX_SEGMENT = 4;
+
+const slowed = (bpm: number, pace: number) => Math.max(SLOWEST_BPM, Math.round(bpm * pace));
 
 /** Null when there is nothing to improve. */
 export function planTraining(report: TakeReport, bpm: number): Training | null {
@@ -49,13 +53,13 @@ export function planTraining(report: TakeReport, bpm: number): Training | null {
     Math.min(...[...rank].filter(([index]) => index >= start && index <= end).map(([, r]) => r));
   segments.sort((a, b) => rankOf(a) - rankOf(b));
 
-  const start = Math.round(bpm * START_PACE);
+  const start = slowed(bpm, START_PACE);
   return {
     segments,
     current: 0,
     bpm: start,
     targetBpm: bpm,
-    slowestBpm: Math.round(bpm * SLOWEST_PACE),
+    slowestBpm: slowed(bpm, SLOWEST_PACE),
     stepBpm: Math.max(1, Math.ceil((bpm - start) / STEPS)),
   };
 }
@@ -81,7 +85,7 @@ export function afterPass(
     training: {
       ...training,
       current: current + 1,
-      bpm: Math.round(targetBpm * START_PACE),
+      bpm: slowed(targetBpm, START_PACE),
     },
     step: isLast ? 'finished' : 'next',
   };
