@@ -19,6 +19,7 @@ import {
   type TrainingStep,
 } from '../assessment/training';
 import type { LoopConfig, ScheduledMeasure } from '../audio/AudioEngine';
+import { createLiveValue, type LiveValue } from '../live-value';
 import { discardTake, newId, recordTake } from '../practice-data';
 import { practiceStore } from '../practice-store';
 import type { UsePlaybackReturn } from './usePlayback';
@@ -156,7 +157,7 @@ export interface Assessment {
   /** Verdicts to paint on the score. */
   verdicts: ScoreVerdicts;
   /** The take so far, while it is played. */
-  live: Alignment | null;
+  live: LiveValue<Alignment | null>;
   report: TakeReport | null;
   /** Counts the usual delay of the last take as being of the equipment, and judges it again. */
   discountBias: () => void;
@@ -190,7 +191,8 @@ export function useAssessment(
   const [input, setInput] = useState<AudioInput | null>(null);
   const [calibration, setCalibration] = useState<Assessment['calibration']>(undefined);
   const [verdicts, setVerdicts] = useState<ScoreVerdicts>(NO_VERDICTS);
-  const [live, setLive] = useState<Alignment | null>(null);
+  // Judged again ten times a second: as a state, it would draw the whole app each time
+  const [live] = useState(() => createLiveValue<Alignment | null>(null));
   const [report, setReport] = useState<TakeReport | null>(null);
   const [training, setTraining] = useState<TrainingStatus | null>(null);
 
@@ -264,8 +266,8 @@ export function useAssessment(
     onNoteRef.current = () => {};
     engine.onMeasureScheduled = null;
     engine.silenceLead(false);
-    setLive(null);
-  }, [engine]);
+    live.set(null);
+  }, [engine, live]);
 
   const closeInput = useCallback(() => {
     openingRef.current += 1;
@@ -392,7 +394,7 @@ export function useAssessment(
       if (!take) return;
       const heardUntil = engine.getContext().currentTime - judgingRef.current.delay - LISTEN_SEC;
       const alignment = judge(take, Math.min(heardUntil, take.stoppedAt ?? Infinity));
-      setLive(alignment);
+      live.set(alignment);
       show(alignment);
     }, UPDATE_MS);
     return () => window.clearInterval(timer);

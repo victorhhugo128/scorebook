@@ -1,6 +1,7 @@
 import type { Page } from 'playwright-core';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { openPage, startApp, type TestApp } from './app';
+import { fakeAudio } from './fake-audio';
 import { bassStudy, bpm, expectPosition, playButton } from './player';
 
 const NOTES = ['D2/8@A5 E2@A7 D2@A5 A1@E5 r/2', 'A1/1@E5', 'G2/4@D5 r G2 r', 'D2/2@A5 D2'];
@@ -142,5 +143,24 @@ describe('while the music plays', () => {
     // Each of the beats, but not the frames between them
     expect(counts.drawn.ChordChart).toBeGreaterThanOrEqual(4);
     expect(counts.drawn.ChordChart).toBeLessThanOrEqual(12 + FEW);
+  });
+
+  it('an assessment counts the notes as it hears, without drawing the page', async () => {
+    await fakeAudio(page, 'baixo', 0.06);
+    await page.reload();
+    await bpm(page).fill('60');
+    // A single note, four seconds long
+    await page.getByLabel('Compasso final do loop').selectOption({ label: '2' });
+    await page.getByLabel('Compasso inicial do loop').selectOption({ label: '2' });
+    await page.getByRole('button', { name: 'Avaliar', exact: true }).click();
+    await page.getByRole('button', { name: 'Começar avaliação', exact: true }).click();
+    await expectPosition(page, '2 / 4');
+    await page.locator('.review-panel .verdict-counts').waitFor();
+    await reset();
+    await page.waitForTimeout(2500);
+    const counts = await read();
+    expect(counts.frames).toBeGreaterThan(50);
+    expectFew(counts, ['App', 'PracticePage', 'AssessmentPanel', 'LibraryPage', 'TransportBar']);
+    expect(counts.drawn.LiveCounts).toBeGreaterThan(10);
   });
 });
