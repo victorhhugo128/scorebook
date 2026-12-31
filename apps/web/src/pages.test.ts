@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { validateEpartYaml } from '@epart/core';
-import { filterOptions, filterStudies, formatKey, NO_FILTERS, studySummary } from './library';
+import {
+  availableFilters,
+  filterOptions,
+  filterStudies,
+  formatKey,
+  NO_FILTERS,
+  studySummary,
+} from './library';
 import { parseRoute, routeHref, type Route } from './routes';
 import type { StudyEntry } from './types/studies';
 
@@ -80,6 +87,17 @@ describe('library', () => {
     expect(find({ favoritesOnly: true })).toEqual([]);
     expect(filterOptions(graded).levels).toEqual(['beginner', 'advanced']);
     expect(entry('z', 'Z', 'backing', 'bass_5_beadg', 'C', 'expert').validation.valid).toBe(false);
+  });
+
+  it('drops a filter whose value no study has anymore', () => {
+    const { label } = studies[1].validation.document!.instrumentProfile;
+    const chosen = { ...NO_FILTERS, query: 'a', instrument: label, key: 'Am' };
+    expect(availableFilters(chosen, filterOptions(studies))).toEqual(chosen);
+    const others = studies.filter(({ id }) => id !== 'b');
+    expect(availableFilters({ ...chosen, level: 'advanced' }, filterOptions(others))).toEqual({
+      ...NO_FILTERS,
+      query: 'a',
+    });
   });
 
   it('writes keys in Portuguese and leaves anything else alone', () => {

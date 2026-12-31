@@ -121,6 +121,23 @@ function otherKeyNames(key: string): string {
   return `${key} ${spelled}`;
 }
 
+/**
+ * The filters without the ones whose value no study has anymore: the menus cannot show it, and the
+ * list would be empty for no visible reason.
+ */
+export function availableFilters(
+  filters: StudyFilters,
+  { instruments, keys, levels }: ReturnType<typeof filterOptions>,
+): StudyFilters {
+  const { instrument, key, level } = filters;
+  return {
+    ...filters,
+    instrument: instruments.includes(instrument) ? instrument : '',
+    key: keys.includes(key) ? key : '',
+    level: level && levels.includes(level) ? level : '',
+  };
+}
+
 export function filterStudies(
   studies: StudyEntry[],
   filters: StudyFilters,
