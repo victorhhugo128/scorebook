@@ -225,6 +225,18 @@ describe('AudioEngine transport', () => {
     expect(wraps).toEqual([2]);
   });
 
+  it('plays at the exact BPM, also with a ramp on it', () => {
+    const measures: number[] = [];
+    const engine = createEngine();
+    engine.setLoop({ enabled: true, startMeasure: 0, endMeasure: 0 });
+    engine.setRamp({ enabled: true, stepBpm: 5, targetBpm: 120 });
+    engine.setBpm(97.5);
+    engine.onMeasureScheduled = ({ secPerQuarter }) => measures.push(60 / secPerQuarter);
+    engine.play();
+    advanceTo(3);
+    expect(measures.map((bpm) => Number(bpm.toFixed(3)))).toEqual([97.5, 102.5]);
+  });
+
   it('silences the count-in on stop', () => {
     const engine = createEngine();
     engine.setCountIn(true);

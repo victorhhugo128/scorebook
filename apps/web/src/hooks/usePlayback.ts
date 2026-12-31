@@ -13,6 +13,7 @@ import {
   type PlayOptions,
   type RampConfig,
 } from '../audio/AudioEngine';
+import { clampBpm } from '../audio/tempo';
 import { changeSettings } from '../practice-data';
 import { createPlaybackStore, type PlaybackStore } from '../playback-store';
 import { practiceStore } from '../practice-store';
@@ -254,7 +255,8 @@ export function usePlayback(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [doc, studyKey]);
 
-  const setBpm = useCallback((nextBpm: number) => {
+  const setBpm = useCallback((wanted: number) => {
+    const nextBpm = clampBpm(wanted);
     setBpmState(nextBpm);
     engineRef.current?.setBpm(nextBpm);
     rememberRef.current({ bpm: nextBpm });

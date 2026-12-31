@@ -10,7 +10,7 @@ import type {
   PlaybackSnapshot,
   RampConfig,
 } from '../audio/AudioEngine';
-import { soundingBpm } from '../audio/tempo';
+import { MAX_BPM, MIN_BPM, soundingBpm } from '../audio/tempo';
 import { usePlaybackValue } from '../hooks/usePlaybackValue';
 import type { PlaybackStore } from '../playback-store';
 import { Icon } from './Icon';
@@ -229,8 +229,8 @@ export const TransportBar: React.FC<TransportBarProps> = ({
           />
           <NumberField
             id="transport-bpm"
-            min={25}
-            max={280}
+            min={MIN_BPM}
+            max={MAX_BPM}
             value={bpm}
             disabled={tempoDisabled}
             onChange={onBpmChange}
@@ -379,7 +379,7 @@ export const TransportBar: React.FC<TransportBarProps> = ({
                   até{' '}
                   <NumberField
                     min={40}
-                    max={280}
+                    max={MAX_BPM}
                     whole
                     value={ramp.targetBpm}
                     onChange={(targetBpm) => onRampChange({ ...ramp, targetBpm })}

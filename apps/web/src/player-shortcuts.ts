@@ -1,3 +1,4 @@
+import { clampBpm } from './audio/tempo';
 import type { Assessment } from './hooks/useAssessment';
 import type { UsePlaybackReturn } from './hooks/usePlayback';
 
@@ -89,13 +90,13 @@ const SHORTCUTS: readonly Shortcut[] = [
   {
     key: '[',
     when: isTempoFree,
-    run: ({ playback }) => playback.setBpm(Math.max(25, playback.bpm - 5)),
+    run: ({ playback }) => playback.setBpm(clampBpm(playback.bpm - 5)),
     label: ['[  ]', 'BPM −5 / +5'],
   },
   {
     key: ']',
     when: isTempoFree,
-    run: ({ playback }) => playback.setBpm(Math.min(280, playback.bpm + 5)),
+    run: ({ playback }) => playback.setBpm(clampBpm(playback.bpm + 5)),
   },
   {
     key: 'h',

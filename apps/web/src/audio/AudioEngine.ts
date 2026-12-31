@@ -23,7 +23,7 @@ import {
 } from './playback-snapshot';
 import { RecordingTrack } from './RecordingTrack';
 import { isSlapped, StudyInstruments } from './StudyInstruments';
-import { soundingBpm } from './tempo';
+import { clampBpm, soundingBpm } from './tempo';
 
 export type { LoopConfig, PlaybackSnapshot, PlaybackStatus };
 
@@ -238,8 +238,7 @@ export class AudioEngine {
   }
 
   public setBpm(bpm: number): void {
-    const clamped = Math.max(25, Math.min(280, Math.round(bpm)));
-    this.bpm = clamped;
+    this.bpm = clampBpm(bpm);
   }
 
   public setTimeScale(scale: TimeScaleMultiplier): void {
@@ -631,7 +630,7 @@ export class AudioEngine {
     this.loopIteration += 1;
     this.lastRampStep = null;
     if (this.ramp.enabled && this.ramp.stepBpm > 0 && this.bpm < this.ramp.targetBpm) {
-      const nextBpm = Math.min(this.ramp.targetBpm, this.bpm + this.ramp.stepBpm);
+      const nextBpm = Math.min(this.ramp.targetBpm, clampBpm(this.bpm + this.ramp.stepBpm));
       this.lastRampStep = { from: this.bpm, to: nextBpm };
       this.bpm = nextBpm;
       this.onBpmChange?.(nextBpm);
