@@ -37,7 +37,7 @@ export interface PartActions {
 }
 
 export function partActions(
-  doc: EpartDocument,
+  doc: EpartDocument | null,
   parts: StudyParts,
   measures: MeasureActions,
   notes: NoteReview,
@@ -58,7 +58,7 @@ export function partActions(
   };
 
   const pasteAt = (start: number) =>
-    copied && pasteTarget(copied, start, doc.measures.length);
+    doc && copied && pasteTarget(copied, start, doc.measures.length);
   const pasteStart = picked?.start ?? measures.repeated?.start;
   /** The part itself, or where it was just pasted: not a place to paste it. */
   const isCopyThere = all.some(({ name, start }) => name === copied?.name && start === pasteStart);
@@ -72,6 +72,7 @@ export function partActions(
     mark: (range, name) =>
       void notes.change((yaml, current) => setPart(yaml, current, range, name)),
     review: (part) => {
+      if (!doc) return;
       if (parts.scope === part) return parts.setScope(null);
       openReviewOf(part);
       parts.setScope(part);

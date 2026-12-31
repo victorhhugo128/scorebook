@@ -278,13 +278,16 @@ A página fala com `/api/studies` só por `src/studies-api.ts`, que também dá 
 
 Ao recarregar a lista, `useStudies` mantém os objetos dos arquivos que não mudaram (`reuseUnchanged`): um objeto novo contaria como edição do estudo aberto e pararia a música. A rolagem automática fica em `src/score-follow.ts` (cálculo) e `src/hooks/useFollowPlayhead.ts`.
 
-**Atalhos de teclado:** `src/player-shortcuts.ts` tem uma só tabela com a tecla, onde ela existe, quando pode agir, o que faz e como aparece na lista da barra de reprodução. `src/hooks/usePlayerShortcuts.ts` a segue com um único ouvinte, que sempre lê o estado do último desenho. As teclas que mudam as notas em revisão ficam no `NoteReviewPanel`: dependem do que está selecionado e têm regras próprias de foco. As duas listas não têm nenhuma tecla em comum, e um teste garante isso.
+**Onde fica o estado:** uma página desmonta ao sair dela. O que tem de esperar o usuário voltar fica em hooks chamados pelo `App`: `useStudyTools` (notas em revisão, desfazer, partes, avaliação) e `useLiveLab` (progressões). Também ficam lá os efeitos que movem a música: o React roda os efeitos de um filho antes dos do pai, então, em uma página, eles agiriam sobre o estudo que o `usePlayback` ainda vai trocar. A Biblioteca, o Repertório, o `StudyChat` e o `PracticeLogger` continuam montados, escondidos. Os cliques que pedem algo à música são funções puras, montadas a cada desenho: `measure-actions.ts` (compassos e loop), `review-actions.ts` (notas) e `part-actions.ts` (partes).
+
+**Atalhos de teclado:** `src/player-shortcuts.ts` tem uma só tabela com a tecla, onde ela existe, quando pode agir, o que faz e como aparece na lista da barra de reprodução. `src/hooks/usePlayerShortcuts.ts` a segue com um único ouvinte, que sempre lê o estado do último desenho. Só as páginas com reprodução o chamam. As teclas que mudam as notas em revisão ficam no `NoteReviewPanel`: dependem do que está selecionado e têm regras próprias de foco. As duas listas não têm nenhuma tecla em comum, e um teste garante isso.
 
 Componentes em `src/components/`:
 
 | Componente | Responsabilidade |
 | --- | --- |
-| `App.tsx` | Orquestrador do estúdio; escolhe a página pela rota, guarda o último estudo, persistência de *scaffolding*, atalhos globais, seleção de loop `A → B` por clique nos compassos e geração em memória do `LiveLab`. |
+| `App.tsx` | Escolhe a página pela rota e guarda a lista de estudos, o último aberto, os avisos e o único `usePlayback`, que o estudo e o Toque Livre dividem. |
+| `PracticePage.tsx` | Página Praticar: cabeçalho, revisão, avaliação, partes e partitura do estudo aberto. Guarda só o que vale enquanto está na tela: a lista de troca e o menu da partitura. |
 | `TopBar.tsx` | Navegação entre as páginas, painéis visíveis (`Partitura`, `Tablatura`, `Braço`), menu `Exibir` com as camadas didáticas, menu de temas e aviso temporário (`ChangeToast`) quando um arquivo de estudo ou música muda. |
 | `LibraryPage.tsx` | Página Biblioteca: cards com busca e filtros (lógica pura em `src/library.ts`), exclusão e gerador com IA. Fica montada ao trocar de página, para não cancelar uma geração em andamento. |
 | `RepertoirePage.tsx` / `RecordingForm.tsx` | Página Repertório: cards com situação e busca; formulário que envia a gravação, com BPM detectado e o `RecordingPlayer.tsx`, player próprio para conferir e corrigir o BPM e o início enquanto a música toca. Fica montada ao trocar de página, como a Biblioteca. |

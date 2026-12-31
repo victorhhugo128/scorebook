@@ -2,17 +2,15 @@ import { useEffect, useRef } from 'react';
 import { runShortcut, type ShortcutTargets } from '../player-shortcuts';
 
 /**
- * Hears the keys of the player, listed in `player-shortcuts.ts`. The listener stays the same while
- * the page changes, and reads what the last render left for it. Null when there is no player.
+ * Hears the keys of the player, listed in `player-shortcuts.ts`, for the page that calls it: one with
+ * a player. The listener stays the same between renders, and reads what the last one left for it.
  */
-export function usePlayerShortcuts(targets: ShortcutTargets | null): void {
+export function usePlayerShortcuts(targets: ShortcutTargets): void {
   const latestRef = useRef(targets);
   latestRef.current = targets;
 
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (latestRef.current) runShortcut(e, latestRef.current);
-    };
+    const onKeyDown = (e: KeyboardEvent) => runShortcut(e, latestRef.current);
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);

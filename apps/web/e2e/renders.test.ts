@@ -101,7 +101,8 @@ describe('while the music plays', () => {
   it('only what follows the notes is drawn again, and not on every frame', async () => {
     // Otherwise a name that changed would pass as never drawn
     const { drawn } = await read();
-    const still = ['App', 'TopBar', 'StudyHeader', 'LibraryPage', 'RepertoirePage', 'TransportBar'];
+    const pages = ['PracticePage', 'LibraryPage', 'RepertoirePage'];
+    const still = ['App', 'TopBar', ...pages, 'StudyHeader', 'TransportBar'];
     for (const name of [...still, 'ScoreView', 'FretboardView', 'Position']) {
       expect(drawn[name], name).toBeGreaterThan(0);
     }
@@ -123,7 +124,8 @@ describe('while the music plays', () => {
     await page.getByRole('link', { name: 'Toque Livre', exact: true }).click();
     await page.locator('.lab-panel').waitFor();
     const { drawn } = await read();
-    const still = ['App', 'TopBar', 'LibraryPage', 'RepertoirePage', 'LiveLabPage', 'LiveLab', 'TransportBar'];
+    const pages = ['LiveLabPage', 'LibraryPage', 'RepertoirePage'];
+    const still = ['App', 'TopBar', ...pages, 'LiveLab', 'TransportBar'];
     for (const name of [...still, 'ChordChart']) expect(drawn[name], name).toBeGreaterThan(0);
 
     await page.getByLabel('Cifras', { exact: true }).fill('| Dm7 | G7 | Cmaj7 | A7 |');
