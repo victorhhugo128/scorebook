@@ -522,6 +522,20 @@ measures:
     });
     // Beats are those of the time signature: eighths in 6/8
     expect(chordsOf('Dm7(4) G7(2)', '6/8').chords).toEqual([['Dm7', 0, 2], ['G7', 2, 1]]);
+    // Written beats must leave room for the chords without them
+    for (const chord of ['Dm7(4) G7', 'Dm7(6) G7', 'Dm7(2) G7(2) C']) {
+      expect(chordsOf(chord).codes, chord).toEqual(['CHORD_DURATION_MISMATCH']);
+    }
+    expect(chordsOf('Dm7(3) G7', '3/4').codes).toEqual(['CHORD_DURATION_MISMATCH']);
+    expect(chordsOf('Dm7(3) G7')).toMatchObject({ chords: [['Dm7', 0, 3], ['G7', 3, 1]], codes: [] });
+    const { errors } = validateEpartYaml(
+      'title: T\nmode: backing\nmeasures:\n  - chord: C\n  - chord: "Dm7(4) G7 C"\n',
+    );
+    expect(errors[0]).toMatchObject({
+      measure: 2,
+      message: 'Measure 2: the written chord beats sum to 4, which leaves none of 4/4 for G7, C.',
+      suggestion: 'Write fewer beats, or the beats of every chord, so that they sum to 4.',
+    });
     // An unknown chord still takes its place, and the total is checked first
     expect(chordsOf('Dm7(1) Xyz(1) G7(1)')).toEqual({
       chords: [['Dm7', 0, 1], ['G7', 2, 1]],

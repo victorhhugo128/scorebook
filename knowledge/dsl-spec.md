@@ -44,6 +44,7 @@ measures:
 
 **Cifras (`chord`):** valem a grafia internacional (`Cmaj7`, `Bm7b5`) e a brasileira (`C7M`, `Bm7(b5)`, `Cº`, `C7/4`, `G7(b9/b13)`).
 - Número entre parênteses no fim é **duração em tempos** (`Dm7(2)`), exceto `(9)`, `(11)` e `(13)`, que são tensões. Para os dois: `C7(9)(2)`.
+- Acordes sem duração dividem o que sobra do compasso, e precisa sobrar algum tempo: em 4/4, `Dm7(3) G7` vale e `Dm7(4) G7` é erro.
 - `C7(4)` significa C7 por 4 tempos; para a quarta suspensa, escreva `C7/4` ou `C7sus4`.
 - Sem `scale`, o motor escolhe a escala pelo tom e pelo contexto; informe `scale` só se quiser outra cor:
   - Tom menor: modos da menor natural (`Am7` → `A aeolian`).

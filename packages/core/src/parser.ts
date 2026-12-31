@@ -557,6 +557,17 @@ export function parseEpartYaml(yamlText: string): InternalParseOutcome {
           message: `Measure ${measureNumber}: chord beats sum to ${specifiedTotal}, expected ${timeSig.numerator} for ${timeSig.raw}.`,
         });
       }
+      const withoutBeats = specs.filter((s) => s.explicitBeats === null).map((s) => s.symbol);
+      if (withoutBeats.length > 0 && specifiedTotal > timeSig.numerator - EPSILON) {
+        errors.push({
+          severity: 'error',
+          code: 'CHORD_DURATION_MISMATCH',
+          measure: measureNumber,
+          line,
+          message: `Measure ${measureNumber}: the written chord beats sum to ${specifiedTotal}, which leaves none of ${timeSig.raw} for ${withoutBeats.join(', ')}.`,
+          suggestion: `Write fewer beats, or the beats of every chord, so that they sum to ${timeSig.numerator}.`,
+        });
+      }
 
       let cursorBeat = 0;
       for (let cIdx = 0; cIdx < specs.length; cIdx++) {
