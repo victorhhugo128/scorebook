@@ -16,6 +16,7 @@ export * from './backing-styles.js';
 export * from './backing-patterns.js';
 export * from './guide-bass.js';
 export * from './importers/chords.js';
+export * from './chord-swap.js';
 export * from './importers/presets.js';
 export * from './importers/progression-generator.js';
 export * from './importers/midi.js';
