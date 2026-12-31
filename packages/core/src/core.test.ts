@@ -559,6 +559,16 @@ describe('importers: chords', () => {
     ]);
   });
 
+  it('repeats the last chord where a measure with others begins with a repeat sign', () => {
+    const chordsOf = (chart: string) => parseChordProgression(chart, 'C').measures.map((m) => m.chord);
+    expect(chordsOf('| Dm7 | % G7 |')).toEqual(['Dm7', 'Dm7 G7']);
+    expect(chordsOf('| Dm7(3) G7(1) | %(2) C(2) |')).toEqual(['Dm7(3) G7(1)', 'G7(2) C(2)']);
+    expect(chordsOf('| F7(13)(4) | / C |')).toEqual(['F7(13)(4)', 'F7(13) C']);
+    expect(chordsOf('| Dm7 | % % |')).toEqual(['Dm7', 'Dm7 Dm7']);
+    expect(chordsOf('| Dm7 % | G7(2) % |')).toEqual(['Dm7 Dm7', 'G7(2) G7(2)']);
+    expect(chordsOf('| % G7 |')).toEqual(['G7']);
+  });
+
   it('moves the marches through other keys, spelled in each one', () => {
     expect(buildPresetProgression('march_two_five_12', 'C')).toBe(
       '| Dm7 G7 | Cmaj7 | Cm7 F7 | Bbmaj7 |\n' +
