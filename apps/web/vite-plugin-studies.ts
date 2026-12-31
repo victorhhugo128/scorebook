@@ -5,20 +5,7 @@ import type { Plugin, ViteDevServer } from 'vite';
 import { validateEpartYaml, type ValidationResult } from '@epart/core';
 import { isJson, readJsonBody, sendJson } from './server/http';
 import { REPERTOIRE_PREFIX } from './src/repertoire';
-
-export interface StudyEntry {
-  id: string;
-  filename: string;
-  relativePath: string;
-  mtimeMs: number;
-  rawYaml: string;
-  validation: ValidationResult;
-}
-
-export interface StudiesPayload {
-  studies: StudyEntry[];
-  updatedAt: number;
-}
+import type { StudiesPayload, StudyEntry } from './src/types/studies';
 
 const VIRTUAL_MODULE_ID = 'virtual:epart-studies';
 const RESOLVED_VIRTUAL_ID = '\0' + VIRTUAL_MODULE_ID;

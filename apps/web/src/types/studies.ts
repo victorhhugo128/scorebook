@@ -1,5 +1,6 @@
 import type { ValidationResult } from '@epart/core';
 
+/** A file as the local server lists it. */
 export interface StudyEntry {
   id: string;
   filename: string;
@@ -9,6 +10,7 @@ export interface StudyEntry {
   validation: ValidationResult;
 }
 
+/** Answer of `GET /api/studies`, also built into the page as `virtual:epart-studies`. */
 export interface StudiesPayload {
   studies: StudyEntry[];
   updatedAt: number;

@@ -5,7 +5,8 @@ import path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { createServer, type ViteDevServer } from 'vite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { studiesPlugin, type StudiesPayload } from '../vite-plugin-studies';
+import { studiesPlugin } from '../vite-plugin-studies';
+import type { StudiesPayload } from './types/studies';
 
 const YAML = 'title: A # fica\r\nmode: backing\r\nmeasures:\r\n  - chord: Dm7\r\n';
 

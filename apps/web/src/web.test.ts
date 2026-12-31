@@ -30,9 +30,9 @@ import {
   restoreStudyFile,
   sanitizeStudyFilename,
   studiesPlugin,
-  type StudiesPayload,
   uniqueStudyFilename,
 } from '../vite-plugin-studies';
+import type { StudiesPayload } from './types/studies';
 
 describe('@epart/web theme architecture', () => {
   it('defines vaporwave-dark using the SPEC palette and light-paper alternative', () => {
