@@ -61,4 +61,21 @@ describe('rhythm exercise', () => {
     const [round] = Object.values(JSON.parse(fs.readFileSync(file, 'utf-8')).rounds);
     expect(round).toMatchObject({ skill: 'rhythm', level: 9, questions: 1, right: 0 });
   });
+
+  it('undoes the last beat chosen, wherever it is', async () => {
+    await button(/^Treinar Ritmo/).click();
+    const filled = () =>
+      slots().evaluateAll((all) => all.flatMap((slot, i) => (slot.textContent!.includes('?') ? [] : [i + 1])));
+    await slots().nth(3).click();
+    await page.keyboard.press('1');
+    await slots().nth(1).click();
+    await page.keyboard.press('1');
+    expect(await filled()).toEqual([2, 4]);
+    await button('Desfazer').click();
+    expect(await filled()).toEqual([4]);
+    await slots().nth(0).click();
+    await page.keyboard.press('Backspace');
+    expect(await filled()).toEqual([]);
+    expect(await button('Desfazer').isDisabled()).toBe(true);
+  });
 });
