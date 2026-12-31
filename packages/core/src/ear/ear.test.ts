@@ -262,6 +262,17 @@ describe('ear training sound', () => {
     expect(earNoteNames(down, ['down3'])).toEqual(['C', 'A']);
   });
 
+  it('writes augmented and diminished chords in thirds', () => {
+    const spell = (id: string, root: number) =>
+      earNoteNames({ skill: 'chords', root, broken: false, answer: [id], options: [id] }, [id]).join(' ');
+    expect(spell('aug', 60)).toBe('C E G#');
+    expect(spell('aug', 55)).toBe('G B D#');
+    expect(spell('dim7', 59)).toBe('B D F Ab');
+    expect(spell('dim7', 52)).toBe('E G Bb Db');
+    // Bbb would be harder to read
+    expect(spell('dim7', 60)).toBe('C Eb Gb A');
+  });
+
   it('names the chords in the key of the question', () => {
     const question: EarQuestion = {
       skill: 'progressions',
