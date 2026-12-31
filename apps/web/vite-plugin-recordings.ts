@@ -13,7 +13,7 @@ import {
   type FretRange,
   type HeardNote,
 } from '@epart/core';
-import { BadRequestError, sendJson } from './server/http';
+import { BadRequestError, guardApi, sendJson } from './server/http';
 import { sanitizeStudyFilename } from './server/study-files';
 import { REPERTOIRE_PREFIX } from './src/repertoire';
 
@@ -177,6 +177,7 @@ export function recordingsPlugin(options: { repertoireDir: string; toolDir: stri
     name: 'epart-recordings',
     apply: 'serve',
     configureServer(server) {
+      guardApi(server);
       server.middlewares.use('/api/recordings', (req, res, next) => {
         if (req.method !== 'GET') return next();
         const name = (req.url ?? '').replace(/^\//, '').replace(/\?.*$/, '');

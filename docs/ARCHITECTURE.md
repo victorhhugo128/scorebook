@@ -187,7 +187,7 @@ sequenceDiagram
 
 As rotas ficam nos plugins `vite-plugin-*.ts`. O que eles têm em comum fica em `server/`:
 
-- **`http.ts`**: resposta em JSON, leitura do corpo com limite de tamanho, a exigência de JSON e `BadRequestError`, cuja mensagem pode ser mostrada ao usuário.
+- **`http.ts`**: resposta em JSON, leitura do corpo com limite de tamanho, a exigência de JSON, `BadRequestError`, cuja mensagem pode ser mostrada ao usuário, e `guardApi`, que todo plugin chama antes de criar suas rotas: responde `403` a quem chega por um nome que o Vite também recusaria (fora de `localhost`, endereços IP, `server.host` e `server.allowedHosts`). Sem isso, um site poderia apontar o próprio domínio para este computador e usar a API.
 - **`study-files.ts`**: lista e valida os arquivos de estudo, escolhe nomes livres e seguros e regrava, apaga e restaura sem sair da pasta. O plugin só trata do pedido e avisa a página.
 - **`replace-file.ts`**: troca um arquivo inteiro de uma vez só.
 

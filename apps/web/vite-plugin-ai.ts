@@ -12,7 +12,7 @@ import {
 import { buildEditSystemPrompt, editStudy, sanitizeHistory } from './ai/study-editor';
 import { isAiEffort, type AiEffort } from './ai/effort';
 import type { ProviderEnv } from './ai/provider';
-import { BadRequestError, isJson, readJsonBody, sendJson } from './server/http';
+import { BadRequestError, guardApi, isJson, readJsonBody, sendJson } from './server/http';
 import type { MeasureRange } from './src/parts';
 
 /** The shared DSL guide followed by the ones written for the instrument's family. */
@@ -139,6 +139,7 @@ export function aiPlugin(options: { knowledgeDir: string; env: ProviderEnv }): P
     name: 'epart-ai',
     apply: 'serve',
     configureServer(server) {
+      guardApi(server);
       const logError = (message: string) => server.config.logger.error(message);
       server.middlewares.use('/api/generate', aiRoute(generate, logError));
       server.middlewares.use('/api/edit', aiRoute(edit, logError));

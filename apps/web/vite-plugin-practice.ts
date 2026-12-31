@@ -9,7 +9,7 @@ import {
   parsePractice,
   type PracticeData,
 } from './src/practice-data';
-import { isJson, readJsonBody, sendJson } from './server/http';
+import { guardApi, isJson, readJsonBody, sendJson } from './server/http';
 import { replaceFile } from './server/replace-file';
 
 /** The first sync of a browser sends its whole history. */
@@ -78,6 +78,7 @@ export function practicePlugin(options: { file: string; earFile: string }): Plug
     name: 'epart-practice',
     apply: 'serve',
     configureServer(server) {
+      guardApi(server);
       const warn = (message: string) => server.config.logger.warn(message);
       const fail = (res: ServerResponse, error: unknown) => {
         warn(`Progresso não salvo em arquivo: ${String(error)}`);

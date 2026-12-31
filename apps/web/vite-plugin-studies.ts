@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Plugin, ViteDevServer } from 'vite';
 import { validateEpartYaml } from '@epart/core';
-import { isJson, readJsonBody, sendJson } from './server/http';
+import { guardApi, isJson, readJsonBody, sendJson } from './server/http';
 import {
   deleteStudyFile,
   loadStudiesFromDisk,
@@ -45,6 +45,7 @@ export function studiesPlugin(options: { studiesDir: string; repertoireDir?: str
     },
 
     configureServer(server: ViteDevServer) {
+      guardApi(server);
       // Watch the folders for any .epart.yaml changes
       const folders = [studiesDir, ...(repertoireDir ? [repertoireDir] : [])];
       for (const folder of folders) {

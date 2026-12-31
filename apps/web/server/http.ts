@@ -1,4 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { isIP } from 'node:net';
+import type { ViteDevServer } from 'vite';
 
 /** A request the player has to fix; the message can be shown as is. */
 export class BadRequestError extends Error {}
@@ -17,6 +19,43 @@ export function sendJson(res: ServerResponse, status: number, body: unknown): vo
  */
 export const isJson = (req: IncomingMessage) =>
   /^application\/json\b/i.test(req.headers['content-type'] ?? '');
+
+type HostSettings = Pick<ViteDevServer['config']['server'], 'host' | 'allowedHosts' | 'https'>;
+
+/** The rule Vite has for its own pages. An address by number is safe: no site can take it over. */
+function isAllowedHost(header: string, { host, allowedHosts, https }: HostSettings): boolean {
+  if (allowedHosts === true || https) return true;
+  const address = /^\[(.+)\](?::\d+)?$/.exec(header)?.[1];
+  if (address) return isIP(address) === 6;
+  const name = header.replace(/:\d*$/, '');
+  return (
+    isIP(name) === 4 ||
+    name === 'localhost' ||
+    name.endsWith('.localhost') ||
+    name === host ||
+    (allowedHosts ?? []).some(
+      (allowed) =>
+        name === allowed ||
+        (allowed.startsWith('.') && (name === allowed.slice(1) || name.endsWith(allowed))),
+    )
+  );
+}
+
+/**
+ * Refuses requests that come by an unknown name. Another site can make its own name lead to this
+ * computer, and the browser then takes it for the owner of the API. Vite only checks what its
+ * plugins did not answer, so each of them must call this before adding its routes.
+ */
+export function guardApi(server: ViteDevServer): void {
+  server.middlewares.use('/api', (req, res, next) => {
+    const host = req.headers.host ?? '';
+    if (isAllowedHost(host, server.config.server)) return next();
+    sendJson(res, 403, {
+      ok: false,
+      error: `O endereço ${host} não está em server.allowedHosts, no vite.config.ts.`,
+    });
+  });
+}
 
 export function readJsonBody(req: IncomingMessage, maxBytes = 256 * 1024): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
