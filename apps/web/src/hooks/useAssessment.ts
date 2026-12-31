@@ -11,7 +11,7 @@ import {
 import { measureDelay } from '../assessment/calibration';
 import { NoteListener, type HeardNote } from '../assessment/listener';
 import { buildReport, type TakeReport } from '../assessment/report';
-import { expectedNotes, scoreNotes, type MeasureNotes } from '../assessment/score-notes';
+import { expectedNotes, musicSpan, scoreNotes, type MeasureNotes } from '../assessment/score-notes';
 import {
   afterPass,
   planTraining,
@@ -82,6 +82,8 @@ interface Take {
   id: string;
   score: MeasureNotes[];
   played: ScheduledMeasure[];
+  /** Length of a measure. */
+  quarterBeats: number;
   heard: HeardNote[];
   from: number;
   to: number;
@@ -380,7 +382,12 @@ export function useAssessment(
     const heard = take.heard
       .map((note) => ({ ...note, time: note.time - late }))
       .sort((a, b) => a.time - b.time);
-    return align(expectedNotes(take.score, take.played), heard, { tolerance: allowed, now });
+    const { start, end } = musicSpan(take.played, take.quarterBeats);
+    return align(expectedNotes(take.score, take.played), heard, {
+      tolerance: allowed,
+      now,
+      during: { start, end: Math.min(end, take.stoppedAt ?? Infinity) },
+    });
   };
 
   const show = (alignment: Alignment) =>
@@ -410,6 +417,7 @@ export function useAssessment(
       id: newId(Date.now()),
       score: scoreNotes(doc),
       played: [],
+      quarterBeats: doc.time.quarterBeats,
       heard: [],
       from: loop.enabled ? loop.startMeasure : 0,
       to: loop.enabled ? Math.min(loop.endMeasure, last) : last,
@@ -500,16 +508,16 @@ export function useAssessment(
   const { status } = playback;
   useEffect(() => {
     const take = takeRef.current;
-    if (phase !== 'playing' || status === 'playing' || !take || !doc) return;
+    if (phase !== 'playing' || status === 'playing' || !take) return;
     const now = engine.getContext().currentTime;
     const last = take.played[take.played.length - 1];
-    const end = last ? last.startTime + doc.time.quarterBeats * last.secPerQuarter : Infinity;
+    const { end } = musicSpan(take.played, take.quarterBeats);
     const isComplete = last?.measureIndex === take.to && now >= end - 0.05;
     if (!isComplete) take.stoppedAt = now;
     setPhase('judging');
     const wait = judgingRef.current.delay + LISTEN_SEC + (isComplete ? REACH_SEC : 0);
     timerRef.current = window.setTimeout(() => latestRef.current.finishTake(), wait * 1000);
-  }, [phase, status, engine, doc]);
+  }, [phase, status, engine]);
 
   const calibrate = () => {
     if (!input) return;

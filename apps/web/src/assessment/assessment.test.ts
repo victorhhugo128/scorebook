@@ -6,7 +6,7 @@ import { simulateBass, type SimulatedNote } from './bass-simulator';
 import { measureDelay } from './calibration';
 import { NoteListener, type HeardNote } from './listener';
 import { buildReport, likelyEquipmentDelay, weakMeasures } from './report';
-import { canAssess, expectedNotes, scoreNotes, type ExpectedNote } from './score-notes';
+import { canAssess, expectedNotes, musicSpan, scoreNotes, type ExpectedNote } from './score-notes';
 import { afterPass, planTraining, type Training } from './training';
 
 function study(...measures: string[]) {
@@ -302,6 +302,30 @@ describe('buildReport', () => {
     expect(weakMeasures(report).map((m) => m.measureIndex)).toEqual([1, 0, 2]);
     expect(report.measures[2]).toMatchObject({ notes: 4, right: 4, extras: 1 });
     expect(report.precision).toBeCloseTo(12 / 16);
+  });
+
+  it('does not blame the player for what sounds before or after the music', () => {
+    const quarter = { secPerQuarter: 0.5 };
+    const during = musicSpan(
+      SCALE.measures.map(({ index }) => ({ measureIndex: index, startTime: 1 + index * 2, ...quarter })),
+      4,
+    );
+    expect(during).toEqual({ start: 1, end: 7 });
+    const perfect = notes.map((n) => heardAs(n));
+    const report = (...others: number[]) => {
+      const heard = [...perfect, ...others.map((time) => heardAs(notes[0], { time, midi: 40 }))];
+      heard.sort((a, b) => a.time - b.time);
+      return buildReport(align(notes, heard, { ...TOLERANCE, during }));
+    };
+    // Along with the count-in, and on the first beat after the end, even if a little early
+    const around = report(-0.5, 0, 0.5, 6.97, 7.02);
+    expect(around).toMatchObject({ precision: 1, extras: 0 });
+    expect(planTraining(around, 120)).toBeNull();
+    expect(report(1.25, 6.75).extras).toBe(2);
+    // An early first note is still the first note
+    const early = perfect.map((n, i) => (i === 0 ? { ...n, time: 0.9 } : n));
+    expect(align(notes, early, { ...TOLERANCE, during }).judgements[0].verdict).toBe('early');
+    expect(musicSpan([], 4).start).toBe(Infinity);
   });
 
   it('does not see a tendency in too few notes or when they vary a lot', () => {

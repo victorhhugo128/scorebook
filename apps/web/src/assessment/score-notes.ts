@@ -98,6 +98,18 @@ export interface PlayedMeasure {
   secPerQuarter: number;
 }
 
+/** From the end of the count-in to the end of the last measure; empty when none was played. */
+export function musicSpan(
+  played: readonly PlayedMeasure[],
+  quarterBeats: number,
+): { start: number; end: number } {
+  const last = played.at(-1);
+  return {
+    start: played[0]?.startTime ?? Infinity,
+    end: last ? last.startTime + quarterBeats * last.secPerQuarter : Infinity,
+  };
+}
+
 export interface ExpectedNote extends ScoreNote {
   /** Order in the take. */
   index: number;
