@@ -91,6 +91,7 @@ interface Part<S extends Stave = Stave, N extends DrawnNote = DrawnNote> {
   events: readonly ResolvedNoteEvent[];
   notes: N[];
   tuplets: Tuplet[];
+  beams: Beam[];
   voice: Voice;
 }
 
@@ -416,11 +417,13 @@ function createPart<S extends Stave, N extends DrawnNote>(
   const tuplets = findTriplets(events).map(
     (group) => new Tuplet(group.map((idx) => notes[idx]), { num_notes: 3, notes_occupied: 2 }),
   );
+  // Before the notes are spaced, or each one would get room for a flag that is not drawn
+  const beams = stave instanceof TabStave ? [] : Beam.generateBeams(notes);
   notes.forEach((note) => note.setStave(stave));
   const voice = new Voice({ num_beats: time.numerator, beat_value: time.denominator });
   voice.setStrict(false).addTickables(notes);
   voice.setStave(stave);
-  return { stave, events, notes, tuplets, voice };
+  return { stave, events, notes, tuplets, beams, voice };
 }
 
 /**
@@ -668,12 +671,11 @@ function drawBarlineTies(
 /** The notes of a staff, with their beams, triplets and ties. */
 function drawStaffPart(sheet: Sheet, part: Part<Stave, StaveNote>): void {
   const { context, theme } = sheet;
-  const beams = Beam.generateBeams(part.notes, { maintain_stem_directions: false });
-  beams.forEach((b) =>
+  part.beams.forEach((b) =>
     b.setStyle({ fillStyle: theme.score.noteStroke, strokeStyle: theme.score.noteStroke }),
   );
   part.voice.draw(context, part.stave);
-  beams.forEach((b) => b.setContext(context).draw());
+  part.beams.forEach((b) => b.setContext(context).draw());
   part.tuplets.forEach((t) => {
     // Beaming sends the brackets of stems that go down below the staff, over the note names
     t.setTupletLocation(Tuplet.LOCATION_TOP);
