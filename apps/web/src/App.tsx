@@ -654,24 +654,15 @@ export function App() {
     <>
       {scaffolding.showFretboard && activeDocument.instrumentProfile.family === 'piano' && (
         <KeyboardView
-          instrument={activeDocument.instrumentProfile}
-          activeChord={activeChord}
-          nextChord={playback.snapshot.nextChord}
-          activeEvent={playback.snapshot.activeEvent}
-          activeLeftEvent={playback.snapshot.activeLeftEvent}
-          nextEvent={playback.snapshot.nextEvent}
+          document={activeDocument}
+          playback={playback.store}
           scaffolding={scaffolding}
         />
       )}
       {scaffolding.showFretboard && activeDocument.instrumentProfile.family !== 'piano' && (
         <FretboardView
-          instrument={activeDocument.instrumentProfile}
-          activeChord={activeChord}
-          nextChord={playback.snapshot.nextChord}
-          isApproachingNextChord={playback.snapshot.isApproachingNextChord}
-          activeEvent={playback.snapshot.activeEvent}
-          nextEvent={playback.snapshot.nextEvent}
-          activeMeasure={activeMeasure}
+          document={activeDocument}
+          playback={playback.store}
           scaffolding={scaffolding}
         />
       )}

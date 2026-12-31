@@ -1,14 +1,14 @@
 import React, { useMemo } from 'react';
 import { eventTones } from '@epart/core';
 import type {
-  ChordSegment,
+  EpartDocument,
   FretboardHighlight,
-  InstrumentProfile,
   IntervalRole,
-  ResolvedMeasure,
   ResolvedNoteEvent,
 } from '@epart/core';
+import { usePlaybackValue } from '../hooks/usePlaybackValue';
 import { useStored } from '../hooks/useStored';
+import { activeChordIn, type PlaybackStore } from '../playback-store';
 import { getIntervalColor, useTheme } from '../theme';
 import type { ScaffoldingSettings } from '../types/studies';
 import { ChordHeadline } from './ChordHeadline';
@@ -17,13 +17,8 @@ import { MAX_DISPLAY_FRET, NeckSvg, useNeckGeometry } from './Neck';
 import { Popover } from './Popover';
 
 export interface FretboardViewProps {
-  instrument: InstrumentProfile;
-  activeChord?: ChordSegment;
-  nextChord?: ChordSegment;
-  isApproachingNextChord?: boolean;
-  activeEvent?: ResolvedNoteEvent | null;
-  nextEvent?: ResolvedNoteEvent | null;
-  activeMeasure?: ResolvedMeasure;
+  document: EpartDocument;
+  playback: PlaybackStore;
   scaffolding: ScaffoldingSettings;
 }
 
@@ -69,18 +64,23 @@ function matchesLayerFilter(role: IntervalRole, filter: TargetLayerFilter): bool
 }
 
 export const FretboardView: React.FC<FretboardViewProps> = ({
-  instrument,
-  activeChord,
-  nextChord,
-  isApproachingNextChord = false,
-  activeEvent,
-  nextEvent,
-  activeMeasure,
+  document,
+  playback,
   scaffolding,
 }) => {
+  const instrument = document.instrumentProfile;
+  const activeChord = usePlaybackValue(playback, activeChordIn(document));
+  const nextChord = usePlaybackValue(playback, (now) => now.nextChord);
+  const isApproachingNextChord = usePlaybackValue(playback, (now) => now.isApproachingNextChord);
+  const activeEvent = usePlaybackValue(playback, (now) => now.activeEvent);
+  const nextEvent = usePlaybackValue(playback, (now) => now.nextEvent);
   const { theme } = useTheme();
   const [settings, changeSettings] = useStored('epart-fretboard-v1', DEFAULT_SETTINGS);
   const { region: regionPreset, labels: labelMode, layer: layerFilter } = settings;
+  // Only the region that follows the music looks at the whole measure
+  const activeMeasure = usePlaybackValue(playback, (now) =>
+    regionPreset === 'auto' ? document.measures[now.currentMeasureIndex] : undefined,
+  );
   const patch = (next: Partial<FretboardSettings>) =>
     changeSettings((prev) => ({ ...prev, ...next }));
 
