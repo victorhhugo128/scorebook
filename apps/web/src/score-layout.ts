@@ -28,26 +28,47 @@ export function showsAsChart(doc: EpartDocument, scaffolding: ScaffoldingSetting
 /** What three equal triplet notes add up to, from 32nds to half notes, in ticks. */
 const TRIPLET_GROUPS = [12, 24, 48, 96, 192];
 
-/** Complete triplet groups, of three equal notes or uneven as in a shuffle, as event indices. */
-export function findTriplets(
-  events: ReadonlyArray<Pick<ResolvedNoteEvent, 'duration'>>,
-): number[][] {
+type Figure = Pick<ResolvedNoteEvent, 'duration'>;
+
+/** Where the triplet that begins at an event ends; null when it is not complete. */
+function endOfTriplet(events: readonly Figure[], from: number): number | null {
+  let ticks = 0;
+  for (let to = from; events[to]?.duration.triplet; to++) {
+    ticks += toTicks(events[to].duration.beats);
+    // A dotted one is as long as three shorter ones, but does not make a group by itself
+    if (to > from && TRIPLET_GROUPS.includes(ticks)) return to + 1;
+  }
+  return null;
+}
+
+/**
+ * The notes to write a "3" over, as event indices: groups of three equal notes or uneven ones, as in
+ * a shuffle, and the triplet notes left out of them, which would read as plain ones.
+ */
+export function findTriplets(events: readonly Figure[]): number[][] {
   const groups: number[][] = [];
+  let loose: number[] = [];
+  const closeLoose = () => {
+    if (loose.length > 0) groups.push(loose);
+    loose = [];
+  };
   let from = 0;
   while (from < events.length) {
-    let ticks = 0;
-    let to = from;
-    while (events[to]?.duration.triplet && !TRIPLET_GROUPS.includes(ticks)) {
-      ticks += toTicks(events[to].duration.beats);
-      to++;
+    const to = endOfTriplet(events, from);
+    if (to === null && events[from].duration.triplet) {
+      loose.push(from++);
+      continue;
     }
-    if (TRIPLET_GROUPS.includes(ticks)) {
-      groups.push(Array.from({ length: to - from }, (_, i) => from + i));
-      from = to;
-    } else {
+    closeLoose();
+    if (to === null) {
       from++;
+    } else {
+      const start = from;
+      groups.push(Array.from({ length: to - start }, (_, i) => start + i));
+      from = to;
     }
   }
+  closeLoose();
   return groups;
 }
 

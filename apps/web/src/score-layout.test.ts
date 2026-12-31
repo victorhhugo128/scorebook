@@ -162,10 +162,15 @@ describe('findTriplets', () => {
     ]);
   });
 
-  it('leaves incomplete groups alone', () => {
-    expect(findTriplets(study('bass_4_eadg', 'C2/4@A3 C2@A3 C2/2@A3', 1).measures[0].events)).toEqual([]);
-    const triplet = { denom: 8, dotted: false, triplet: true, beats: 1 / 3, raw: '/8t' } as const;
-    expect(findTriplets([{ duration: triplet }, { duration: triplet }])).toEqual([]);
+  it('does not take a dotted note for a whole group', () => {
+    expect(groups('C2/8.t@A3 C2/16t@A3 C2/8t@A3 C2/4@A3 C2/2@A3')).toEqual([[0, 1, 2]]);
+    expect(groups('C2/8t@A3 C2/8.t@A3 C2/16t@A3 C2/4@A3 C2/2@A3')).toEqual([[0, 1, 2]]);
+    expect(groups('C2/8.t@A3 C2@A3 C2/4@A3 C2/2@A3')).toEqual([[0, 1]]);
+  });
+
+  it('marks the notes of a broken group too, and no plain ones', () => {
+    expect(groups('C2/8t@A3 C2@A3 C2/4@A3 C2/8t@A3 r/2')).toEqual([[0, 1], [3]]);
+    expect(groups('C2/4@A3 C2@A3 C2/2@A3')).toEqual([]);
   });
 });
 
