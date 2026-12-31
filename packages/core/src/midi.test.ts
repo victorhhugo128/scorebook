@@ -145,3 +145,38 @@ describe('the bass track of a MIDI file', () => {
     ).toBe('Bass');
   });
 });
+
+describe('the grid of a MIDI file', () => {
+  /** Notes that begin at these places, each held until the next one, in a measure of 4/4. */
+  const played = (...beats: number[]) => {
+    const notes = beats.map((beat, i): Note => [beat, (beats[i + 1] ?? 4) - beat, 33]);
+    return inspect([{ name: 'Bass', program: BASS, notes }]).lines;
+  };
+  const times = (count: number, place: (index: number) => number) =>
+    Array.from({ length: count }, (_, i) => place(i));
+
+  it('has triplets where the notes are closer to them', () => {
+    expect(played(...times(12, (i) => i / 3))).toEqual([['A1/8t', ...Array(11).fill('A1')].join(' ')]);
+    const shuffle = times(8, (i) => Math.floor(i / 2) + (i % 2) * (2 / 3));
+    expect(played(...shuffle)).toEqual(['A1/4t A1/8t A1/4t A1/8t A1/4t A1/8t A1/4t A1/8t']);
+    // Only in the beat that has them
+    expect(played(0, 1, 4 / 3, 5 / 3, 2, 2.75, 3)).toEqual(['A1/4 A1/8t A1 A1 A1/8. A1/16 A1/4']);
+  });
+
+  it('has sixteenths for the rest, even when they are not played exactly', () => {
+    const loose = times(16, (i) => i / 4 + [0, 0.03, -0.03, 0.02, -0.02][i % 5]);
+    expect(played(...times(16, (i) => i / 4))).toEqual([['A1/16', ...Array(15).fill('A1')].join(' ')]);
+    expect(played(...loose)).toEqual([['A1/16', ...Array(15).fill('A1')].join(' ')]);
+    expect(played(0, 0.72, 1, 1.72, 2, 2.5, 3)).toEqual(['A1/8. A1/16 A1/8. A1/16 A1/8 A1 A1/4']);
+    expect(played(...times(12, (i) => i / 3 + [0.02, -0.02][i % 2]))).toEqual([
+      ['A1/8t', ...Array(11).fill('A1')].join(' '),
+    ]);
+  });
+
+  it('keeps rests between triplets that are played short', () => {
+    const notes = [0, 2 / 3, 1, 5 / 3].map((beat): Note => [beat, 0.3, 33]);
+    expect(inspect([{ name: 'Bass', program: BASS, notes }]).lines).toEqual([
+      'A1/8t r A1 A1 r A1 r/2',
+    ]);
+  });
+});

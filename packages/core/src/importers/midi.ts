@@ -107,15 +107,45 @@ interface GridNote {
   pitch: string;
 }
 
-const toSixteenths = (quarters: number) => Math.round(quarters * 4) * SIXTEENTH;
+/** An eighth note triplet. */
+const TRIPLET = TICKS_PER_QUARTER / 3;
+
+const snap = (tick: number, step: number) => Math.round(tick / step) * step;
+const beatOf = (tick: number) => Math.floor(tick / TICKS_PER_QUARTER);
+
+/** The beats where the notes begin much closer to triplets than to sixteenths. */
+function findTripletBeats(starts: readonly number[]): Set<number> {
+  const errors = new Map<number, { straight: number; triplet: number }>();
+  for (const start of starts) {
+    const [straight, triplet] = [snap(start, SIXTEENTH), snap(start, TRIPLET)];
+    // What falls on the beat says nothing about how it is divided
+    if (straight === triplet) continue;
+    const error = errors.get(beatOf(start)) ?? { straight: 0, triplet: 0 };
+    error.straight += Math.abs(start - straight);
+    error.triplet += Math.abs(start - triplet);
+    errors.set(beatOf(start), error);
+  }
+  return new Set(
+    [...errors].filter(([, { straight, triplet }]) => triplet < straight / 2).map(([beat]) => beat),
+  );
+}
 
 function placeOnGrid(notes: MidiType['tracks'][number]['notes'], ppq: number): GridNote[] {
+  const toTicks = (ticks: number) => (ticks / ppq) * TICKS_PER_QUARTER;
+  const triplets = findTripletBeats(notes.map((n) => toTicks(n.ticks)));
+  const stepAt = (tick: number) => (triplets.has(beatOf(tick)) ? TRIPLET : SIXTEENTH);
+
   return notes.map(({ midi, ticks, durationTicks }) => {
-    const start = toSixteenths(ticks / ppq);
-    const end = toSixteenths((ticks + durationTicks) / ppq);
-    return { start, length: Math.max(SIXTEENTH, end - start), midi, pitch: midiToPitch(midi) };
+    const from = toTicks(ticks);
+    const to = toTicks(ticks + durationTicks);
+    const start = snap(from, stepAt(from));
+    const length = Math.max(stepAt(start), snap(to, stepAt(to)) - start);
+    return { start, length, midi, pitch: midiToPitch(midi) };
   });
 }
+
+/** In quarters, with triplets written short. */
+const toBeats = (ticks: number) => Number((ticks / TICKS_PER_QUARTER).toFixed(4));
 
 /** One note at a time: the lowest of those that begin together, until the next one begins. */
 function toSingleLine(notes: readonly GridNote[]): LineNote[] {
@@ -322,8 +352,8 @@ export function inspectMidiBuffer(
   for (const n of bass) {
     splitByMeasure(n, measureSize).forEach(({ measure, start, length }, part) => {
       measureBassNotes[measure]?.push({
-        beat: (start - measure * measureSize) / TICKS_PER_QUARTER,
-        durationBeats: length / TICKS_PER_QUARTER,
+        beat: toBeats(start - measure * measureSize),
+        durationBeats: toBeats(length),
         midi: n.midi,
         pitch: n.pitch,
         ...(part > 0 ? { held: true } : {}),
