@@ -1,9 +1,10 @@
 import { EAR_CLICK, type EarNote } from '@epart/core';
-import { Soundfont } from 'smplr';
 import type { EarTimbre } from '../ear/ear-session';
 import { DrumSynth } from './DrumSynth';
+import { midiToFreq } from './synth';
+import { TimbreSet, type Timbre, type TimbreSpec } from './timbres';
 
-const SOUNDS: Record<EarTimbre | 'bass', { name: string; volume: number }> = {
+const SOUNDS: Record<EarTimbre | 'bass', TimbreSpec> = {
   rhodes: { name: 'electric_piano_1', volume: 95 },
   piano: { name: 'acoustic_grand_piano', volume: 105 },
   guitar: { name: 'electric_guitar_clean', volume: 100 },
@@ -19,22 +20,15 @@ const LOAD_TIMEOUT_MS = 4000;
 /** Leaves room for the browser to schedule the first note. */
 const LEAD_SEC = 0.06;
 
-const midiToFreq = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
-
-interface Timbre {
-  sf: Soundfont;
-  ready: boolean;
-  /** Settles when it is ready, when it fails or when it takes too long. */
-  settled: Promise<void>;
-}
-
 /** Plays the short sounds of the ear training, apart from the engine that follows the studies. */
 export class EarPlayer {
   private ctx: AudioContext | null = null;
   private output: GainNode | null = null;
   /** What is sounding goes through here, so it can be cut at once. */
   private voices: GainNode | null = null;
-  private timbres = new Map<string, Timbre>();
+  private timbres: TimbreSet | null = null;
+  /** For each timbre, settles when it is ready, when it fails or when it takes too long. */
+  private readonly settled = new WeakMap<Timbre, Promise<void>>();
   private drums: DrumSynth | null = null;
   /** Changes when a new sound takes the place of one that is still loading. */
   private turn = 0;
@@ -43,10 +37,14 @@ export class EarPlayer {
   async play(notes: readonly EarNote[], timbre: EarTimbre, seconds: number): Promise<number> {
     this.stop();
     const turn = this.turn;
-    const ctx = this.open();
-    const main = this.load(timbre);
-    const bass = notes.some((n) => n.part === 'bass') ? this.load('bass') : null;
-    await Promise.all([main.settled, bass?.settled, ctx.state === 'suspended' ? ctx.resume() : null]);
+    const { ctx, timbres } = this.open();
+    const main = this.load(timbres, timbre);
+    const bass = notes.some((n) => n.part === 'bass') ? this.load(timbres, 'bass') : null;
+    await Promise.all([
+      this.settled.get(main),
+      bass && this.settled.get(bass),
+      ctx.state === 'suspended' ? ctx.resume() : null,
+    ]);
     if (turn !== this.turn) return 0;
 
     this.cut();
@@ -65,11 +63,11 @@ export class EarPlayer {
     this.turn += 1;
     if (!this.ctx) return;
     this.cut();
-    for (const { sf, ready } of this.timbres.values()) if (ready) sf.stop();
+    this.timbres?.stop();
   }
 
-  private open(): AudioContext {
-    if (this.ctx) return this.ctx;
+  private open(): { ctx: AudioContext; timbres: TimbreSet } {
+    if (this.ctx && this.timbres) return { ctx: this.ctx, timbres: this.timbres };
     const ctx = new AudioContext();
     const compressor = ctx.createDynamicsCompressor();
     compressor.threshold.value = -12;
@@ -80,8 +78,9 @@ export class EarPlayer {
     compressor.connect(ctx.destination);
     this.ctx = ctx;
     this.output = output;
+    this.timbres = new TimbreSet(ctx, output);
     this.cut();
-    return ctx;
+    return { ctx, timbres: this.timbres };
   }
 
   /** Fades what is sounding from the synth and opens a new way out for what comes next. */
@@ -97,26 +96,13 @@ export class EarPlayer {
     this.voices.connect(output);
   }
 
-  private load(id: EarTimbre | 'bass'): Timbre {
-    const { name, volume } = SOUNDS[id];
-    const known = this.timbres.get(name);
-    if (known) return known;
-    const sf = new Soundfont(this.open(), { instrument: name, destination: this.output!, volume });
-    const timbre: Timbre = { sf, ready: false, settled: Promise.resolve() };
-    const loaded = sf.load.then(
-      () => {
-        timbre.ready = true;
-      },
-      () => {
-        // Offline: another question may find the connection back
-        this.timbres.delete(name);
-      },
-    );
-    timbre.settled = Promise.race([
-      loaded,
-      new Promise<void>((resolve) => setTimeout(resolve, LOAD_TIMEOUT_MS)),
-    ]);
-    this.timbres.set(name, timbre);
+  private load(timbres: TimbreSet, id: EarTimbre | 'bass'): Timbre {
+    const timbre = timbres.load(SOUNDS[id]);
+    if (this.settled.has(timbre)) return timbre;
+    // Offline: another question may find the connection back
+    const loaded = timbre.loaded.catch(() => timbres.forget(SOUNDS[id].name));
+    const tooLong = new Promise<void>((resolve) => setTimeout(resolve, LOAD_TIMEOUT_MS));
+    this.settled.set(timbre, Promise.race([loaded, tooLong]));
     return timbre;
   }
 
@@ -129,15 +115,9 @@ export class EarPlayer {
     this.drums.trigger(voice, time, LEVELS[part], voices);
   }
 
-  private sound({ sf, ready }: Timbre, { midi, duration, part }: EarNote, time: number): void {
-    if (ready) {
-      try {
-        sf.start({ note: midi, time, duration, velocity: Math.round(LEVELS[part] * 120) });
-        return;
-      } catch {
-        // fall through to the synth
-      }
-    }
+  private sound(timbre: Timbre, { midi, duration, part }: EarNote, time: number): void {
+    const velocity = Math.round(LEVELS[part] * 120);
+    if (timbre.play([{ note: midi, time, duration, velocity }])) return;
     this.synth(midi, time, duration, LEVELS[part] * (part === 'chord' ? 0.16 : 0.3));
   }
 

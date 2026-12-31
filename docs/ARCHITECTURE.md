@@ -349,7 +349,7 @@ flowchart LR
 - **`ear-review.ts`:** revisão espaçada, subida de nível e escolha do próximo item. Repetir um item antes do dia dele não aumenta o intervalo.
 - **`ear-session.ts`:** a rodada, em funções puras. O nível e os itens não mudam no meio dela. Na rodada mista, cada exercício ganha a sua própria rodada nos dados.
 - **`src/hooks/useEar.ts`:** junta rodada, som e gravação. Cada resposta é salva na hora, então sair no meio não perde nada.
-- **`src/audio/ear-player.ts`:** tocador separado do `AudioEngine`, que segue estudos. Espera os timbres por até 4 s e, sem internet, usa um som próprio. O clique do ritmo vem do `DrumSynth`.
+- **`src/audio/ear-player.ts`:** tocador separado do `AudioEngine`, que segue estudos, com os mesmos timbres (`timbres.ts`). Espera até 4 s por eles e, sem internet, usa um som próprio. O clique do ritmo vem do `DrumSynth`.
 
 ---
 
