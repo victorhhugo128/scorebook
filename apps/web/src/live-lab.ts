@@ -4,7 +4,7 @@ import {
   generateChordProgression,
   getBackingStyleInfo,
   MUSICAL_KEYS,
-  transposeChordProgressionText,
+  transposeProgressionToKey,
   validateEpartYaml,
   type BackingStyle,
   type CompInstrument,
@@ -63,15 +63,10 @@ export type LabSettings = Pick<LiveLabState, 'mode' | 'bars' | 'complexity' | 'e
 
 const HISTORY_LIMIT = 8;
 const MAX_REROLLS = 12;
-const FLAT_KEYS = new Set<MusicalKey>(['F', 'Bb', 'Eb', 'Ab', 'Db']);
 
 export function shiftMusicalKey(current: MusicalKey, semitones: number): MusicalKey {
   const idx = Math.max(0, MUSICAL_KEYS.indexOf(current));
   return MUSICAL_KEYS[(((idx + semitones) % 12) + 12) % 12];
-}
-
-export function prefersFlats(key: MusicalKey): boolean {
-  return FLAT_KEYS.has(key);
 }
 
 export function labKeyLabel(progression: Pick<LabProgression, 'key' | 'isMinor'>): string {
@@ -107,12 +102,10 @@ export function transposeProgression(
   progression: LabProgression,
   nextKey: MusicalKey,
 ): LabProgression {
-  const semitones =
-    (MUSICAL_KEYS.indexOf(nextKey) - MUSICAL_KEYS.indexOf(progression.key) + 12) % 12;
   const next = { ...progression, key: nextKey };
   return {
     ...next,
-    text: transposeChordProgressionText(progression.text, semitones, prefersFlats(nextKey)),
+    text: transposeProgressionToKey(progression.text, labKeyLabel(progression), labKeyLabel(next)),
     title: progression.title.replace(/\bem [A-G][#b]?m?(?=\s|$)/, `em ${labKeyLabel(next)}`),
   };
 }

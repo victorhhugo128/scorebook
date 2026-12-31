@@ -32,7 +32,6 @@ import {
   resolveScale,
   suggestPosition,
   toDisplayPitch,
-  transposeChordProgressionText,
   transposeProgressionToKey,
   validateEpartYaml,
 } from './index.js';
@@ -268,7 +267,7 @@ describe('chord notation used in Brazil', () => {
 
   it('transposes, analyzes and saves these symbols', () => {
     const chart = '| Dm7(9)(2) G7(b9/b13)(2) | C7M/E | C7/9/13 |';
-    expect(transposeChordProgressionText(chart, 2)).toBe(
+    expect(transposeProgressionToKey(chart, 'C', 'D')).toBe(
       '| Em7(9)(2) A7(b9/b13)(2) | D7M/F# | D7/9/13 |',
     );
     expect(analyzeChordFunction('C7M', 'C')).toMatchObject({ roman: 'Imaj7', category: 'tonic' });
@@ -949,9 +948,6 @@ describe('harmonic function analysis', () => {
     expect(transposeProgressionToKey(major, 'C', 'Eb')).toBe(
       '[A] | Ebmaj7 Edim | E7(9)(2) Bmaj7(2) | Am7b5 Db7 |',
     );
-    expect(transposeProgressionToKey('| Dm7(9)(2) G7(b9/b13)(2) | C7M/E | C7/9/13 |', 'C', 'D')).toBe(
-      '| Em7(9)(2) A7(b9/b13)(2) | D7M/F# | D7/9/13 |',
-    );
   });
 
   it('tells rising and falling diminished chords apart in keys that write both the same', () => {
@@ -982,7 +978,7 @@ describe('harmonic function analysis', () => {
   });
 
   it('transposes progression text while preserving section headers and barlines', () => {
-    const transposed = transposeChordProgressionText('[A] | Dm7 | G7 | Cmaj7 | % |', 2, false);
+    const transposed = transposeProgressionToKey('[A] | Dm7 | G7 | Cmaj7 | % |', 'C', 'D');
     expect(transposed).toBe('[A] | Em7 | A7 | Dmaj7 | % |');
   });
 });

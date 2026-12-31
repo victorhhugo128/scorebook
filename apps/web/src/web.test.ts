@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { PROGRESSION_PRESETS, validateEpartYaml } from '@epart/core';
+import { buildPresetProgression, PROGRESSION_PRESETS, validateEpartYaml } from '@epart/core';
 import { findNextPlayableNoteEvent } from './audio/playback-snapshot';
 import {
   advanceOnLoop,
@@ -316,6 +316,19 @@ describe('Toque Livre (live lab)', () => {
     const moved = transposeProgression(base, 'Eb');
     expect(moved.text).toBe('[A] | Fm7 | Bb7 | Ebmaj7 |');
     expect(moved.title).toBe('Progressão Maior em Eb (4c)');
+
+    // Minor keys have the accidentals of their relative major
+    const minor = presetProgression(
+      PROGRESSION_PRESETS.find((p) => p.id === 'minor_natural')!,
+      'A',
+      false,
+    );
+    for (const key of ['C', 'D', 'G', 'F', 'E', 'B', 'F#', 'Bb', 'Eb'] as const) {
+      const transposed = transposeProgression(minor, key);
+      expect(transposed.text, `${key}m`).toBe(buildPresetProgression('minor_natural', key));
+      expect(transposed.title).toBe(`${minor.title.replace('Am', `${key}m`)}`);
+    }
+    expect(transposeProgression(minor, 'D').text).toContain('Bbmaj7');
 
     const queued = submitProgression({ ...lab, current: base }, moved, true);
     expect(queued.key).toBe('Eb');
