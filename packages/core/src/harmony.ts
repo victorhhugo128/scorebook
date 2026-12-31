@@ -76,6 +76,8 @@ export function normalizeChordSymbol(symbol: string): string {
   const [, root, rawQuality, bass = ''] = parts;
 
   const plain = rawQuality
+    // The triangle alone already means the major 7th; another number takes the place of the 7
+    .replace(/Δ7?(?!\d)/g, 'maj7')
     .replace(/Δ/g, 'maj')
     .replace(/ø7?/g, 'm7b5')
     .replace(/[°º]7?/g, 'dim7')
