@@ -1,14 +1,19 @@
 import {
   buildBackingYamlFromChords,
   buildPresetProgression,
+  compareWith,
   generateChordProgression,
   getBackingStyleInfo,
   MUSICAL_KEYS,
+  swapChord,
   transposeProgressionToKey,
   validateEpartYaml,
   type BackingStyle,
+  type ChordPlace,
+  type ChordPosition,
   type CompInstrument,
   type CompVoicing,
+  type EpartDocument,
   type GeneratorBarCount,
   type GeneratorComplexity,
   type GeneratorMode,
@@ -17,6 +22,8 @@ import {
   type ProgressionPresetInfo,
   type ValidationResult,
 } from '@epart/core';
+
+import type { MeasureRange } from './parts';
 
 /*
  * State logic for "Toque Livre" (live lab). Everything here is in-memory only;
@@ -44,6 +51,21 @@ export interface LabSound {
   tempo: number;
 }
 
+/** What a chord is compared with: another one, or itself in another position. */
+export type LabSwap =
+  | { type: 'chord'; symbol: string }
+  | { type: 'position'; position: ChordPosition };
+
+/** Two versions of the progression: A is the current one, and B has one chord changed. */
+export interface LabComparison {
+  place: ChordPlace;
+  /** Null until the player picks what to compare with. */
+  swap: LabSwap | null;
+  heard: 'a' | 'b';
+  /** Goes from one version to the other each time the loop closes. */
+  alternates: boolean;
+}
+
 export interface LiveLabState {
   sound: LabSound;
   key: MusicalKey;
@@ -59,6 +81,8 @@ export interface LiveLabState {
   /** Progression waiting for the loop to close; `auto` ones wait for `every` passes. */
   queued: { progression: LabProgression; auto: boolean } | null;
   loopsPlayed: number;
+  /** While it lasts, the progression does not evolve. Any other progression ends it. */
+  comparison: LabComparison | null;
   /** Previously played progressions, most recent first. */
   history: LabProgression[];
 }
@@ -165,6 +189,7 @@ export function enterProgression(state: LiveLabState, progression: LabProgressio
     current,
     queued: null,
     loopsPlayed: 0,
+    comparison: null,
     history,
   });
 }
@@ -175,7 +200,7 @@ export function submitProgression(
   progression: LabProgression,
   isPlaying: boolean,
 ): LiveLabState {
-  const next = { ...state, modePicked: false };
+  const next = { ...state, modePicked: false, comparison: null };
   if (!isPlaying) return enterProgression(next, progression);
   return { ...next, key: progression.key, queued: { progression, auto: false } };
 }
@@ -203,6 +228,11 @@ export function writtenProgression(state: LiveLabState, text: string): LabProgre
 
 /** Called each time the loop closes. */
 export function advanceOnLoop(state: LiveLabState): LiveLabState {
+  const { comparison } = state;
+  if (comparison) {
+    if (!comparison.swap || !comparison.alternates) return state;
+    return { ...state, comparison: { ...comparison, heard: comparison.heard === 'a' ? 'b' : 'a' } };
+  }
   const loopsPlayed = state.loopsPlayed + 1;
   const { queued } = state;
   if (queued && (!queued.auto || loopsPlayed >= state.every)) {
@@ -214,6 +244,63 @@ export function advanceOnLoop(state: LiveLabState): LiveLabState {
 export function cancelQueued(state: LiveLabState): LiveLabState {
   return withAutoQueue({ ...state, key: state.current.key, queued: null });
 }
+
+/** Whether a progression asked for by the player is about to take the place of this one. */
+export const isAboutToChange = ({ queued }: LiveLabState): boolean =>
+  queued !== null && !queued.auto;
+
+/** Opens the comparison of a chord, still without anything to compare it with. */
+export function openComparison(state: LiveLabState, place: ChordPlace): LiveLabState {
+  if (isAboutToChange(state)) return state;
+  return { ...state, comparison: { place, swap: null, heard: 'a', alternates: true } };
+}
+
+export function changeComparison(
+  state: LiveLabState,
+  patch: Partial<Omit<LabComparison, 'place'>>,
+): LiveLabState {
+  return state.comparison
+    ? { ...state, comparison: { ...state.comparison, ...patch } }
+    : state;
+}
+
+export const closeComparison = (state: LiveLabState): LiveLabState =>
+  state.comparison ? { ...state, comparison: null } : state;
+
+/** The progression with the other chord; null when there is none, as for another position. */
+function swappedProgression({
+  current,
+  comparison,
+}: Pick<LiveLabState, 'current' | 'comparison'>): LabProgression | null {
+  if (comparison?.swap?.type !== 'chord') return null;
+  return { ...current, text: swapChord(current.text, comparison.place, comparison.swap.symbol) };
+}
+
+/** Makes the version B the current progression. */
+export function keepSwap(state: LiveLabState): LiveLabState {
+  const swapped = swappedProgression(state);
+  return swapped ? enterProgression(state, swapped) : state;
+}
+
+/** The version B, with all the rest as in the original. Null until there is one. */
+export function buildComparison(
+  state: Pick<LiveLabState, 'current' | 'sound' | 'comparison'>,
+  original: EpartDocument,
+): EpartDocument | null {
+  const { comparison, sound } = state;
+  if (!comparison?.swap) return null;
+  const { place, swap } = comparison;
+  if (swap.type === 'position') return compareWith(original, original, place, swap.position);
+  const swapped = swappedProgression(state)!;
+  const { document } = buildLabDocument(swapped, sound).validation;
+  return document ? compareWith(original, document, place) : null;
+}
+
+/** The chord with what comes before and after it, where the difference is easier to hear. */
+export const passageAround = (measure: number, count: number): MeasureRange => ({
+  start: Math.max(0, measure - 1),
+  end: Math.min(count - 1, measure + 1),
+});
 
 export function updateLabSettings(
   state: LiveLabState,
@@ -274,6 +361,7 @@ export function createInitialLiveLabState(): LiveLabState {
     current: rollProgression({ ...settings, sound: { style: info.id } }),
     queued: null,
     loopsPlayed: 0,
+    comparison: null,
     history: [],
   };
 }

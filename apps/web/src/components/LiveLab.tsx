@@ -332,7 +332,7 @@ export const LiveLab: React.FC<LiveLabProps> = ({
           </div>
         )}
 
-        {queued && (
+        {queued && !(queued.auto && state.comparison) && (
           <div className="lab-queue" role="status">
             <div className="lab-queue-text">
               <span className="builder-label">

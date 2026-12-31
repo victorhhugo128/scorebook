@@ -173,6 +173,115 @@ describe('Toque Livre', () => {
     expect(await bpm(page).inputValue()).toBe('200');
   });
 
+  describe('comparing chords', () => {
+    const panel = () => page.getByRole('region', { name: 'Comparar acordes' });
+    const pick = (name: string | RegExp) => panel().getByRole('button', { name, exact: true });
+    const version = (letter: 'A' | 'B') =>
+      panel()
+        .getByRole('group', { name: 'Versão que toca' })
+        .getByRole('button')
+        .nth(letter === 'A' ? 0 : 1);
+    const guideBass = () => settings().getByLabel('Baixo-Guia');
+    const compare = async (measure: number, item: string) => {
+      await chart().locator(`[data-measure="${measure - 1}"]`).click({ button: 'right' });
+      await page.getByRole('menuitem', { name: item }).click();
+      await panel().waitFor();
+    };
+    const original = ['F', 'G', 'C', 'F', 'Dm', 'G'];
+    const swapped = ['F', 'G', 'Am', 'F', 'Dm', 'G'];
+
+    beforeEach(async () => {
+      await write('| F | G | C | F | Dm | G |');
+      await expectChords(original);
+      await settings().getByText('Som e instrumento').click();
+    });
+
+    it('plays one version and then the other, without stopping', async () => {
+      await bpm(page).fill('200');
+      await compare(3, 'Comparar C com…');
+      // Nothing changes until there is something to compare with
+      expect(await version('A').count()).toBe(0);
+      expect(await guideBass().inputValue()).toBe('off');
+
+      await pick(/^Am/).click();
+      await pauseButton(page).waitFor();
+      await button('Repetindo 2 a 4').waitFor();
+      expect(await guideBass().inputValue()).toBe('roots');
+      expect(await version('A').textContent()).toContain('CI2ª inversão');
+      expect(await version('B').textContent()).toContain('AmVIm');
+      await expectChords(swapped);
+      await expectChords(original);
+      await expectChords(swapped);
+      expect(await pauseButton(page).count()).toBe(1);
+
+      // Only one of them, in the whole progression
+      await version('B').click();
+      await panel().getByLabel('Só a passagem').click();
+      await button('Repetindo 2 a 4').waitFor({ state: 'detached' });
+      await expectPosition(page, /^1 \/ 6/);
+      await expectPosition(page, /^6 \/ 6/);
+      await expectPosition(page, /^2 \/ 6/);
+      expect(await chords()).toEqual(swapped);
+
+      await button('Fechar a comparação').click();
+      await expectChords(original);
+      expect(await guideBass().inputValue()).toBe('off');
+      expect(await pauseButton(page).count()).toBe(1);
+    });
+
+    it('keeps the other chord when asked, and puts the loop back', async () => {
+      await compare(3, 'Comparar C com…');
+      await panel().getByLabel('Outra cifra').fill('Xyz');
+      await pick('Comparar').click();
+      await panel().getByRole('alert').filter({ hasText: 'Cifra não reconhecida: Xyz' }).waitFor();
+      await panel().getByLabel('Outra cifra').fill('Am');
+      await pick('Comparar').click();
+      await button('Repetindo 2 a 4').waitFor();
+
+      await pick('Ficar com Am').click();
+      await panel().waitFor({ state: 'detached' });
+      await expectChords(swapped);
+      await button('Repetindo 2 a 4').waitFor({ state: 'detached' });
+      expect(await chordsField().inputValue()).toBe('| F | G | Am | F |\n| Dm | G |');
+      expect(await guideBass().inputValue()).toBe('off');
+      await page.getByTitle('Tocar de novo').filter({ hasText: '| F | G | C | F | Dm | G |' }).waitFor();
+    });
+
+    it('plays the same chord in another position, leaving the bass to the player', async () => {
+      await compare(3, 'Comparar C com…');
+      await pick('1ª inversão').click();
+      await version('B').click();
+      await expect.poll(() => version('B').textContent()).toContain('1ª inversão · Mi Sol Dó');
+      const played = chart().locator('[data-measure="2"] .backing-voicing');
+      await expect.poll(() => played.textContent()).toBe('1ª inversãoMi Sol Dó');
+      expect(await guideBass().inputValue()).toBe('off');
+      expect(await panel().getByRole('button', { name: /^Ficar com/ }).count()).toBe(0);
+    });
+
+    it('ends with another progression, and when the player leaves', async () => {
+      await compare(6, 'Comparar G com…');
+      await pick(/^Em/).click();
+      await button('Repetindo 5 a 6').waitFor();
+      await chordsField().fill('| Dm7 | G7 | Cmaj7 |');
+      await button('Tocar na próxima volta').click();
+      await panel().waitFor({ state: 'detached' });
+      await expectChords(['Dm7', 'G7', 'Cmaj7']);
+      expect(await page.getByRole('button', { name: /^Repetindo/ }).count()).toBe(0);
+
+      await compare(1, 'Comparar Dm7 com…');
+      await pick(/^Fmaj7/).click();
+      await version('B').waitFor();
+      await link('Praticar').click();
+      await page.getByRole('heading', { name: 'Meu estudo' }).waitFor();
+      await expectPosition(page, '1 / 3');
+      expect(await page.getByRole('button', { name: /^Repetindo/ }).count()).toBe(0);
+      await link('Toque Livre').click();
+      await expectChords(['Dm7', 'G7', 'Cmaj7']);
+      expect(await panel().count()).toBe(0);
+      expect(await guideBass().inputValue()).toBe('off');
+    });
+  });
+
   it('goes quiet when the player leaves, and keeps the progression for when they come back', async () => {
     await write('| Dm7 | G7 |');
     await button('Tocar').click();
