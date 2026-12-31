@@ -1,5 +1,6 @@
 import { isMap, isSeq, LineCounter, parseDocument as parseYamlDocument, visit, type Document } from 'yaml';
 import { z } from 'zod';
+import { voiceInPosition } from './chord-position.js';
 import { inferProgressionScales } from './chord-scales.js';
 import {
   analyzeProgression,
@@ -24,7 +25,7 @@ import {
 } from './instruments.js';
 import type { ParsedChordSpec } from './harmony.js';
 import { parseNoteTokens } from './token-parser.js';
-import { INSTRUMENT_IDS, SONG_STATUSES, STUDY_LEVELS } from './types.js';
+import { COMP_VOICINGS, INSTRUMENT_IDS, SONG_STATUSES, STUDY_LEVELS } from './types.js';
 import type {
   BackingStyle,
   ChordSegment,
@@ -83,6 +84,7 @@ const BackingSchema = z
       ])
       .optional(),
     comp: z.enum(['rhodes', 'acoustic_guitar', 'none']).optional(),
+    voicing: z.enum(COMP_VOICINGS).optional(),
     mix: MixSchema,
     count_in: z.boolean().optional(),
     fills: z.boolean().optional(),
@@ -602,7 +604,11 @@ export function parseEpartYaml(yamlText: string): InternalParseOutcome {
           });
         }
 
-        const voicing = generateCompVoicing(chordRes, lastVoicing);
+        const position = raw.backing?.voicing ?? 'auto';
+        const voicing =
+          position === 'auto'
+            ? generateCompVoicing(chordRes, lastVoicing)
+            : voiceInPosition(spec.symbol, position);
         if (voicing.length > 0) lastVoicing = voicing;
 
         const fretboardMap = buildFretboardMap(
@@ -716,6 +722,7 @@ export function parseEpartYaml(yamlText: string): InternalParseOutcome {
     backing: {
       style: defaultStyle,
       comp: defaultComp,
+      ...(raw.backing?.voicing !== undefined ? { voicing: raw.backing.voicing } : {}),
       mix,
       ...(raw.backing?.count_in !== undefined ? { count_in: raw.backing.count_in } : {}),
       ...(raw.backing?.fills !== undefined ? { fills: raw.backing.fills } : {}),

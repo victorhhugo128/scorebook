@@ -83,6 +83,7 @@ tempo: { default: 80, min: 50, max: 130 }
 backing:
   style: bossa
   comp: rhodes             # rhodes | acoustic_guitar | none
+  voicing: auto            # opcional: posição dos acordes da cama (auto | root | first | second | third)
   mix: { bass: 0.85, comp: 0.7, drums: 0.6 }
 
 measures:

@@ -20,6 +20,8 @@ backing:
   style: bossa              # metronome_only | pop_rock | rock | ballad | bossa | samba | funk | soul_motown
                             # reggae | jazz_swing | blues_shuffle | slow_blues_6_8
   comp: rhodes              # rhodes | acoustic_guitar | none
+  voicing: auto             # opcional, posição dos acordes da cama: auto (perto do acorde anterior) | root (fundamental)
+                            # first | second | third (1ª, 2ª e 3ª inversão)
   mix: { bass: 0.85, comp: 0.7, drums: 0.6 }
   count_in: true            # opcional (contagem inicial)
   fills: true               # opcional (viradas a cada 4 compassos)

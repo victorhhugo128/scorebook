@@ -1,7 +1,7 @@
 import { getBackingStyleInfo } from '../backing-styles.js';
 import { inferProgressionScales } from '../chord-scales.js';
 import { parseChordSpecs, resolveChord } from '../harmony.js';
-import type { BackingStyle, CompInstrument, InstrumentId } from '../types.js';
+import type { BackingStyle, CompInstrument, CompVoicing, InstrumentId } from '../types.js';
 
 export interface ParsedProgressionMeasure {
   chord: string;
@@ -22,6 +22,7 @@ export interface FromChordsOptions {
   tempo?: number;
   style?: BackingStyle;
   comp?: CompInstrument;
+  voicing?: CompVoicing;
   countIn?: boolean;
   fills?: boolean;
 }
@@ -178,6 +179,7 @@ export function buildBackingYamlFromChords(
     `backing:`,
     `  style: ${style}`,
     `  comp: ${comp}`,
+    ...(options.voicing && options.voicing !== 'auto' ? [`  voicing: ${options.voicing}`] : []),
     `  mix: { bass: 0.0, comp: ${comp === 'none' ? '0.0' : '0.8'}, drums: 0.7 }`,
   );
 

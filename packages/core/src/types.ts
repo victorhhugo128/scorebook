@@ -223,6 +223,13 @@ export type TimeScaleMultiplier = 0.5 | 1 | 2;
 
 export type CompInstrument = 'rhodes' | 'acoustic_guitar' | 'none';
 
+/** The chord tone at the bottom: the root, the 3rd (1st inversion), the 5th or the 7th. */
+export type ChordPosition = 'root' | 'first' | 'second' | 'third';
+
+/** How the comping picks the position of each chord: near the one before, or always the same. */
+export const COMP_VOICINGS = ['auto', 'root', 'first', 'second', 'third'] as const;
+export type CompVoicing = (typeof COMP_VOICINGS)[number];
+
 export interface TempoConfig {
   default: number;
   min: number;
@@ -239,6 +246,8 @@ export interface MixConfig {
 export interface BackingConfig {
   style: BackingStyle;
   comp: CompInstrument;
+  /** Without it, `auto`. */
+  voicing?: CompVoicing;
   mix: MixConfig;
   count_in?: boolean;
   fills?: boolean;
