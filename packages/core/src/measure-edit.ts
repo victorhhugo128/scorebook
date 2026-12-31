@@ -1,4 +1,4 @@
-import { Document, isMap, isSeq, parseDocument, type YAMLMap } from 'yaml';
+import { Document, isMap, isNode, isSeq, parseDocument, visit, type YAMLMap } from 'yaml';
 
 /** Raised when a measure edit cannot be applied; the message says what to fix. */
 export class MeasureEditError extends Error {}
@@ -9,7 +9,13 @@ function readMeasureList(measuresYaml: string): Record<string, unknown>[] {
   if (doc.errors.length > 0) {
     throw new MeasureEditError(`Invalid YAML: ${doc.errors[0].message}`);
   }
-  const root: unknown = doc.toJS();
+  let root: unknown;
+  try {
+    root = doc.toJS();
+  } catch (error) {
+    // An alias without its anchor, such as text that begins with an asterisk
+    throw new MeasureEditError(`Invalid YAML: ${(error as Error).message}`);
+  }
   const list = Array.isArray(root) ? root : (root as { measures?: unknown } | null)?.measures;
   if (
     !Array.isArray(list) ||
@@ -38,13 +44,49 @@ function renderMeasure(measure: Record<string, unknown>, column: number, flow: b
 type Measure = Record<string, unknown>;
 
 /**
+ * Some measures (0-based) are about to be written again or taken out, and their anchors go with
+ * them. Writes the value in place of each alias that leads to one of them, and of each of these
+ * measures that is itself an alias, so that everything else goes on reading as it did.
+ */
+function inlineAliases(yamlText: string, indices: Iterable<number>): string {
+  // Hardly any file has anchors
+  if (!yamlText.includes('&')) return yamlText;
+  const doc = parseDocument(yamlText);
+  const root = doc.contents;
+  const seq = isMap(root) ? root.get('measures', true) : undefined;
+  if (!isSeq(seq)) return yamlText;
+  const touched = [...indices].flatMap((index) => {
+    const item = seq.items[index];
+    return isNode(item) && item.range ? [{ item, from: item.range[0], to: item.range[1] }] : [];
+  });
+  const isTouched = (at: number) => touched.some(({ from, to }) => at >= from && at < to);
+
+  const found: Array<{ from: number; to: number; value: unknown }> = [];
+  visit(doc, {
+    Alias: (_key, alias) => {
+      const source = alias.resolve(doc);
+      if (!alias.range || !source?.range) return;
+      const isMeasure = touched.some(({ item }) => item === alias);
+      if (!isMeasure && (isTouched(alias.range[0]) || !isTouched(source.range[0]))) return;
+      found.push({ from: alias.range[0], to: alias.range[1], value: source.toJS(doc) });
+    },
+  });
+  // Last to first, so the ranges of the earlier ones stay valid. JSON is YAML on a single line
+  return found.reduceRight(
+    (text, { from, to, value }) => text.slice(0, from) + JSON.stringify(value) + text.slice(to),
+    yamlText,
+  );
+}
+
+/**
  * Rewrites some measures (0-based) in the source text, reading it only once. Everything outside
  * them, including comments and formatting, is kept exactly as it was.
  */
 export function updateMeasures(
-  yamlText: string,
+  source: string,
   changes: ReadonlyMap<number, (measure: Measure) => Measure>,
 ): string {
+  const yamlText = inlineAliases(source, changes.keys());
   const doc = parseDocument(yamlText);
   const root = doc.contents;
   const seq = isMap(root) ? root.get('measures', true) : undefined;
@@ -73,7 +115,8 @@ export function updateMeasures(
  * Takes measures (0-based) out of the source text. The lines of the others, and all comments that
  * are not inside the ones taken out, are kept.
  */
-export function deleteMeasures(yamlText: string, indices: readonly number[]): string {
+export function deleteMeasures(source: string, indices: readonly number[]): string {
+  const yamlText = inlineAliases(source, indices);
   const doc = parseDocument(yamlText);
   const root = doc.contents;
   const seq = isMap(root) ? root.get('measures', true) : undefined;

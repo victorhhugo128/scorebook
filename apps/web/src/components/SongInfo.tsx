@@ -10,6 +10,9 @@ export interface SongInfoProps {
   onUpdate: (relativePath: string, yaml: string, expected: string) => Promise<StudyResult>;
 }
 
+/** Before this, the year is one still being typed, such as 0202. */
+const FIRST_DAY = '1900-01-01';
+
 /** What the player notes down about the open song; each change is saved to its file. */
 export const SongInfo: React.FC<SongInfoProps> = ({ song, document: doc, onUpdate }) => {
   const [busy, setBusy] = useState(false);
@@ -28,6 +31,18 @@ export const SongInfo: React.FC<SongInfoProps> = ({ song, document: doc, onUpdat
     // The first time it is ready is the day it was learned
     const learnedNow = status === 'ready' && !doc.learned;
     void save(learnedNow ? setSongField(next, 'learned', today()) : next);
+  };
+
+  const changeLearned = (input: HTMLInputElement) => {
+    // Half typed, still to come or too long ago
+    if (!input.validity.valid) {
+      input.value = doc.learned ?? '';
+      setError('Data inválida: use um dia completo, até hoje.');
+    } else if (input.value === (doc.learned ?? '')) {
+      setError(null);
+    } else {
+      void save(setSongField(song.rawYaml, 'learned', input.value || null));
+    }
   };
 
   return (
@@ -66,14 +81,16 @@ export const SongInfo: React.FC<SongInfoProps> = ({ song, document: doc, onUpdat
       <label className="inline-control-label">
         Aprendida em
         <input
+          key={doc.learned ?? ''}
           type="date"
           className="field"
-          value={doc.learned ?? ''}
+          defaultValue={doc.learned ?? ''}
+          min={FIRST_DAY}
           max={today()}
           disabled={busy}
-          onChange={(e) =>
-            void save(setSongField(song.rawYaml, 'learned', e.target.value || null))
-          }
+          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+          // Not on each change: while it is typed, a day goes through others that are also valid
+          onBlur={(e) => changeLearned(e.target)}
         />
       </label>
       {error && (

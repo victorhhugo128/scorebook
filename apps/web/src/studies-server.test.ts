@@ -86,6 +86,19 @@ describe('saving a study', () => {
   }, 15_000);
 });
 
+describe('listing the studies', () => {
+  it('shows the others when one has text that YAML reads as an alias', async () => {
+    fs.writeFileSync(fileOf('b'), YAML.replace('Dm7', 'Dm7\r\n    tip: *Importante*'));
+    const response = await fetch(api);
+    expect(response.status).toBe(200);
+    const { studies } = (await response.json()) as StudiesPayload;
+    expect(studies.map(({ id, validation }) => [id, validation.valid])).toEqual([
+      ['a', true],
+      ['b', false],
+    ]);
+  });
+});
+
 describe('requests from another site', () => {
   /** What a page can send anywhere without asking the browser for permission. */
   const SIMPLE_TYPES = ['text/plain;charset=UTF-8', 'application/x-www-form-urlencoded', null];

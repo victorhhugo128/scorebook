@@ -36,6 +36,7 @@ beforeAll(async () => {
 
 afterAll(() => app?.stop());
 
+const studyFile = (id: string) => path.join(app.dataDir, 'studies', `${id}.epart.yaml`);
 const button = (name: string | RegExp) => page.getByRole('button', { name, exact: true });
 const link = (name: string) => page.getByRole('link', { name, exact: true });
 const loopStart = () => page.getByLabel('Compasso inicial do loop');
@@ -52,8 +53,9 @@ const expectFirst = (tempo = '100') => expectOpen('Primeiro', ['0', '3', '5'], t
 const expectSecond = () => expectOpen('Segundo', ['5', '7'], '120');
 
 beforeEach(async () => {
-  // The settings and the practice that the last test left
+  // The settings, the practice and the studies that the last test left
   fs.rmSync(path.join(app.dataDir, 'progress.json'), { force: true });
+  for (const id of ['curto', 'longo']) fs.rmSync(studyFile(id), { force: true });
   crashes = [];
   page = await openPage(app, crashes);
   page.setDefaultTimeout(8000);
@@ -153,6 +155,56 @@ describe('changing studies', () => {
     await expectSecond();
     await review.waitFor();
     await page.getByText('soa a 60').waitFor();
+  });
+
+  it('does not take the note under review to the other one, nor let go of its loop', async () => {
+    const long = bassStudy('Longo', 100, Array.from({ length: 6 }, () => 'A1/1@E5'));
+    const short = bassStudy('Curto', 90, Array.from({ length: 8 }, () => 'D2/2.@A5'));
+    fs.writeFileSync(studyFile('longo'), long);
+    fs.writeFileSync(studyFile('curto'), short.replace('4/4', '3/4'));
+    const open = async (id: string, title: string) => {
+      await page.evaluate((hash) => (window.location.hash = hash), `#/praticar/${id}`);
+      await page.getByRole('heading', { name: title, exact: true, level: 1 }).waitFor();
+    };
+    const loopEnd = page.getByLabel('Compasso final do loop');
+    await link('Biblioteca').click();
+    for (const title of [/^Curto/, /^Longo/]) await page.getByRole('link', { name: title }).waitFor();
+    await open('curto', 'Curto');
+    await loopStart().selectOption({ label: '2' });
+    await loopEnd.selectOption({ label: '3' });
+
+    /** Opens the long one and selects its last note. */
+    const pickLast = async () => {
+      await open('longo', 'Longo');
+      await expectPosition(page, '1 / 6');
+      await expect.poll(frets, { timeout: 8000 }).toEqual(Array.from({ length: 6 }, () => '5'));
+      const review = page.getByRole('region', { name: 'Revisar notas' });
+      if (!(await review.isVisible())) await button('Revisar notas').click();
+      const head = page.locator('.score-card [data-measure="5"] .vf-notehead');
+      await head.scrollIntoViewIfNeeded();
+      const box = (await head.boundingBox())!;
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      await review.getByText('Lá · compasso 6').waitFor();
+      await expectPosition(page, '6 / 6');
+    };
+
+    await pickLast();
+    await link('Estudo anterior: Curto').click();
+    await expectPosition(page, '2 / 8');
+    await open('a', 'Primeiro');
+    await expectPosition(page, '1 / 3');
+
+    // This place, in the time signature of the other one, is out of both loops
+    await pickLast();
+    await button('Ouvir trecho').click();
+    await pauseButton(page).click();
+    await open('curto', 'Curto');
+    await expectPosition(page, '2 / 8');
+    expect([await loopStart().inputValue(), await loopEnd.inputValue()]).toEqual(['1', '2']);
+    // It is what was saved too
+    await page.reload();
+    await expectPosition(page, '2 / 8');
+    expect([await loopStart().inputValue(), await loopEnd.inputValue()]).toEqual(['1', '2']);
   });
 
   it('pauses in the other pages, and comes back to the same place', async () => {

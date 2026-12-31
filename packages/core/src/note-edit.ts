@@ -168,7 +168,8 @@ function lengthFor(length: number, by: NoteStep): number {
 
 /**
  * Ends the previous note on the triplet grid when the note that was moved leaves less than a
- * triplet eighth between them, which would be hard to read.
+ * triplet eighth between them, which would be hard to read. One that is too short for that is held
+ * up to the note that was moved, when that is the next place of the grid.
  */
 function fitBeforeTriplet(previous: LineNote, start: number, doc: EpartDocument): void {
   const size = measureTicks(doc.time);
@@ -176,7 +177,9 @@ function fitBeforeTriplet(previous: LineNote, start: number, doc: EpartDocument)
   const end = previous.start + previous.length;
   const gap = start - end;
   if (gap <= 0 || gap >= NOTE_STEPS.triplet || onGrid(end) || !onGrid(previous.start)) return;
-  previous.length = stepFrom(end, -1, 'triplet', doc) - previous.start;
+  const length = stepFrom(end, -1, 'triplet', doc) - previous.start;
+  if (length > 0) previous.length = length;
+  else if (onGrid(start)) previous.length = start - previous.start;
 }
 
 /** Where the link into a note goes; zero when nothing could link it to the one before. */
@@ -718,6 +721,16 @@ function applyToAll(
   return notes.map((note) => note.start);
 }
 
+/**
+ * Whether a measure ends in a tie that holds nothing, as the next note is another one. It would
+ * hold the note that comes to be there, if it is the same.
+ */
+function endsInLooseTie(doc: EpartDocument, line: readonly LineNote[], index: number): boolean {
+  const end = (index + 1) * measureTicks(doc.time);
+  const last = doc.measures[index]?.events.at(-1);
+  return last?.tie === true && !line.some((n) => n.start < end && n.start + n.length > end);
+}
+
 /** The measures where the two lines do not have the same notes. */
 function changedMeasures(before: readonly LineNote[], after: readonly LineNote[], size: number) {
   const measures = new Set<number>();
@@ -761,6 +774,7 @@ export function editNotes(
     throw new NoteEditError('A nota não existe mais.');
   }
   const spans = notes.map(({ start, length }) => ({ start, end: start + length }));
+  const noteOf = new Map(line.map((note) => [note.start, note]));
   let selected = applyToAll(line, notes, edit, doc);
   settleLinks(line, origins, doc);
   if (edit.type === 'split' && edit.by) {
@@ -772,8 +786,13 @@ export function editNotes(
   // How a note is played says nothing about its pitch and place, which are still to be checked
   const isTechnique = ['technique', 'swapLegato', 'ghost'].includes(edit.type);
   // The note selected after a removal was not checked
-  const settled = isTechnique ? [] : edit.type === 'remove' ? starts : [...starts, ...selected];
-  return { yaml: writeLine(yamlText, doc, before, line, settled), starts: selected };
+  const settled = isTechnique || edit.type === 'remove' ? [] : selected;
+  const marks = reviewMarks(doc)
+    .filter((mark) => isTechnique || !starts.includes(mark))
+    // A note that was pushed to another place takes its doubt along
+    .map((mark) => noteOf.get(mark)?.start ?? mark)
+    .filter((mark) => !settled.includes(mark));
+  return { yaml: writeMarkedLine(yamlText, doc, before, line, marks), starts: selected };
 }
 
 /**
@@ -949,7 +968,9 @@ export function removeMeasures(
   kept.forEach((index, i) => {
     // Only a tie into, or out of, what was taken out is written in another way
     const notes = writeMeasureNotes(line, i, doc.time);
-    const notesChanged = notes !== writeMeasureNotes(before, index, doc.time);
+    const notesChanged =
+      notes !== writeMeasureNotes(before, index, doc.time) ||
+      ((kept[i + 1] ?? index + 1) !== index + 1 && endsInLooseTie(doc, before, index));
     if (!notesChanged && !sections.has(index)) return;
     if (notesChanged && notes === null) throw new NoteEditError('Não há figura para esta duração.');
     updates.set(index, (measure) => ({
@@ -1161,9 +1182,11 @@ function writeMarkedLine(
     const review = marks
       .filter((mark) => mark >= i * size && mark < (i + 1) * size)
       .map((mark) => Number(((mark - i * size) / TICKS_PER_QUARTER).toFixed(4)));
-    const notes = changed.has(i) ? writeMeasureNotes(line, i, doc.time) : undefined;
+    const isLoose = changed.has(i + 1) && endsInLooseTie(doc, before, i);
+    const notes = changed.has(i) || isLoose ? writeMeasureNotes(line, i, doc.time) : undefined;
     // A note untied from the measure before is still written the same way in this one
-    const notesChanged = notes !== undefined && notes !== writeMeasureNotes(before, i, doc.time);
+    const notesChanged =
+      notes !== undefined && (isLoose || notes !== writeMeasureNotes(before, i, doc.time));
     const old = oldReview ?? [];
     const marksChanged =
       review.length !== old.length || review.some((beat) => !old.some((o) => toTicks(o) === toTicks(beat)));

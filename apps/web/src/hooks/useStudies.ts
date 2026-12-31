@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { analyzeProgression, validateEpartYaml } from '@epart/core';
 import { initialStudiesPayload } from 'virtual:epart-studies';
 import { reuseMeasures, reuseUnchanged } from '../library';
+import { clearChoices } from '../practice-data';
+import { practiceStore } from '../practice-store';
 import * as api from '../studies-api';
 import type { StudyResult } from '../studies-api';
 import type { StudyEntry } from '../types/studies';
@@ -113,8 +115,12 @@ export function useStudies(): UseStudiesReturn {
   const saveStudy = useCallback(
     async (title: string, yaml: string) => {
       const saved = await api.createStudy(title, yaml);
+      if (!saved.ok) return saved;
+      // Before the page knows about it, as it may open right away
+      const id = saved.filename.replace(/\.epart\.yaml$/i, '');
+      practiceStore().change((data) => clearChoices(data, id, Date.now()));
       // Wait, so callers can select the new study right away
-      if (saved.ok) await fetchStudies(`Salvo: ${saved.filename}`);
+      await fetchStudies(`Salvo: ${saved.filename}`);
       return saved;
     },
     [fetchStudies],

@@ -386,6 +386,18 @@ measures:
     expect(m2.events.map((e) => e.degree)).toEqual(['R', '3', '5', '7']);
   });
 
+  it('reports text that begins with an asterisk, which YAML reads as an alias', () => {
+    const yaml = 'title: T\nmode: backing\nmeasures:\n  - chord: C\n    tip: *Importante*\n';
+    const { valid, errors } = validateEpartYaml(yaml);
+    expect(valid).toBe(false);
+    expect(errors).toMatchObject([{ code: 'YAML_SYNTAX', line: 5 }]);
+    expect(errors[0].suggestion).toContain('quotes');
+    expect(validateEpartYaml(yaml.replace('*Importante*', '"*Importante*"')).valid).toBe(true);
+    // One that has its anchor is still good
+    const shared = 'title: T\nmode: backing\nmeasures:\n  - { chord: C, tip: &t "x" }\n  - { chord: C, tip: *t }\n';
+    expect(validateEpartYaml(shared).document?.measures[1].tip).toBe('x');
+  });
+
   it('detects pitch <-> fret mismatch and suggests corrections', () => {
     const yaml = `
 title: "Erro Pitch Fret"
