@@ -62,7 +62,21 @@ interface SkillPlan {
   level: number;
   items: readonly string[];
   states: EarItemStates;
+  /** How many items are due at the level. */
   due: number;
+}
+
+/** What a round of the exercise will be made of, if it begins now. */
+export function planEarSkill(
+  skill: EarSkill,
+  settings: EarSettings,
+  overview: EarOverview,
+  now: number,
+): SkillPlan {
+  const level = playingLevel(skill, settings, overview);
+  const items = earItemsAt(skill, level);
+  const { states } = overview;
+  return { level, items, states, due: dueItems(items, states, now).length };
 }
 
 export interface EarSession {
@@ -110,12 +124,7 @@ export function startEarSession(
   rng: () => number,
 ): EarSession {
   const plan = Object.fromEntries(
-    EAR_SKILLS.map((skill): [EarSkill, SkillPlan] => {
-      const level = playingLevel(skill, settings, overview[skill]);
-      const items = earItemsAt(skill, level);
-      const { states } = overview[skill];
-      return [skill, { level, items, states, due: dueItems(items, states, now).length }];
-    }),
+    EAR_SKILLS.map((skill) => [skill, planEarSkill(skill, settings, overview[skill], now)]),
   ) as Record<EarSkill, SkillPlan>;
   const start = { mode, settings, plan, log: [] };
   return {

@@ -21,6 +21,7 @@ import {
   EAR_ROUND_LENGTH,
   isLastEarQuestion,
   nextEarQuestion,
+  planEarSkill,
   saveEarAnswer,
   startEarSession,
   type EarSession,
@@ -191,7 +192,7 @@ function play(
   seed = 5,
 ): { session: EarSession; data: EarData } {
   const rng = seededRandom(seed);
-  let session = startEarSession(mode, DEFAULT_EAR_SETTINGS, earOverview(data.rounds, now), now, rng);
+  let session = startEarSession(mode, DEFAULT_EAR_SETTINGS, earOverview(data.rounds), now, rng);
   for (let i = 0; ; i++) {
     session = answerEarQuestion(session, reply(session, i));
     data = saveEarAnswer(data, session, 5, now);
@@ -209,7 +210,7 @@ describe('a round', () => {
     let level = 1;
     for (; rounds < 150 && level < earLevelOfAll(skill); rounds++) {
       data = play(skill, data, right, at(1) + rounds * 600_000, rounds).data;
-      level = earOverview(data.rounds, at(1))[skill].level;
+      level = earOverview(data.rounds)[skill].level;
     }
     expect(level).toBe(earLevelOfAll(skill));
     expect(rounds).toBeLessThan(60);
@@ -242,7 +243,7 @@ describe('a round', () => {
 
   it('ignores a second answer and does not go on without one', () => {
     const rng = seededRandom(1);
-    const start = startEarSession('chords', DEFAULT_EAR_SETTINGS, earOverview({}, at(1)), at(1), rng);
+    const start = startEarSession('chords', DEFAULT_EAR_SETTINGS, earOverview({}), at(1), rng);
     expect(nextEarQuestion(start, at(1), rng)).toBe(start);
     const answered = answerEarQuestion(start, ['maj']);
     expect(answerEarQuestion(answered, ['min'])).toBe(answered);
@@ -250,9 +251,25 @@ describe('a round', () => {
 
   it('plays at the level chosen by hand', () => {
     const settings = { ...DEFAULT_EAR_SETTINGS, levels: { chords: 99 } };
-    const session = startEarSession('chords', settings, earOverview({}, at(1)), at(1), seededRandom(1));
+    const session = startEarSession('chords', settings, earOverview({}), at(1), seededRandom(1));
     expect(session.plan.chords.level).toBe(7);
     expect(session.plan.intervals.level).toBe(1);
+  });
+
+  it('has to review only what is of the level it will be played at', () => {
+    const known = Object.fromEntries(
+      earItemsAt('chords', 5).map((id): [string, [number, number]] => [id, [1, 1]]),
+    );
+    // Too few answers to leave the first level
+    const rounds = { a: round(1, known, { skill: 'chords', level: 1 }) };
+    const { chords } = earOverview(rounds);
+    expect(chords.level).toBe(1);
+    const due = (levels: { chords?: number }, now = at(3)) =>
+      planEarSkill('chords', { ...DEFAULT_EAR_SETTINGS, levels }, chords, now).due;
+    expect(due({})).toBe(earItemsAt('chords', 1).length);
+    expect(due({ chords: 3 })).toBe(earItemsAt('chords', 3).length);
+    expect(due({ chords: 7 })).toBe(earItemsAt('chords', 5).length);
+    expect(due({ chords: 7 }, at(1))).toBe(0);
   });
 });
 

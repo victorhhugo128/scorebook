@@ -130,7 +130,7 @@ export function useEarRound(settings: EarSettings): EarRoundControls {
     hearing,
     start: (mode) => {
       const now = Date.now();
-      ask(startEarSession(mode, settings, earOverview(earStore().get().rounds, now), now, Math.random));
+      ask(startEarSession(mode, settings, earOverview(earStore().get().rounds), now, Math.random));
     },
     answer: (given) => {
       if (!session || session.answered) return;

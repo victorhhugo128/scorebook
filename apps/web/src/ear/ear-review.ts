@@ -1,7 +1,6 @@
 import {
   EAR_SKILLS,
   EAR_STEPS,
-  earItemsAt,
   maxEarLevel,
   pickRandom,
   type EarSkill,
@@ -218,20 +217,13 @@ export function pickEarSkill(
 export interface EarOverview extends EarLevelProgress {
   states: EarItemStates;
   rounds: EarRound[];
-  /** How many items are due at the level. */
-  due: number;
 }
 
-export function earOverview(
-  all: EarRounds,
-  now: number,
-): Readonly<Record<EarSkill, EarOverview>> {
+export function earOverview(all: EarRounds): Readonly<Record<EarSkill, EarOverview>> {
   const entries = EAR_SKILLS.map((skill) => {
     const rounds = roundsOf(all, skill);
     const states = earItemStates(rounds);
-    const progress = earLevelProgress(skill, rounds);
-    const due = dueItems(earItemsAt(skill, progress.level), states, now).length;
-    return [skill, { ...progress, states, rounds, due }] as const;
+    return [skill, { ...earLevelProgress(skill, rounds), states, rounds }] as const;
   });
   return Object.fromEntries(entries) as Record<EarSkill, EarOverview>;
 }
