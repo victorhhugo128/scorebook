@@ -7,7 +7,6 @@ import {
   readNoteLine,
   readParts,
   setPart,
-  TICKS_PER_QUARTER,
   type EpartDocument,
   type Part,
 } from '@epart/core';
@@ -56,7 +55,7 @@ import {
 } from './live-lab';
 import { favoriteIds, toggleFavorite } from './practice-data';
 import { practiceStore } from './practice-store';
-import { loopAfterClick } from './loop-selection';
+import { measureActions, scrollToMeasure } from './measure-actions';
 import { partTarget, pasteTarget, type MeasureRange } from './parts';
 import { isSong } from './repertoire';
 import { REVIEW_SHORTCUTS } from './review-shortcuts';
@@ -353,29 +352,7 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   });
 
-  const handleMeasureClick = useCallback(
-    (measureIndex: number, shiftKey: boolean) => {
-      if (!activeDocument || assessment.locksTempo) return;
-
-      const { length } = activeDocument.measures;
-      const next = loopAfterClick(playback.loop, measureIndex, length, shiftKey);
-      playback.setLoop(next);
-      // Clicking the only measure picked lets go of it, and the music goes on from where it is
-      const { startMeasure, endMeasure } = playback.loop;
-      const wasOnlyThis = startMeasure === measureIndex && endMeasure === measureIndex;
-      if (!shiftKey && !wasOnlyThis) playback.seekMeasure(next.startMeasure);
-    },
-    [activeDocument, playback, assessment.locksTempo],
-  );
-
-  const handleResetLoop = useCallback(() => {
-    if (!activeDocument || assessment.locksTempo) return;
-    playback.setLoop({
-      enabled: true,
-      startMeasure: 0,
-      endMeasure: Math.max(0, activeDocument.measures.length - 1),
-    });
-  }, [activeDocument, playback, assessment.locksTempo]);
+  const measures = measureActions(activeDocument, playback, assessment.locksTempo);
 
   const parts = useMemo(() => (activeDocument ? readParts(activeDocument) : []), [activeDocument]);
   /** A part is known by its name and place, so that what is used is always how it is now. */
@@ -418,34 +395,19 @@ export function App() {
     if (!assessmentOpen) assessment.open();
   };
 
-  const scrollToMeasure = (index: number) =>
-    window.document
-      .querySelector(`.score-card [data-measure="${index}"]`)
-      ?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-
-  /** Takes the music to where a note begins, letting go of a loop that leaves it out. */
-  const seekNote = (tick: number) => {
-    if (!activeDocument) return;
-    const size = measureTicks(activeDocument.time);
-    const index = Math.floor(tick / size);
-    const { enabled, startMeasure, endMeasure } = playback.loop;
-    if (enabled && (index < startMeasure || index > endMeasure)) handleResetLoop();
-    playback.seekMeasure(index, (tick % size) / TICKS_PER_QUARTER);
-  };
-
   const pickNote = (tick: number, pick: NotePick) => {
     if (!activeDocument) return;
     if (pick === 'toggle') return review.toggle(tick);
     if (pick === 'range') return review.selectTo(tick);
     review.select(tick);
     // The click may fall on the end of a tied note
-    seekNote(noteAt(readNoteLine(activeDocument), tick)?.start ?? tick);
+    measures.seekTick(noteAt(readNoteLine(activeDocument), tick)?.start ?? tick);
   };
 
   // An edit may move the note, and confirming it goes on to the next one
   const reviewedStart = isReviewing ? review.spans[0]?.start : undefined;
   useEffect(() => {
-    if (reviewedStart !== undefined && !isPlaying) seekNote(reviewedStart);
+    if (reviewedStart !== undefined && !isPlaying) measures.seekTick(reviewedStart);
     // Not when the music stops, which would bring it back to the note
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reviewedStart]);
@@ -454,7 +416,7 @@ export function App() {
     if (!activeDocument) return;
     review.select(tick);
     const index = Math.floor(tick / measureTicks(activeDocument.time));
-    if (!isPlayingNow()) seekNote(tick);
+    if (!isPlayingNow()) measures.seekTick(tick);
     scrollToMeasure(index);
   };
 
@@ -462,27 +424,17 @@ export function App() {
     const { spans } = review;
     if (!activeDocument || spans.length === 0) return;
     const size = measureTicks(activeDocument.time);
-    const startMeasure = Math.floor(Math.min(...spans.map((s) => s.start)) / size);
-    const endMeasure = Math.floor((Math.max(...spans.map((s) => s.start + s.length)) - 1) / size);
-    playback.setLoop({ enabled: true, startMeasure, endMeasure });
-    playback.stop();
-    playback.play(startMeasure, { skipCountIn: true });
+    const start = Math.floor(Math.min(...spans.map((s) => s.start)) / size);
+    const end = Math.floor((Math.max(...spans.map((s) => s.start + s.length)) - 1) / size);
+    measures.listen({ start, end });
   };
-
-  const { loop } = playback;
-  const selectedMeasures =
-    activeDocument &&
-    loop.enabled &&
-    (loop.startMeasure > 0 || loop.endMeasure < activeDocument.measures.length - 1)
-      ? { start: loop.startMeasure, end: loop.endMeasure }
-      : null;
 
   const { measures: reviewed } = review;
   const picked =
     isReviewing && reviewed.length > 0
       ? { start: reviewed[0], end: reviewed[reviewed.length - 1] }
       : null;
-  const target = partTarget(parts, selectedMeasures, picked);
+  const target = partTarget(parts, measures.repeated, picked);
   const canMarkParts = hasLocalServer && !isLabMode;
   // In a short study there is no use for parts until a stretch is chosen
   const showsParts =
@@ -494,22 +446,15 @@ export function App() {
   const practiceRef = useRef<HTMLElement | null>(null);
   usePinnedPanels(practiceRef, route.page === 'practice');
 
-  const pickPart = ({ start, end }: MeasureRange) => {
-    if (assessment.locksTempo) return;
-    if (selectedMeasures?.start === start && selectedMeasures.end === end) {
-      handleResetLoop();
-      return;
-    }
-    playback.setLoop({ enabled: true, startMeasure: start, endMeasure: end });
-    playback.seekMeasure(start);
+  const pickPart = (range: MeasureRange) => {
     // Under review, the tools for the part are used next
-    if (!isReviewing) scrollToMeasure(start);
+    if (measures.toggleRepeat(range) && !isReviewing) scrollToMeasure(range.start);
   };
 
   const openReviewOf = (part: Part) => {
     setReviewOpen(true);
     setAssessmentOpen(false);
-    playback.setLoop({ enabled: true, startMeasure: part.start, endMeasure: part.end });
+    measures.repeat(part);
   };
 
   /** Goes to the first doubt of a part and stays in it, or lets go of it. */
@@ -544,12 +489,12 @@ export function App() {
     const saved = await review.change((yaml, current) => pastePart(yaml, current, copiedPart, start));
     // Ready to be heard
     if (saved) {
-      playback.setLoop({ enabled: true, startMeasure: start, endMeasure: place.range.end });
-      playback.seekMeasure(start);
+      measures.repeat(place.range);
+      measures.seek(start);
     }
   };
 
-  const pasteStart = picked?.start ?? selectedMeasures?.start;
+  const pasteStart = picked?.start ?? measures.repeated?.start;
   /** The part itself, or where it was just pasted: not a place to paste it. */
   const isCopyThere = parts.some(
     ({ name, start }) => name === copiedPart?.name && start === pasteStart,
@@ -592,21 +537,6 @@ export function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isReviewing, reviewedStart, activeDocument]);
 
-  const playFrom = (index: number) => {
-    const { enabled, startMeasure, endMeasure } = playback.loop;
-    if (enabled && (index < startMeasure || index > endMeasure)) handleResetLoop();
-    playback.stop();
-    playback.play(index, { skipCountIn: true });
-  };
-
-  const toggleMeasureLoop = (index: number) => {
-    if (selectedMeasures?.start === index && selectedMeasures.end === index) handleResetLoop();
-    else {
-      playback.setLoop({ enabled: true, startMeasure: index, endMeasure: index });
-      playback.seekMeasure(index);
-    }
-  };
-
   const markPart = (range: MeasureRange, name: string | null) =>
     void review.change((yaml, current) => setPart(yaml, current, range, name));
 
@@ -633,10 +563,10 @@ export function App() {
           document={activeDocument}
           parts={parts}
           playback={playback.store}
-          loop={selectedMeasures}
+          loop={measures.repeated}
           locked={assessment.locksTempo}
           onPick={pickPart}
-          onPlayFrom={playFrom}
+          onPlayFrom={measures.playFrom}
           editing={
             canMarkParts
               ? {
@@ -678,9 +608,9 @@ export function App() {
         loopEnabled={playback.loop.enabled}
         loopStart={playback.loop.startMeasure}
         loopEnd={playback.loop.endMeasure}
-        onMeasureClick={handleMeasureClick}
+        onMeasureClick={measures.click}
         onMenu={openMenu}
-        onResetLoop={handleResetLoop}
+        onResetLoop={measures.repeatAll}
         review={
           isReviewing
             ? {
@@ -863,8 +793,8 @@ export function App() {
                       document={activeDocument}
                       assessment={assessment}
                       range={
-                        loop.enabled
-                          ? { start: loop.startMeasure, end: loop.endMeasure }
+                        playback.loop.enabled
+                          ? { start: playback.loop.startMeasure, end: playback.loop.endMeasure }
                           : { start: 0, end: activeDocument.measures.length - 1 }
                       }
                       onGoToMeasure={scrollToMeasure}
@@ -887,7 +817,7 @@ export function App() {
               open={chatOpen && route.page === 'practice'}
               onClose={() => setChatOpen(false)}
               entry={selectedEntry}
-              selection={selectedMeasures}
+              selection={measures.repeated}
               effort={aiEffort}
               onEffortChange={setAiEffort}
               onUpdate={updateStudy}
@@ -943,7 +873,7 @@ export function App() {
           place={menu}
           byKeyboard={menu.byKeyboard}
           review={isReviewing ? review : null}
-          loop={selectedMeasures}
+          loop={measures.repeated}
           locked={assessment.locksTempo || assessment.isBusy}
           parts={parts}
           markable={canMarkParts ? target.range : null}
@@ -959,8 +889,8 @@ export function App() {
           }
           onCopyPart={setCopiedKey}
           onPastePart={(start) => void pasteCopied(start)}
-          onPlayFrom={playFrom}
-          onToggleLoop={toggleMeasureLoop}
+          onPlayFrom={measures.playFrom}
+          onToggleLoop={(index) => measures.toggleRepeat({ start: index, end: index })}
           onListen={listenToNote}
           onMark={markPart}
           onClose={closeMenu}
