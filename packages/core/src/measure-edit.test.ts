@@ -58,6 +58,50 @@ describe('replaceMeasures', () => {
   });
 });
 
+describe('measures that share something by an alias', () => {
+  const SHARED = `title: "R&B"
+instrument: bass_4_eadg
+measures:
+  - chord: &tom "Dm"
+    notes: &riff "D2/1@A5" # riff
+  - { chord: *tom, notes: *riff } # igual
+  - &volta { chord: "G", notes: "G1/1@E3" }
+  - *volta
+`;
+  const read = (yaml: string) => {
+    const { document, errors } = validateEpartYaml(yaml);
+    expect(errors).toEqual([]);
+    return document!.measures.map((m) => `${m.chordRaw} ${m.notesRaw}`);
+  };
+  const [first, , third] = ['Dm D2/1@A5', '', 'G G1/1@E3'];
+  const other = '- { chord: "F", notes: "F1/1@E1" }';
+
+  it('keeps the others as they were when the one with the anchor changes', () => {
+    const changed = replaceMeasures(SHARED, 0, 0, other);
+    expect(read(changed)).toEqual(['F F1/1@E1', first, third, third]);
+    expect(changed).toContain('  - { chord: "Dm", notes: "D2/1@A5" } # igual\n  - &volta');
+    expect(read(replaceMeasures(SHARED, 2, 2, other))).toEqual([first, first, 'F F1/1@E1', third]);
+    // The one that is only an alias can change too
+    expect(read(replaceMeasures(SHARED, 3, 3, other))).toEqual([first, first, third, 'F F1/1@E1']);
+    expect(read(replaceMeasures(SHARED, 0, 1, `${other}\n${other}`)).slice(2)).toEqual([third, third]);
+  });
+
+  it('keeps the others when the one with the anchor is taken out', () => {
+    expect(read(deleteMeasures(SHARED, [0]))).toEqual([first, third, third]);
+    expect(read(deleteMeasures(SHARED, [2]))).toEqual([first, first, third]);
+    expect(read(deleteMeasures(SHARED, [0, 2]))).toEqual([first, third]);
+    expect(read(deleteMeasures(SHARED, [3]))).toEqual([first, first, third]);
+    const flow = 'title: T\nmode: backing\nmeasures: [{ chord: &c "C" }, { chord: *c }]\n';
+    expect(validateEpartYaml(deleteMeasures(flow, [0])).document?.measures[0].chordRaw).toBe('C');
+  });
+
+  it('leaves the text alone when what is shared stays', () => {
+    expect(replaceMeasures(SHARED, 1, 1, other)).toBe(
+      SHARED.replace('{ chord: *tom, notes: *riff }', '{ chord: "F", notes: "F1/1@E1" }'),
+    );
+  });
+});
+
 describe('deleteMeasures', () => {
   const chords = (yaml: string) => validateEpartYaml(yaml).document?.measures.map((m) => m.chordRaw);
 
