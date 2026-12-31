@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { EpartDocument } from '@epart/core';
 import { canAssess } from '../assessment/score-notes';
 import { measureActions, type MeasureActions } from '../measure-actions';
+import type { MeasurePlaces } from '../measure-places';
 import type { StudyResult } from '../studies-api';
 import type { StudyEntry } from '../types/studies';
 import { useAssessment, type Assessment } from './useAssessment';
@@ -72,7 +73,12 @@ export function useStudyTools({
   const measures = measureActions(document, playback, assessment.locksTempo);
 
   const parts = useParts(document, studyId, reviewOpen);
-  const review = useNoteReview(entry, document, onUpdate, parts.scope);
+  /** Where the loop and the parts go after measures are taken out, or put back. */
+  const [moved, setMoved] = useState<{ studyId: string | null; places: MeasurePlaces } | null>(null);
+  const review = useNoteReview(entry, document, onUpdate, parts.scope, {
+    now: { loop: playback.loop, scope: parts.scope, copied: parts.copied },
+    goTo: (places) => setMoved({ studyId, places }),
+  });
   const canReview =
     canEdit &&
     onScreen &&
@@ -90,6 +96,17 @@ export function useStudyTools({
     // Not when the music stops, which would bring it back to the note
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reviewedStart]);
+
+  // In an effect after the others: the player cuts the loop short when it gets the new music, and
+  // the selected note may let go of it
+  useEffect(() => {
+    if (!moved || moved.studyId !== studyId) return;
+    if (!assessment.locksTempo) playback.setLoop(moved.places.loop);
+    parts.setScope(moved.places.scope);
+    parts.copy(moved.places.copied);
+    // Only once for each change
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [moved]);
 
   // One at a time: both want the clicks and the colors of the score
   const showReview = (open: boolean) => {

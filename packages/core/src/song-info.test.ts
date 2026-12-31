@@ -25,6 +25,22 @@ describe('song info', () => {
     expect(setSongField(setSongField(full, 'learned', null), 'artist', null)).toBe(ready);
   });
 
+  it('changes fields written in several lines, or in the last one', () => {
+    const rest = SONG.split('\n').slice(2).join('\n');
+    const titles = ['title: >-\n  Fica\n  aqui # sim\n', 'title: "Fica\n  aqui # sim" # nome\n', 'title: Fica\n  aqui\n'];
+    for (const title of titles) {
+      const before = validateEpartYaml(title + rest).document?.title;
+      expect(before).toMatch(/^Fica aqui/);
+      const named = setSongField(title + rest, 'artist', 'X');
+      expect(named).toBe(`${title}artist: "X"\n${rest}`);
+      expect(validateEpartYaml(named).document).toMatchObject({ title: before, artist: 'X' });
+      const artist = title.replace('title', 'artist');
+      expect(setSongField(artist + SONG, 'artist', 'X')).toBe(`artist: "X"\n${SONG}`);
+      expect(setSongField(artist + SONG, 'artist', null)).toBe(SONG);
+    }
+    expect(setSongField(`${rest}title: x`, 'artist', 'X')).toBe(`${rest}title: x\nartist: "X"\n`);
+  });
+
   it('keeps Windows line endings', () => {
     const windows = setSongField(SONG.replace(/\n/g, '\r\n'), 'artist', 'X');
     expect(windows.replace(/\r\n/g, '')).not.toContain('\n');
@@ -49,6 +65,12 @@ describe('song info', () => {
       expect(twice.replace(/(, )?skip: \[3, 4\](\r?\n  )?/, '')).toBe(recording + SONG);
     }
     expect(setRecordingSkip(SONG, [1])).toBe(SONG);
+    // As a list with a line for each one, indented or not
+    for (const list of ['skip:\n    - 8\n    - 9', 'skip:\n  - 8\n  - 9', 'skip: [8,\n    9]']) {
+      const text = `${block.replace('  bpm', `  ${list}\n  bpm`)}${SONG}`;
+      expect(validateEpartYaml(text).document?.recording?.skip).toEqual([8, 9]);
+      expect(setRecordingSkip(text, [8, 9, 10])).toBe(text.replace(list, 'skip: [8, 9, 10]'));
+    }
   });
 
   it('rejects unknown statuses, dates and recordings outside the folder', () => {
