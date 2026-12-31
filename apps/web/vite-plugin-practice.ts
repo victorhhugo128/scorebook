@@ -10,6 +10,7 @@ import {
   type PracticeData,
 } from './src/practice-data';
 import { isJson, readJsonBody, sendJson } from './server/http';
+import { replaceFile } from './server/replace-file';
 
 /** The first sync of a browser sends its whole history. */
 const MAX_BODY_BYTES = 16 * 1024 * 1024;
@@ -55,15 +56,13 @@ function readDataFile<T>({ empty, parse }: FileData<T>, file: string, warn: Warn
   return empty;
 }
 
-/** Adds the news to the file, replacing it in one step so a crash cannot leave half of it. */
+/** Adds the news to the file. */
 function saveDataFile<T>(kind: FileData<T>, file: string, news: T, warn: Warn): void {
   const current = readDataFile(kind, file, warn);
   const next = kind.merge(current, news);
   if (next === current) return;
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const temporary = `${file}.tmp`;
-  fs.writeFileSync(temporary, `${JSON.stringify(next, null, 2)}\n`, 'utf-8');
-  fs.renameSync(temporary, file);
+  replaceFile(file, `${JSON.stringify(next, null, 2)}\n`);
 }
 
 export const readPracticeFile = (file: string, warn: Warn) => readDataFile(PRACTICE, file, warn);
