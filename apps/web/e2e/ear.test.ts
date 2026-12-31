@@ -61,4 +61,87 @@ describe('rhythm exercise', () => {
     const [round] = Object.values(JSON.parse(fs.readFileSync(file, 'utf-8')).rounds);
     expect(round).toMatchObject({ skill: 'rhythm', level: 9, questions: 1, right: 0 });
   });
+
+  it('undoes the last beat chosen, wherever it is', async () => {
+    await button(/^Treinar Ritmo/).click();
+    const filled = () =>
+      slots().evaluateAll((all) => all.flatMap((slot, i) => (slot.textContent!.includes('?') ? [] : [i + 1])));
+    await slots().nth(3).click();
+    await page.keyboard.press('1');
+    await slots().nth(1).click();
+    await page.keyboard.press('1');
+    expect(await filled()).toEqual([2, 4]);
+    await button('Desfazer').click();
+    expect(await filled()).toEqual([4]);
+    await slots().nth(0).click();
+    await page.keyboard.press('Backspace');
+    expect(await filled()).toEqual([]);
+    expect(await button('Desfazer').isDisabled()).toBe(true);
+  });
+});
+
+describe('holding Enter down', () => {
+  /** The second time the key goes down without having gone up, as the keyboard repeats it. */
+  const hold = async () => {
+    await page.keyboard.down('Enter');
+    await page.keyboard.down('Enter');
+    await page.waitForTimeout(200);
+    await page.keyboard.up('Enter');
+  };
+  const number = (n: number) => page.getByText(`Pergunta ${n} de 10`);
+
+  it('neither skips the correction nor begins another round', async () => {
+    await button(/^Treinar Ritmo/).click();
+    for (let n = 1; n <= 10; n++) {
+      await number(n).waitFor();
+      for (let beat = 0; beat < 4; beat++) await page.keyboard.press('1');
+      await hold();
+      expect(await number(n).count()).toBe(1);
+      expect(await page.locator('.ear-feedback').count()).toBe(1);
+      if (n < 10) await page.keyboard.press('Enter');
+    }
+    await hold();
+    expect(await page.getByRole('heading', { name: 'de 10 certas' }).count()).toBe(1);
+  });
+
+  it('plays a single note on the neck', async () => {
+    await page.getByLabel('Nível de Tirar de ouvido').selectOption('8');
+    await button(/^Treinar Tirar de ouvido/).click();
+    await page.locator('.ear-pick-area').focus();
+    await hold();
+    await page.getByText(/^1 de \d notas$/).waitFor();
+  });
+});
+
+describe('a page left open', () => {
+  it('tells what there is to review once the day turns', async () => {
+    await page.clock.install({ time: new Date().setHours(22, 0, 0, 0) });
+    await page.reload();
+    await button(/^Treinar Intervalos/).click();
+    await page.keyboard.press('1');
+    await page.locator('.ear-feedback').waitFor();
+    await button('Sair da rodada').click();
+    await button(/^Treinar Intervalos/).waitFor();
+    const toReview = page.getByText(/para rever/);
+    expect(await toReview.count()).toBe(0);
+    await page.clock.fastForward('11:00:00');
+    await toReview.first().waitFor();
+  });
+});
+
+describe('an exercise with a single answer', () => {
+  it('compares the answers even after a double click', async () => {
+    await button(/^Treinar Intervalos/).click();
+    const isWrong = page.getByText('Não foi desta vez');
+    // The first option is the right one now and then
+    for (let n = 1; n < 10; n++) {
+      await page.locator('.ear-option').first().dblclick();
+      await page.locator('.ear-feedback').waitFor();
+      if (await isWrong.isVisible()) break;
+      await button('Próxima').click();
+    }
+    const hearing = () => page.locator('.ear-hearing').textContent();
+    await expect.poll(hearing).toBe('Tocando a sua resposta');
+    await expect.poll(hearing, { timeout: 8000 }).toBe('Tocando a certa');
+  });
 });

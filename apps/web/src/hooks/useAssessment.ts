@@ -8,10 +8,10 @@ import {
   type AudioInput,
   type InputDevice,
 } from '../assessment/audio-input';
-import { measureDelay } from '../assessment/calibration';
+import { adoptDelays, delayKey, hasDelay, measureDelay, type Delays } from '../assessment/calibration';
 import { NoteListener, type HeardNote } from '../assessment/listener';
 import { buildReport, type TakeReport } from '../assessment/report';
-import { expectedNotes, scoreNotes, type MeasureNotes } from '../assessment/score-notes';
+import { expectedNotes, musicSpan, scoreNotes, type MeasureNotes } from '../assessment/score-notes';
 import {
   afterPass,
   planTraining,
@@ -35,7 +35,7 @@ const SENSITIVITY: Record<Sensitivity, number> = { low: 0.7, medium: 1, high: 1.
 export interface AssessmentSettings {
   deviceId: string | null;
   /** Measured or chosen delay of each input with each output, in seconds; see `delayKey`. */
-  delays: Record<string, number>;
+  delays: Delays;
   tolerance: Tolerance;
   sensitivity: Sensitivity;
   /** Whether the app also plays the line being assessed. */
@@ -49,10 +49,6 @@ const DEFAULT_SETTINGS: AssessmentSettings = {
   sensitivity: 'medium',
   hearLead: false,
 };
-
-/** Headphones, speakers and Bluetooth take different times to sound with the same input. */
-const delayKey = (deviceId: string, output: string) =>
-  output ? `${deviceId}|${output}` : deviceId;
 
 /** How often to check that the sound still goes out through the same place. */
 const OUTPUT_CHECK_MS = 3000;
@@ -82,6 +78,8 @@ interface Take {
   id: string;
   score: MeasureNotes[];
   played: ScheduledMeasure[];
+  /** Length of a measure. */
+  quarterBeats: number;
   heard: HeardNote[];
   from: number;
   to: number;
@@ -89,6 +87,8 @@ interface Take {
   isTraining: boolean;
   /** When the player stopped it before the end. */
   stoppedAt: number | null;
+  /** Once it is over, the delay it was judged with, and the devices it is the delay of. */
+  judgedWith: { delay: number; key: string } | null;
 }
 
 /** Time the listener takes to be sure of a note, in seconds. */
@@ -201,6 +201,8 @@ export function useAssessment(
   const onNoteRef = useRef<(note: HeardNote) => void>(() => {});
   const takeRef = useRef<Take | null>(null);
   const timerRef = useRef<number | undefined>(undefined);
+  /** Whether the clicks of a calibration, all scheduled at once, may still be sounding. */
+  const isClickingRef = useRef(false);
   /** Tempo and loop from before the training, to put them back. */
   const beforeTrainingRef = useRef<{ bpm: number; loop: LoopConfig } | null>(null);
   const inputRef = useRef(input);
@@ -208,16 +210,15 @@ export function useAssessment(
   /** Tells a request to open an input from the ones that came after it. */
   const openingRef = useRef(0);
 
-  const deviceId = input?.deviceId ?? settings.deviceId ?? '';
-  const measured = settings.delays[delayKey(deviceId, output)];
-  const outputChanged =
-    measured === undefined &&
-    Object.keys(settings.delays).some((key) => key === deviceId || key.startsWith(`${deviceId}|`));
+  const inputKey = input?.key ?? settings.deviceId ?? '';
+  const currentKey = delayKey(inputKey, output);
+  const measured = settings.delays[currentKey];
+  const outputChanged = measured === undefined && hasDelay(settings.delays, inputKey);
   const delay = measured ?? input?.estimatedDelay ?? 0;
   const tolerance = TOLERANCE_SEC[settings.tolerance] ?? TOLERANCE_SEC.normal;
   // The timers read these when they fire
-  const judgingRef = useRef({ delay, tolerance });
-  judgingRef.current = { delay, tolerance };
+  const judgingRef = useRef({ delay, key: currentKey, tolerance });
+  judgingRef.current = { delay, key: currentKey, tolerance };
 
   const range = doc?.instrumentProfile.range;
   const sensitivity = SENSITIVITY[settings.sensitivity] ?? 1;
@@ -243,9 +244,7 @@ export function useAssessment(
     [storeSettings],
   );
 
-  const setDelay = (next: number) => {
-    judgingRef.current.delay = next;
-    const key = delayKey(deviceId, output);
+  const setDelay = (next: number, key = currentKey) => {
     storeSettings((prev) => ({ ...prev, delays: { ...prev.delays, [key]: next } }));
   };
 
@@ -259,9 +258,11 @@ export function useAssessment(
     setOutput(found.output);
   }, []);
 
-  /** Forgets the take under way, if any, without judging it. */
+  /** Forgets the take or the calibration under way, if any, without judging it. */
   const drop = useCallback(() => {
     window.clearTimeout(timerRef.current);
+    if (isClickingRef.current) engine.stop();
+    isClickingRef.current = false;
     takeRef.current = null;
     onNoteRef.current = () => {};
     engine.onMeasureScheduled = null;
@@ -289,6 +290,7 @@ export function useAssessment(
       playback.pause();
       drop();
       closeInput();
+      setTraining((prev) => prev && { ...prev, paused: !prev.finished });
       setError('A entrada de áudio foi desconectada. Ligue-a e tente de novo.');
     };
     const ctx = engine.getContext();
@@ -308,7 +310,12 @@ export function useAssessment(
         if (!isCurrent()) return opened.close();
         setInput(opened);
         setPhase('ready');
-        changeSettings({ deviceId: opened.deviceId });
+        const { deviceId, key } = opened;
+        storeSettings((prev) => ({
+          ...prev,
+          deviceId,
+          delays: adoptDelays(prev.delays, deviceId, key),
+        }));
       })
       .catch((reason: unknown) => {
         if (!isCurrent()) return;
@@ -332,10 +339,13 @@ export function useAssessment(
   }, [canReadDevices, readDevices]);
 
   const { pause, tryOut } = playback;
+  const isLoaded = doc !== null;
   const restoreTempo = useCallback(() => {
+    // The player may have gone on to something else, which has a tempo of its own
+    if (!isLoaded) return;
     if (beforeTrainingRef.current) tryOut(beforeTrainingRef.current);
     beforeTrainingRef.current = null;
-  }, [tryOut]);
+  }, [tryOut, isLoaded]);
 
   // Another study, or an edit to this one: what was heard no longer matches the score
   const lastStudyRef = useRef(studyId);
@@ -353,7 +363,7 @@ export function useAssessment(
 
   useEffect(() => {
     if (active) return;
-    if (takeRef.current) pause();
+    if (phase === 'playing') pause();
     drop();
     closeInput();
     restoreTempo();
@@ -375,11 +385,17 @@ export function useAssessment(
   );
 
   const judge = (take: Take, now: number): Alignment => {
-    const { delay: late, tolerance: allowed } = judgingRef.current;
+    const { tolerance: allowed } = judgingRef.current;
+    const late = (take.judgedWith ?? judgingRef.current).delay;
     const heard = take.heard
       .map((note) => ({ ...note, time: note.time - late }))
       .sort((a, b) => a.time - b.time);
-    return align(expectedNotes(take.score, take.played), heard, { tolerance: allowed, now });
+    const { start, end } = musicSpan(take.played, take.quarterBeats);
+    return align(expectedNotes(take.score, take.played), heard, {
+      tolerance: allowed,
+      now,
+      during: { start, end: Math.min(end, take.stoppedAt ?? Infinity) },
+    });
   };
 
   const show = (alignment: Alignment) =>
@@ -409,12 +425,14 @@ export function useAssessment(
       id: newId(Date.now()),
       score: scoreNotes(doc),
       played: [],
+      quarterBeats: doc.time.quarterBeats,
       heard: [],
       from: loop.enabled ? loop.startMeasure : 0,
       to: loop.enabled ? Math.min(loop.endMeasure, last) : last,
       bpm: Math.round(bpm * playback.timeScale),
       isTraining,
       stoppedAt: null,
+      judgedWith: null,
     };
     takeRef.current = take;
     onNoteRef.current = (note) => take.heard.push(note);
@@ -457,6 +475,8 @@ export function useAssessment(
     const take = takeRef.current;
     if (!take) return;
     listenerRef.current?.flush();
+    const { delay: late, key } = judgingRef.current;
+    take.judgedWith = { delay: late, key };
     const alignment = judge(take, take.stoppedAt ?? Infinity);
     const result = buildReport(alignment);
     drop();
@@ -499,16 +519,16 @@ export function useAssessment(
   const { status } = playback;
   useEffect(() => {
     const take = takeRef.current;
-    if (phase !== 'playing' || status === 'playing' || !take || !doc) return;
+    if (phase !== 'playing' || status === 'playing' || !take) return;
     const now = engine.getContext().currentTime;
     const last = take.played[take.played.length - 1];
-    const end = last ? last.startTime + doc.time.quarterBeats * last.secPerQuarter : Infinity;
+    const { end } = musicSpan(take.played, take.quarterBeats);
     const isComplete = last?.measureIndex === take.to && now >= end - 0.05;
     if (!isComplete) take.stoppedAt = now;
     setPhase('judging');
     const wait = judgingRef.current.delay + LISTEN_SEC + (isComplete ? REACH_SEC : 0);
     timerRef.current = window.setTimeout(() => latestRef.current.finishTake(), wait * 1000);
-  }, [phase, status, engine, doc]);
+  }, [phase, status, engine]);
 
   const calibrate = () => {
     if (!input) return;
@@ -522,6 +542,7 @@ export function useAssessment(
     };
     playback.stop();
     const times = engine.playClicks(CALIBRATION_BPM, CALIBRATION_LEAD + CALIBRATION_CLICKS);
+    isClickingRef.current = true;
     const wait = times[times.length - 1] - engine.getContext().currentTime + 0.5 + LISTEN_SEC;
     timerRef.current = window.setTimeout(
       () => finishCalibration(times.slice(CALIBRATION_LEAD), attacks),
@@ -531,12 +552,18 @@ export function useAssessment(
 
   const stop = () => {
     if (phase === 'calibrating') {
-      playback.stop();
       drop();
       setPhase('ready');
     } else if (phase === 'playing') {
       playback.stop();
     }
+  };
+
+  const start = () => {
+    // With tempo and loop still those of a training, there is only it to go on with
+    if (training && !training.finished) return resumeTraining();
+    setTraining(null);
+    beginTake(playback.loop, playback.bpm, false);
   };
 
   const startTraining = () => {
@@ -548,7 +575,7 @@ export function useAssessment(
   };
 
   const resumeTraining = () => {
-    if (!training || training.finished) return;
+    if (!training || training.finished || phase !== 'ready') return;
     setTraining({ ...training, paused: false });
     playPass(training);
   };
@@ -564,8 +591,11 @@ export function useAssessment(
 
   const discountBias = () => {
     const take = takeRef.current;
-    if (!take || !report?.bias) return;
-    setDelay(delay + report.bias);
+    if (!take?.judgedWith || !report?.bias) return;
+    // Another output may be in use by now
+    const { delay: late, key } = take.judgedWith;
+    take.judgedWith = { delay: late + report.bias, key };
+    setDelay(take.judgedWith.delay, key);
     const alignment = judge(take, take.stoppedAt ?? Infinity);
     const result = buildReport(alignment);
     show(alignment);
@@ -606,7 +636,7 @@ export function useAssessment(
       }),
       [],
     ),
-    start: () => beginTake(playback.loop, playback.bpm, false),
+    start,
     stop,
     verdicts,
     live,

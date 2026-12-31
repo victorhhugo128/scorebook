@@ -30,6 +30,8 @@ export interface AlignOptions {
   tolerance: number;
   /** Until when the player was heard, for a take under way. */
   now?: number;
+  /** While the music sounds. What is played too much before or after it is no mistake. */
+  during?: { start: number; end: number };
 }
 
 /** Farther than this from its time, a note played was meant to be another one. */
@@ -101,7 +103,7 @@ const isTouch = (note: HeardNote, next: HeardNote | undefined) =>
 export function align(
   expected: readonly ExpectedNote[],
   heard: readonly HeardNote[],
-  { tolerance, now = Infinity }: AlignOptions,
+  { tolerance, now = Infinity, during }: AlignOptions,
 ): Alignment {
   // cost[i][j]: cheapest way to explain the first i notes of the score with the first j played.
   // Only the notes within reach can be paired, so each row covers just those, from `from[i]` on,
@@ -174,7 +176,10 @@ export function align(
     j -= 1;
     if (!isDoubtful[j]) extras.push(heard[j]);
   }
-  return { judgements: judgements.reverse(), extras: extras.reverse() };
+  const isDuring = ({ time }: HeardNote) =>
+    // One that lands on the beat after the end may come a little before it
+    !during || (time >= during.start && time < during.end - tolerance);
+  return { judgements: judgements.reverse(), extras: extras.reverse().filter(isDuring) };
 }
 
 function judge(note: ExpectedNote, heard: HeardNote, tolerance: number): Judgement {

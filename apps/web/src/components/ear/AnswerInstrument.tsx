@@ -6,6 +6,7 @@ import {
   type PlacedNote,
   type StringName,
 } from '@epart/core';
+import { samePlace } from '../../ear/ear-marks';
 import { PIANO_KEY_COLORS, useTheme, type ThemeTokens } from '../../theme';
 import { buildPianoKeys } from '../KeyboardView';
 import { MAX_DISPLAY_FRET, NeckSvg, useNeckGeometry } from '../Neck';
@@ -16,6 +17,8 @@ export type MarkTone = 'given' | 'picked' | 'right' | 'wrong';
 export interface InstrumentMark extends PlacedNote {
   label: string;
   tone: MarkTone;
+  /** Which notes of the phrase it is, from 1 on, when their order has to be shown. */
+  turns?: readonly number[];
 }
 
 export interface AnswerInstrumentProps {
@@ -31,6 +34,13 @@ const TONE_LABELS: Record<MarkTone, string> = {
   right: 'certa',
   wrong: 'sua resposta, errada',
 };
+
+const markLabel = ({ label, turns, tone }: InstrumentMark) =>
+  `${label}${turns ? ` (nota ${turns.join(' e ')})` : ''}: ${TONE_LABELS[tone]}`;
+
+/** Whether a note that was wrong takes the place of one of the right answer, or the opposite. */
+const sharesPlace = (mark: InstrumentMark, marks: readonly InstrumentMark[]) =>
+  marks.some((m) => samePlace(m, mark) && (m.tone === 'wrong') !== (mark.tone === 'wrong'));
 
 function toneColors(theme: ThemeTokens, tone: MarkTone): { fill: string; text: string } {
   const text =
@@ -58,7 +68,7 @@ const Mark: React.FC<{ x: number; y: number; mark: InstrumentMark; size?: number
   const { fill, text } = toneColors(theme, mark.tone);
   return (
     <g pointerEvents="none">
-      <title>{`${mark.label}: ${TONE_LABELS[mark.tone]}`}</title>
+      <title>{markLabel(mark)}</title>
       <rect
         x={x - size}
         y={y - size}
@@ -71,7 +81,7 @@ const Mark: React.FC<{ x: number; y: number; mark: InstrumentMark; size?: number
       />
       <text
         x={x}
-        y={y + 4}
+        y={mark.turns ? y + 1 : y + 4}
         textAnchor="middle"
         fill={text}
         fontFamily="JetBrains Mono, monospace"
@@ -80,6 +90,19 @@ const Mark: React.FC<{ x: number; y: number; mark: InstrumentMark; size?: number
       >
         {mark.label}
       </text>
+      {mark.turns && (
+        <text
+          x={x}
+          y={y + 9.5}
+          textAnchor="middle"
+          fill={text}
+          fontFamily="JetBrains Mono, monospace"
+          fontSize="8"
+          fontWeight="800"
+        >
+          {mark.turns.join(',')}
+        </text>
+      )}
     </g>
   );
 };
@@ -163,6 +186,7 @@ const PickArea: React.FC<PickAreaProps> = ({
           e.preventDefault();
           // The page has its own use for them
           e.stopPropagation();
+          if (e.repeat) return;
           setFocused(true);
           onPick(cursor);
           return;
@@ -212,7 +236,7 @@ const AnswerNeck: React.FC<AnswerInstrumentProps> = ({ instrument, marks, onPick
       {(cursor) => (
         <NeckSvg
           geometry={geometry}
-          label={`Braço de ${instrument.label}: ${marks.map((m) => `${m.label} ${TONE_LABELS[m.tone]}`).join(', ')}`}
+          label={`Braço de ${instrument.label}: ${marks.map(markLabel).join(', ')}`}
           activeStrings={new Set(marks.map((m) => m.position?.string))}
         >
           {onPick &&
@@ -243,7 +267,10 @@ const AnswerNeck: React.FC<AnswerInstrumentProps> = ({ instrument, marks, onPick
               mark.position && (
                 <Mark
                   key={i}
-                  x={getFretCenterX(mark.position.fret)}
+                  x={
+                    getFretCenterX(mark.position.fret) +
+                    (sharesPlace(mark, marks) ? (mark.tone === 'wrong' ? -13 : 13) : 0)
+                  }
                   y={getStringY(mark.position.string)}
                   mark={mark}
                 />
@@ -294,7 +321,7 @@ const AnswerKeyboard: React.FC<AnswerInstrumentProps> = ({ marks, onPick }) => {
           width="100%"
           style={{ display: 'block', minWidth: 740, maxHeight: 240 }}
           role="img"
-          aria-label={`Teclado de piano: ${marks.map((m) => `${m.label} ${TONE_LABELS[m.tone]}`).join(', ')}`}
+          aria-label={`Teclado de piano: ${marks.map(markLabel).join(', ')}`}
         >
           {[...keys]
             // The black ones go over the white ones
@@ -348,7 +375,11 @@ const AnswerKeyboard: React.FC<AnswerInstrumentProps> = ({ marks, onPick }) => {
                 <Mark
                   key={i}
                   x={key.x + key.width / 2}
-                  y={KEYS_TOP + (key.isBlack ? BLACK_HEIGHT : WHITE_HEIGHT) - 18}
+                  y={
+                    KEYS_TOP +
+                    (key.isBlack ? BLACK_HEIGHT : WHITE_HEIGHT) -
+                    (mark.tone === 'wrong' && sharesPlace(mark, marks) ? 44 : 18)
+                  }
                   mark={mark}
                   size={12}
                 />

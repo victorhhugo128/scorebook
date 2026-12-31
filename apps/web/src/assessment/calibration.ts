@@ -39,3 +39,29 @@ export function measureDelay(
   const { value, spread } = typical(best.map(({ delay }) => delay));
   return spread <= MAX_SPREAD_SEC ? { delay: value, spread } : null;
 }
+
+/** Measured or chosen delays, in seconds, by `delayKey`. */
+export type Delays = Readonly<Record<string, number>>;
+
+/** Headphones, speakers and Bluetooth take different times to sound with the same input. */
+export const delayKey = (input: string, output: string): string =>
+  output ? `${input}|${output}` : input;
+
+/** Whether there is a delay for the input, through any output. */
+export const hasDelay = (delays: Delays, input: string): boolean =>
+  Object.keys(delays).some((key) => key === input || key.startsWith(`${input}|`));
+
+/**
+ * Older versions kept the delays of the default input under its id alone, whichever input it was.
+ * They pass to the one that is the default now, most likely the same, so that nobody has to measure
+ * again for nothing. This happens only once: the next one to be the default is measured.
+ */
+export function adoptDelays(delays: Delays, deviceId: string, input: string): Delays {
+  if (input === deviceId || !hasDelay(delays, deviceId)) return delays;
+  const entries = Object.entries(delays);
+  const isOld = ([key]: [string, number]) => key === deviceId || key.startsWith(`${deviceId}|`);
+  return Object.fromEntries([
+    ...entries.filter(isOld).map(([key, delay]) => [input + key.slice(deviceId.length), delay]),
+    ...entries.filter((entry) => !isOld(entry)),
+  ]);
+}

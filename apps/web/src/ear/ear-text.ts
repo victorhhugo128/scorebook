@@ -89,7 +89,8 @@ export function levelHint(skill: EarSkill, { level, asked, right, missing }: Ear
   if (right / asked >= LEVEL_ACCURACY && missing.length > 0) {
     return `Falta acertar: ${missing.map((id) => getEarItem(skill, id).name).join(', ')}.`;
   }
-  return `${percent(right, asked)} de acerto nas últimas respostas. Sobe com ${goal}%.`;
+  // Rounded up, it could look like the goal was already met
+  return `${Math.floor((right * 100) / asked)}% de acerto nas últimas respostas. Sobe com ${goal}%.`;
 }
 
 /** Keys that pick each option, in the order they are shown. */

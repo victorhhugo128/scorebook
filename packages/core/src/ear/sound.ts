@@ -238,6 +238,12 @@ export function earSoundLength(notes: readonly EarNote[]): number {
 
 const ROOT_NAMES = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
 
+/**
+ * How chords spell the tones that other questions name differently: a fifth is a fifth even when
+ * altered, and the seventh of a diminished chord is not a sixth.
+ */
+const CHORD_TONES: Readonly<Record<number, string>> = { 6: '5d', 8: '5A', 9: '7d' };
+
 /** Names of the notes of an answer, without octaves, spelled by their distance to the first. */
 export function earNoteNames(question: EarQuestion, answer: readonly string[]): string[] {
   const notes = earAnswerNotes(question, answer);
@@ -248,9 +254,9 @@ export function earNoteNames(question: EarQuestion, answer: readonly string[]): 
   const root = ROOT_NAMES[notes[0] % 12];
   return notes.map((midi) => {
     const semitones = midi - notes[0];
-    // The fifth of a diminished chord is a fifth, not a fourth
-    const isFlatFifth = question.skill === 'chords' && semitones === 6;
-    const name = isFlatFifth ? '5d' : INTERVAL_NAMES[Math.abs(semitones)].tonal;
+    const name =
+      (question.skill === 'chords' && CHORD_TONES[semitones]) ||
+      INTERVAL_NAMES[Math.abs(semitones)].tonal;
     const spelled = Note.transpose(root, semitones < 0 ? `-${name}` : name);
     // No double accidentals
     return /##|bb/.test(spelled) ? Note.simplify(spelled) : spelled;

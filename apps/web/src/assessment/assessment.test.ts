@@ -3,10 +3,11 @@ import { validateEpartYaml } from '@epart/core';
 import { toVerdicts } from '../hooks/useAssessment';
 import { align, type Verdict } from './align';
 import { simulateBass, type SimulatedNote } from './bass-simulator';
-import { measureDelay } from './calibration';
+import { inputKey } from './audio-input';
+import { adoptDelays, delayKey, hasDelay, measureDelay } from './calibration';
 import { NoteListener, type HeardNote } from './listener';
 import { buildReport, likelyEquipmentDelay, weakMeasures } from './report';
-import { canAssess, expectedNotes, scoreNotes, type ExpectedNote } from './score-notes';
+import { canAssess, expectedNotes, musicSpan, scoreNotes, type ExpectedNote } from './score-notes';
 import { afterPass, planTraining, type Training } from './training';
 
 function study(...measures: string[]) {
@@ -304,6 +305,30 @@ describe('buildReport', () => {
     expect(report.precision).toBeCloseTo(12 / 16);
   });
 
+  it('does not blame the player for what sounds before or after the music', () => {
+    const quarter = { secPerQuarter: 0.5 };
+    const during = musicSpan(
+      SCALE.measures.map(({ index }) => ({ measureIndex: index, startTime: 1 + index * 2, ...quarter })),
+      4,
+    );
+    expect(during).toEqual({ start: 1, end: 7 });
+    const perfect = notes.map((n) => heardAs(n));
+    const report = (...others: number[]) => {
+      const heard = [...perfect, ...others.map((time) => heardAs(notes[0], { time, midi: 40 }))];
+      heard.sort((a, b) => a.time - b.time);
+      return buildReport(align(notes, heard, { ...TOLERANCE, during }));
+    };
+    // Along with the count-in, and on the first beat after the end, even if a little early
+    const around = report(-0.5, 0, 0.5, 6.97, 7.02);
+    expect(around).toMatchObject({ precision: 1, extras: 0 });
+    expect(planTraining(around, 120)).toBeNull();
+    expect(report(1.25, 6.75).extras).toBe(2);
+    // An early first note is still the first note
+    const early = perfect.map((n, i) => (i === 0 ? { ...n, time: 0.9 } : n));
+    expect(align(notes, early, { ...TOLERANCE, during }).judgements[0].verdict).toBe('early');
+    expect(musicSpan([], 4).start).toBe(Infinity);
+  });
+
   it('does not see a tendency in too few notes or when they vary a lot', () => {
     const few = align(notes, notes.slice(0, 3).map((n) => heardAs(n)), TOLERANCE);
     expect(buildReport(few).bias).toBeNull();
@@ -350,6 +375,45 @@ describe('training', () => {
     let training = planTraining(report({ 0: 8 }), 60)!;
     for (let i = 0; i < 10; i++) training = afterPass(training, 0).training;
     expect(training.bpm).toBe(30);
+  });
+
+  it('never asks for less than the player can do', () => {
+    let training = planTraining(report({ 0: 8, 5: 1 }), 30)!;
+    expect(training.bpm).toBe(25);
+    expect(afterPass(training, 0)).toMatchObject({ step: 'again', training: { bpm: 25 } });
+    training = afterPass({ ...training, bpm: 30 }, 1).training;
+    expect(training).toMatchObject({ current: 1, bpm: 25 });
+    training = planTraining(report({ 0: 8 }), 40)!;
+    for (let i = 0; i < 5; i++) training = afterPass(training, 0).training;
+    expect(training.bpm).toBe(25);
+  });
+});
+
+describe('delay of each input', () => {
+  const card = inputKey('default', 'Padrão - Interface');
+  const webcam = inputKey('default', 'Padrão - Webcam');
+
+  it('is not shared by the inputs that were the default one', () => {
+    expect(delayKey(card, 'Fones')).not.toBe(delayKey(webcam, 'Fones'));
+    // The others have an id of their own, and keep what was measured with it
+    expect(inputKey('a1b2', 'Interface')).toBe('a1b2');
+    expect(inputKey('default', '')).toBe('default');
+  });
+
+  it('takes what an older version measured to the default input, only once', () => {
+    const old = { 'default|Fones': 0.15, 'default|Caixa': 0.08, 'a1b2|Fones': 0.1 };
+    const delays = adoptDelays(old, 'default', card);
+    expect(delays).toEqual({
+      [delayKey(card, 'Fones')]: 0.15,
+      [delayKey(card, 'Caixa')]: 0.08,
+      'a1b2|Fones': 0.1,
+    });
+    expect(adoptDelays(delays, 'default', webcam)).toBe(delays);
+    expect([hasDelay(delays, card), hasDelay(delays, webcam)]).toEqual([true, false]);
+    // What was measured since then is worth more
+    const both = { ...delays, 'default|Fones': 0.3 };
+    expect(adoptDelays(both, 'default', card)).toEqual(delays);
+    expect(adoptDelays(old, 'a1b2', 'a1b2')).toBe(old);
   });
 });
 

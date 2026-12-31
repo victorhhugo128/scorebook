@@ -118,6 +118,13 @@ describe('assessment', () => {
     expect(bpms).toEqual([140, 155, 170, 185, 200]);
     expect(await loopEnd().inputValue()).toBe('1');
     expect(progressFile().settings.baixo.value.loop.range).toEqual([0, 1]);
+
+    // What comes next is a take like any other, and not one more pass
+    await playAfter('Avaliar de novo', 'right');
+    await page.getByText('Ouvindo: compassos 1 a 2').waitFor();
+    await button('Parar').waitFor();
+    await score().waitFor();
+    expect(await score().textContent()).toBe('100%');
   });
 
   it('does not play between the passes of a training, but can be stopped in one', async () => {
@@ -145,6 +152,107 @@ describe('assessment', () => {
     // Out of the passes, it plays as always
     await page.keyboard.press('Space');
     await pauseButton(page).waitFor();
+  });
+
+  it('waits with the training when the input is lost, and goes on once it is back', async () => {
+    await openAssessment();
+    await loopEnd().selectOption({ value: '0' });
+    await playAfter('Começar avaliação', 'mistakes');
+    await score().waitFor();
+    await playAfter('Treinar o que errei', 'right');
+    await page.evaluate(() => window.e2e.unplug());
+    await page.getByText('A entrada de áudio foi desconectada').waitFor();
+    await page.getByText('Treino parado no meio do trecho').waitFor();
+    expect(await button('Continuar treino').count()).toBe(0);
+    await button('Ligar entrada').click();
+    await button('Continuar treino').waitFor();
+    await playAfter('Continuar treino', 'right');
+    await expect.poll(() => bpm(page).inputValue(), { timeout: 10_000 }).toBe('124');
+  });
+
+  it('goes on with a paused training by the key of the assessment', async () => {
+    await openAssessment();
+    await bpm(page).fill('200');
+    await loopEnd().selectOption({ value: '0' });
+    await playAfter('Começar avaliação', 'mistakes');
+    await score().waitFor();
+    await button('Treinar o que errei').click();
+    await pauseButton(page).waitFor();
+    await page.keyboard.press('Space');
+    const paused = page.getByText('Treino parado no meio do trecho');
+    await paused.waitFor();
+    await page.keyboard.press('a');
+    await pauseButton(page).waitFor();
+    expect(await paused.count()).toBe(0);
+    expect(await bpm(page).inputValue()).toBe('140');
+    await button('Encerrar treino').click();
+    expect(await bpm(page).inputValue()).toBe('200');
+  });
+
+  it('leaves the music playing when it closes after the result', async () => {
+    await openAssessment();
+    await loopEnd().selectOption({ value: '0' });
+    await playAfter('Começar avaliação', 'right');
+    await score().waitFor();
+    await playButton(page).click();
+    await pauseButton(page).waitFor();
+    await page.getByTitle('Fechar avaliação').click();
+    await button('Avaliar').waitFor();
+    await page.waitForTimeout(300);
+    expect(await pauseButton(page).count()).toBe(1);
+  });
+
+  it('stops the clicks of a calibration that is left', async () => {
+    await openAssessment();
+    const loudness = (ms: number) => page.evaluate((time) => window.e2e.loudness(time), ms);
+    await button('Calibrar').click();
+    expect(await loudness(1500)).toBeGreaterThan(0.05);
+    await page.keyboard.press('r');
+    await button('Começar avaliação').waitFor();
+    await button('Calibrar').click();
+    expect(await loudness(1500)).toBeGreaterThan(0.05);
+    await page.getByTitle('Fechar avaliação').click();
+    await page.waitForTimeout(300);
+    expect(await loudness(1500)).toBeLessThan(0.01);
+  });
+
+  it('stops listening when it closes', async () => {
+    await openAssessment();
+    const captured = () => page.evaluate(() => window.e2e.captured);
+    await expect.poll(captured).toBeGreaterThan(0);
+    await page.getByTitle('Fechar avaliação').click();
+    await page.waitForTimeout(300);
+    const before = await captured();
+    await page.waitForTimeout(500);
+    expect(await captured()).toBe(before);
+  });
+
+  it('discounts the delay of the output the take was played through', async () => {
+    await openAssessment({ latency: 0.15 });
+    await page.getByTitle('Entrada, atraso e tolerância').click();
+    await field('Atraso do som em milissegundos').fill('80');
+    await page.keyboard.press('Escape');
+    await loopEnd().selectOption({ value: '1' });
+    await playAfter('Começar avaliação', 'right');
+    await score().waitFor();
+    expect(await score().textContent()).toBe('0%');
+    await page.evaluate(() => {
+      window.e2e.output = 'Alto-falantes';
+    });
+    const outputChanged = page.getByText('A saída de som mudou');
+    await outputChanged.waitFor();
+    await button('Descontar e corrigir a nota').click();
+    await expect.poll(() => score().textContent()).toBe('100%');
+    // Nothing was measured with this one
+    expect(await outputChanged.count()).toBe(1);
+    await page.evaluate(() => {
+      window.e2e.output = 'Fones';
+    });
+    await outputChanged.waitFor({ state: 'detached' });
+    await page.getByTitle('Entrada, atraso e tolerância').click();
+    const delay = Number(await field('Atraso do som em milissegundos').inputValue());
+    expect(delay).toBeGreaterThan(130);
+    expect(delay).toBeLessThan(220);
   });
 
   it('asks for another calibration when the sound goes out through another place', async () => {

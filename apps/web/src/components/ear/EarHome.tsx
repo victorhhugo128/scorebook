@@ -9,8 +9,9 @@ import {
 } from '@epart/core';
 import type { EarRounds } from '../../ear/ear-data';
 import { earStreak, type EarOverview } from '../../ear/ear-review';
-import { playingLevel, type EarSessionMode, type EarSettings, type EarTimbre } from '../../ear/ear-session';
+import { planEarSkill, type EarSessionMode, type EarSettings, type EarTimbre } from '../../ear/ear-session';
 import { EAR_SKILL_INFO, EAR_TIMBRES, levelHint } from '../../ear/ear-text';
+import { useToday } from '../../hooks/useToday';
 import { Icon } from '../Icon';
 import { Popover } from '../Popover';
 import { EarProgress } from './EarProgress';
@@ -38,8 +39,10 @@ export const EarHome: React.FC<EarHomeProps> = ({
       const { [skill]: _, ...others } = prev.levels;
       return { ...prev, levels: level === '' ? others : { ...others, [skill]: Number(level) } };
     });
-  const due = EAR_SKILLS.reduce((sum, skill) => sum + overview[skill].due, 0);
-  const streak = earStreak(rounds, Date.now());
+  const today = useToday();
+  const plan = (skill: EarSkill) => planEarSkill(skill, settings, overview[skill], today);
+  const totalDue = EAR_SKILLS.reduce((sum, skill) => sum + plan(skill).due, 0);
+  const streak = earStreak(rounds, today);
   const hasTrained = EAR_SKILLS.some((skill) => overview[skill].rounds.length > 0);
 
   return (
@@ -111,7 +114,7 @@ export const EarHome: React.FC<EarHomeProps> = ({
           <span className="study-card-meta">
             {[
               'Dez perguntas, um pouco de cada exercício',
-              ...(due > 0 ? [toReview(due)] : []),
+              ...(totalDue > 0 ? [toReview(totalDue)] : []),
               ...(streak > 0 ? [streak === 1 ? '1 dia seguido' : `${streak} dias seguidos`] : []),
             ].join(' · ')}
           </span>
@@ -127,7 +130,7 @@ export const EarHome: React.FC<EarHomeProps> = ({
           const { title, description } = EAR_SKILL_INFO[skill];
           const progress = overview[skill];
           const highest = maxEarLevel(skill);
-          const level = playingLevel(skill, settings, progress);
+          const { level, due } = plan(skill);
           return (
             <li key={skill} className="panel-card ear-card">
               <div>
@@ -144,7 +147,7 @@ export const EarHome: React.FC<EarHomeProps> = ({
                 </div>
                 <small>{levelHint(skill, progress)}</small>
               </div>
-              {progress.due > 0 && <span className="badge ear-due">{toReview(progress.due)}</span>}
+              {due > 0 && <span className="badge ear-due">{toReview(due)}</span>}
               <div className="ear-card-actions">
                 <select
                   className="field"

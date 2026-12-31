@@ -1,7 +1,6 @@
 import {
   EAR_SKILLS,
   EAR_STEPS,
-  earItemsAt,
   maxEarLevel,
   pickRandom,
   type EarSkill,
@@ -78,7 +77,7 @@ export interface EarLevelProgress {
   /** Answers that count towards the next level, and how many of them were right. */
   asked: number;
   right: number;
-  /** Items of the current step still to be got right. */
+  /** Items still to be got right to go up, of the last step of the level that was played. */
   missing: string[];
 }
 
@@ -104,6 +103,7 @@ export function earLevelProgress(
     }
     return { asked, right };
   };
+  const playedLevel = () => Math.min(highest, ...recent.map((r) => r.level));
   const missingAt = (at: number) =>
     EAR_STEPS[skill][at - 1].adds.filter((id) => !recent.some((r) => (r.items[id]?.[0] ?? 0) > 0));
 
@@ -120,7 +120,7 @@ export function earLevelProgress(
       recent = recent.slice(1);
     }
     const { asked, right } = count();
-    const played = Math.min(highest, ...recent.map((r) => r.level));
+    const played = playedLevel();
     if (
       asked >= LEVEL_ANSWERS &&
       right / asked >= LEVEL_ACCURACY &&
@@ -131,7 +131,7 @@ export function earLevelProgress(
       recent = [];
     }
   }
-  return { level, ...count(), missing: missingAt(level) };
+  return { level, ...count(), missing: missingAt(recent.length > 0 ? playedLevel() : level) };
 }
 
 /** Items already met at the level whose day to come back has arrived. */
@@ -217,20 +217,13 @@ export function pickEarSkill(
 export interface EarOverview extends EarLevelProgress {
   states: EarItemStates;
   rounds: EarRound[];
-  /** How many items are due at the level. */
-  due: number;
 }
 
-export function earOverview(
-  all: EarRounds,
-  now: number,
-): Readonly<Record<EarSkill, EarOverview>> {
+export function earOverview(all: EarRounds): Readonly<Record<EarSkill, EarOverview>> {
   const entries = EAR_SKILLS.map((skill) => {
     const rounds = roundsOf(all, skill);
     const states = earItemStates(rounds);
-    const progress = earLevelProgress(skill, rounds);
-    const due = dueItems(earItemsAt(skill, progress.level), states, now).length;
-    return [skill, { ...progress, states, rounds, due }] as const;
+    return [skill, { ...earLevelProgress(skill, rounds), states, rounds }] as const;
   });
   return Object.fromEntries(entries) as Record<EarSkill, EarOverview>;
 }

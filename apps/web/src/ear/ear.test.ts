@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { EAR_SKILLS, earItemsAt, seededRandom, type EarSkill } from '@epart/core';
+import { EAR_SKILLS, earItemsAt, seededRandom, type EarQuestion, type EarSkill } from '@epart/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readEarFile, saveEar } from '../../vite-plugin-practice';
 import { EMPTY_EAR, earNews, mergeEar, parseEar, type EarData, type EarRound } from './ear-data';
@@ -21,12 +21,15 @@ import {
   EAR_ROUND_LENGTH,
   isLastEarQuestion,
   nextEarQuestion,
+  planEarSkill,
   saveEarAnswer,
   startEarSession,
   type EarSession,
   type EarSessionMode,
 } from './ear-session';
+import { answerMarks } from './ear-marks';
 import { createEarStore } from './ear-store';
+import { levelHint } from './ear-text';
 
 const at = (day: number, hour = 12) => new Date(2026, 4, day, hour).getTime();
 
@@ -130,6 +133,20 @@ describe('levels', () => {
     expect(earLevelProgress('intervals', [partial])).toMatchObject({ level: 1, missing: ['up12'] });
   });
 
+  it('says what is missing at the level that was played, even if chosen by hand', () => {
+    const hard = round(1, { up4: [9, 9], up8: [1, 1], up9: [0, 1] }, { level: 5 });
+    const progress = earLevelProgress('intervals', [hard, hard]);
+    expect(progress).toMatchObject({ level: 1, asked: 22, right: 20, missing: ['up9'] });
+    expect(levelHint('intervals', progress)).toBe('Falta acertar: 6ª maior subindo.');
+  });
+
+  it('does not round up to the goal what is still below it', () => {
+    const close = round(1, { up4: [11, 13], up7: [11, 13], up12: [11, 13] });
+    expect(levelHint('intervals', earLevelProgress('intervals', [close]))).toBe(
+      '84% de acerto nas últimas respostas. Sobe com 85%.',
+    );
+  });
+
   it('skips the levels in between after doing well at a higher one', () => {
     const hard = round(1, { down4: [7, 7], down7: [7, 7], down12: [7, 7] }, { level: 4 });
     expect(earLevelProgress('intervals', [hard]).level).toBe(5);
@@ -176,7 +193,7 @@ function play(
   seed = 5,
 ): { session: EarSession; data: EarData } {
   const rng = seededRandom(seed);
-  let session = startEarSession(mode, DEFAULT_EAR_SETTINGS, earOverview(data.rounds, now), now, rng);
+  let session = startEarSession(mode, DEFAULT_EAR_SETTINGS, earOverview(data.rounds), now, rng);
   for (let i = 0; ; i++) {
     session = answerEarQuestion(session, reply(session, i));
     data = saveEarAnswer(data, session, 5, now);
@@ -194,7 +211,7 @@ describe('a round', () => {
     let level = 1;
     for (; rounds < 150 && level < earLevelOfAll(skill); rounds++) {
       data = play(skill, data, right, at(1) + rounds * 600_000, rounds).data;
-      level = earOverview(data.rounds, at(1))[skill].level;
+      level = earOverview(data.rounds)[skill].level;
     }
     expect(level).toBe(earLevelOfAll(skill));
     expect(rounds).toBeLessThan(60);
@@ -227,7 +244,7 @@ describe('a round', () => {
 
   it('ignores a second answer and does not go on without one', () => {
     const rng = seededRandom(1);
-    const start = startEarSession('chords', DEFAULT_EAR_SETTINGS, earOverview({}, at(1)), at(1), rng);
+    const start = startEarSession('chords', DEFAULT_EAR_SETTINGS, earOverview({}), at(1), rng);
     expect(nextEarQuestion(start, at(1), rng)).toBe(start);
     const answered = answerEarQuestion(start, ['maj']);
     expect(answerEarQuestion(answered, ['min'])).toBe(answered);
@@ -235,9 +252,73 @@ describe('a round', () => {
 
   it('plays at the level chosen by hand', () => {
     const settings = { ...DEFAULT_EAR_SETTINGS, levels: { chords: 99 } };
-    const session = startEarSession('chords', settings, earOverview({}, at(1)), at(1), seededRandom(1));
+    const session = startEarSession('chords', settings, earOverview({}), at(1), seededRandom(1));
     expect(session.plan.chords.level).toBe(7);
     expect(session.plan.intervals.level).toBe(1);
+  });
+
+  it('has to review only what is of the level it will be played at', () => {
+    const known = Object.fromEntries(
+      earItemsAt('chords', 5).map((id): [string, [number, number]] => [id, [1, 1]]),
+    );
+    // Too few answers to leave the first level
+    const rounds = { a: round(1, known, { skill: 'chords', level: 1 }) };
+    const { chords } = earOverview(rounds);
+    expect(chords.level).toBe(1);
+    const due = (levels: { chords?: number }, now = at(3)) =>
+      planEarSkill('chords', { ...DEFAULT_EAR_SETTINGS, levels }, chords, now).due;
+    expect(due({})).toBe(earItemsAt('chords', 1).length);
+    expect(due({ chords: 3 })).toBe(earItemsAt('chords', 3).length);
+    expect(due({ chords: 7 })).toBe(earItemsAt('chords', 5).length);
+    expect(due({ chords: 7 }, at(1))).toBe(0);
+  });
+});
+
+describe('the answers on the instrument', () => {
+  /** E2 and then the notes asked, against the ones played. */
+  function marks(asked: number[], played: number[]) {
+    const question: EarQuestion = {
+      skill: 'phrases',
+      first: 40,
+      answer: asked.map(String),
+      options: [],
+      preferFlats: false,
+    };
+    return answerMarks(question, played.map(String), 'bass_4_eadg').map(({ label, tone, turns }) =>
+      [label, tone, ...(turns ?? [])].join(' '),
+    );
+  }
+
+  it('shows as wrong the notes of a phrase played in another order', () => {
+    expect(marks([43, 45], [43, 45])).toEqual(['E given', 'G right', 'A right']);
+    expect(marks([43, 45], [45, 43]).sort()).toEqual(
+      ['E given 1', 'A wrong 2', 'G wrong 3', 'G right 2', 'A right 3'].sort(),
+    );
+  });
+
+  it('marks once a note that comes back, with all its turns', () => {
+    expect(marks([43, 45, 43], [45, 45, 45]).sort()).toEqual(
+      ['E given 1', 'A wrong 2 4', 'G right 2 4', 'A right 3'].sort(),
+    );
+    // The note given may be asked as well
+    expect(marks([40, 43], [43, 40]).sort()).toEqual(
+      ['E right 1 2', 'G wrong 2', 'E wrong 3', 'G right 3'].sort(),
+    );
+  });
+
+  it('does not number chords and intervals, which are heard as a whole', () => {
+    const chord: EarQuestion = {
+      skill: 'chords',
+      root: 40,
+      broken: false,
+      answer: ['maj'],
+      options: ['maj', 'min'],
+    };
+    const shown = answerMarks(chord, ['min'], 'bass_4_eadg');
+    expect(shown.map(({ label, tone }) => `${label} ${tone}`)).toEqual([
+      'G wrong', 'E right', 'G# right', 'B right',
+    ]);
+    expect(shown.some(({ turns }) => turns)).toBe(false);
   });
 });
 

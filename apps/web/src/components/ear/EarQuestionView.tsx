@@ -84,7 +84,11 @@ const SingleChoice: React.FC<AnswerAreaProps> = ({ question, given, onAnswer, on
           type="button"
           className={`btn ear-option${isRight ? ' is-right' : ''}${isWrong ? ' is-wrong' : ''}`}
           title={given ? 'Ouvir como soaria' : undefined}
-          onClick={() => (given ? onHear([id]) : onAnswer([id]))}
+          onClick={(e) => {
+            if (!given) onAnswer([id]);
+            // The second click of a double one was not meant to interrupt the comparison
+            else if (e.detail < 2) onHear([id]);
+          }}
         >
           <kbd aria-hidden="true">{OPTION_KEYS[i]}</kbd>
           <span>{getEarItem(question.skill, id).label}</span>
@@ -120,6 +124,8 @@ export const EarQuestionView: React.FC<EarQuestionViewProps> = ({ session, contr
   /** Chords of a progression or beats of a measure, some maybe still empty. */
   const [slots, setSlots] = useState<Array<string | null>>(() => Array(length).fill(null));
   const [slot, setSlot] = useState(0);
+  /** Slots with an answer, from the first to the last one chosen. */
+  const [filled, setFilled] = useState<number[]>([]);
   /** Notes played for a phrase. */
   const [played, setPlayed] = useState<PlacedNote[]>([]);
   const promptRef = useRef<HTMLHeadingElement | null>(null);
@@ -136,6 +142,7 @@ export const EarQuestionView: React.FC<EarQuestionViewProps> = ({ session, contr
     if (answered) return;
     const chosen = slots.map((old, i) => (i === slot ? id : old));
     setSlots(chosen);
+    setFilled([...filled.filter((i) => i !== slot), slot]);
     // On to the next empty one, from here to the end and then from the start
     const order = chosen.map((_, i) => (slot + 1 + i) % length);
     setSlot(order.find((i) => chosen[i] === null) ?? slot);
@@ -151,12 +158,10 @@ export const EarQuestionView: React.FC<EarQuestionViewProps> = ({ session, contr
     if (answered) return;
     if (isPhrase) setPlayed(played.slice(0, -1));
     if (!isSequence) return;
-    // The current one or, if it is empty, the one before it
-    const at =
-      slots[slot] !== null
-        ? slot
-        : slots.reduce((last, id, i) => (id !== null && i < slot ? i : last), -1);
-    if (at < 0) return;
+    // The current one or, if it is empty, the last one chosen
+    const at = slots[slot] !== null ? slot : filled.at(-1);
+    if (at === undefined) return;
+    setFilled(filled.filter((i) => i !== at));
     setSlots(slots.map((id, i) => (i === at ? null : id)));
     setSlot(at);
   };

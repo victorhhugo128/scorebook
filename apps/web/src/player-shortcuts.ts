@@ -79,7 +79,11 @@ const SHORTCUTS: readonly Shortcut[] = [
   },
   {
     key: 'r',
-    run: ({ playback }) => playback.stop(),
+    run: ({ playback, assessment }) => {
+      // Its clicks are not of the music, and it would wait for notes until they were over
+      if (assessment?.phase === 'calibrating') assessment.stop();
+      else playback.stop();
+    },
     label: ['R', 'Parar e voltar ao início'],
   },
   {

@@ -54,7 +54,7 @@ export function sortByRecent(studies: readonly StudyEntry[], log: ProgressLog): 
   return [...studies].sort((a, b) => (log[b.id]?.lastAt ?? 0) - (log[a.id]?.lastAt ?? 0));
 }
 
-function startOfDay(time: number): number {
+export function startOfDay(time: number): number {
   return new Date(time).setHours(0, 0, 0, 0);
 }
 
