@@ -147,6 +147,22 @@ describe('assessment', () => {
     await pauseButton(page).waitFor();
   });
 
+  it('waits with the training when the input is lost, and goes on once it is back', async () => {
+    await openAssessment();
+    await loopEnd().selectOption({ value: '0' });
+    await playAfter('Começar avaliação', 'mistakes');
+    await score().waitFor();
+    await playAfter('Treinar o que errei', 'right');
+    await page.evaluate(() => window.e2e.unplug());
+    await page.getByText('A entrada de áudio foi desconectada').waitFor();
+    await page.getByText('Treino parado no meio do trecho').waitFor();
+    expect(await button('Continuar treino').count()).toBe(0);
+    await button('Ligar entrada').click();
+    await button('Continuar treino').waitFor();
+    await playAfter('Continuar treino', 'right');
+    await expect.poll(() => bpm(page).inputValue(), { timeout: 10_000 }).toBe('124');
+  });
+
   it('asks for another calibration when the sound goes out through another place', async () => {
     await openAssessment();
     await page.getByTitle('Entrada, atraso e tolerância').click();

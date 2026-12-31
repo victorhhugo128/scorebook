@@ -10,6 +10,8 @@ declare global {
       playLoop: (how: 'right' | 'mistakes') => Promise<void>;
       /** Waits for the clicks of the calibration and plays a note with each one. */
       playClicks: () => Promise<void>;
+      /** Takes the microphone away, as pulling its cable would. */
+      unplug: () => void;
     };
   }
 }
@@ -87,6 +89,11 @@ export async function fakeAudio(page: Page, studyId: string, latency: number): P
       window.e2e = {
         deny: null,
         output: 'Fones',
+        unplug: () => {
+          // The music stops with it
+          heardUntil = 0;
+          microphone.stream.getAudioTracks()[0].dispatchEvent(new Event('ended'));
+        },
         playClicks: async () => {
           const start = await firstClick();
           const beat = 60 / 90;

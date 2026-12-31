@@ -425,7 +425,7 @@ export const AssessmentPanel: React.FC<AssessmentPanelProps> = ({
             Treinar o que errei
           </button>
         )}
-        {training?.paused && (
+        {training?.paused && phase === 'ready' && (
           <button type="button" className="btn btn-primary" onClick={assessment.resumeTraining}>
             <Icon name="play" />
             Continuar treino

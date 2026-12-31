@@ -289,6 +289,7 @@ export function useAssessment(
       playback.pause();
       drop();
       closeInput();
+      setTraining((prev) => prev && { ...prev, paused: !prev.finished });
       setError('A entrada de áudio foi desconectada. Ligue-a e tente de novo.');
     };
     const ctx = engine.getContext();
@@ -548,7 +549,7 @@ export function useAssessment(
   };
 
   const resumeTraining = () => {
-    if (!training || training.finished) return;
+    if (!training || training.finished || phase !== 'ready') return;
     setTraining({ ...training, paused: false });
     playPass(training);
   };
