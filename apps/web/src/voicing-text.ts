@@ -30,9 +30,12 @@ const list = (pitches: readonly string[]) => {
   return names.length > 1 ? `${names.slice(0, -1).join(', ')} e ${names.at(-1)}` : names[0];
 };
 
-/** "Baixo: Dó → Lá. Cama: Sol → Lá; ficam Dó e Mi." */
+/**
+ * "Nota do baixo: Dó → Lá. Cama: Sol → Lá; ficam Dó e Mi." The bass is the one of the chord: a guide
+ * bass that also plays the 3rd or the 5th may change even when that note does not.
+ */
 export function changeText({ bass, comping }: ChordChange, hasComping: boolean): string {
-  const bassText = `Baixo: ${bass ? bass.map(noteName).join(' → ') : 'o mesmo'}.`;
+  const bassText = `Nota do baixo: ${bass ? bass.map(noteName).join(' → ') : 'a mesma'}.`;
   if (!hasComping) return bassText;
 
   const { moved, left, entered, kept, shifted } = comping;

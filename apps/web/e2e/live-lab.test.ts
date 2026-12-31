@@ -274,14 +274,14 @@ describe('Toque Livre', () => {
       await pick('C/E 3ª no baixo').click();
       await version('B').click();
       await expectChords(['F', 'G', 'C/E', 'F', 'Dm', 'G']);
-      expect(await change()).toBe('Baixo: Dó → Mi. Cama: igual.');
+      expect(await change()).toBe('Nota do baixo: Dó → Mi. Cama: igual.');
       expect(await played.textContent()).toBe(before);
       expect(await guideBass().inputValue()).toBe('roots');
 
       await pick(/^Csus4/).click();
-      await expect.poll(change).toBe('Baixo: o mesmo. Cama: Mi → Fá; ficam Sol e Dó.');
+      await expect.poll(change).toBe('Nota do baixo: a mesma. Cama: Mi → Fá; ficam Sol e Dó.');
       await pick(/^Am VIm/).click();
-      await expect.poll(change).toBe('Baixo: Dó → Lá. Cama: Sol → Lá; ficam Dó e Mi.');
+      await expect.poll(change).toBe('Nota do baixo: Dó → Lá. Cama: Sol → Lá; ficam Dó e Mi.');
     });
 
     it('gives back the guide bass, unless the player picked another', async () => {

@@ -33,17 +33,17 @@ describe('text of the voicings', () => {
     const change = (from: string, to: string, hasComping = true) =>
       changeText(chordChange(played(from), played(to)), hasComping);
     expect(changeText(chordChange(played('C', 'first'), played('Am', 'second')), true)).toBe(
-      'Baixo: Dó → Lá. Cama: Sol → Lá; ficam Mi e Dó.',
+      'Nota do baixo: Dó → Lá. Cama: Sol → Lá; ficam Mi e Dó.',
     );
     // Both on the root, the whole comping goes up
-    expect(change('C', 'Am')).toBe('Baixo: Dó → Lá. Cama: Sol → Lá; Dó e Mi mudam de oitava.');
-    expect(change('C', 'C/E')).toBe('Baixo: Dó → Mi. Cama: igual.');
-    expect(change('C', 'C7')).toBe('Baixo: o mesmo. Cama: entra Si♭; ficam Dó, Mi e Sol.');
-    expect(change('Cmaj7', 'C')).toBe('Baixo: o mesmo. Cama: sai Si; ficam Dó, Mi e Sol.');
-    expect(change('C', 'Db')).toBe('Baixo: Dó → Ré♭. Cama: Dó → Ré♭, Mi → Fá, Sol → Lá♭.');
-    expect(change('C', 'Am', false)).toBe('Baixo: Dó → Lá.');
+    expect(change('C', 'Am')).toBe('Nota do baixo: Dó → Lá. Cama: Sol → Lá; Dó e Mi mudam de oitava.');
+    expect(change('C', 'C/E')).toBe('Nota do baixo: Dó → Mi. Cama: igual.');
+    expect(change('C', 'C7')).toBe('Nota do baixo: a mesma. Cama: entra Si♭; ficam Dó, Mi e Sol.');
+    expect(change('Cmaj7', 'C')).toBe('Nota do baixo: a mesma. Cama: sai Si; ficam Dó, Mi e Sol.');
+    expect(change('C', 'Db')).toBe('Nota do baixo: Dó → Ré♭. Cama: Dó → Ré♭, Mi → Fá, Sol → Lá♭.');
+    expect(change('C', 'Am', false)).toBe('Nota do baixo: Dó → Lá.');
     expect(changeText(chordChange(played('C'), played('C', 'first')), true)).toBe(
-      'Baixo: o mesmo. Cama: as mesmas notas, em outra ordem.',
+      'Nota do baixo: a mesma. Cama: as mesmas notas, em outra ordem.',
     );
     expect(['1P', '3m', '5d', '7M'].map(bassLabel)).toEqual([
       'tônica no baixo',
