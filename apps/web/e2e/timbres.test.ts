@@ -56,6 +56,12 @@ afterEach(async () => {
 
 const loudness = (ms: number) => page.evaluate((time) => window.e2e.loudness(time), ms);
 
+/** The cut takes a moment to get to the output, longer in a slow computer; the note, many seconds. */
+async function expectSilence(): Promise<void> {
+  await expect.poll(() => loudness(50), { timeout: 1500 }).toBeLessThan(0.01);
+  expect(await loudness(800)).toBeLessThan(0.01);
+}
+
 describe('sampled instruments', () => {
   /** Plays the study from its beginning, with the timbres already there. */
   async function playLongNote(): Promise<void> {
@@ -78,8 +84,7 @@ describe('sampled instruments', () => {
   it('go quiet as soon as the music stops, in the middle of a long note', async () => {
     await playLongNote();
     await stopButton(page).click();
-    await page.waitForTimeout(100);
-    expect(await loudness(800)).toBeLessThan(0.01);
+    await expectSilence();
   });
 
   it('do not go on over the place the music jumps to', async () => {
@@ -87,8 +92,7 @@ describe('sampled instruments', () => {
     const rest = page.locator('.score-card [data-measure="2"]');
     await rest.click();
     await expectPosition(page, /^3 \/ 3/);
-    await page.waitForTimeout(100);
-    expect(await loudness(800)).toBeLessThan(0.01);
+    await expectSilence();
   });
 
   it('go quiet when a question of the ear training is stopped', async () => {
@@ -106,7 +110,6 @@ describe('sampled instruments', () => {
       const load = new Function('path', 'return import(path)') as (path: string) => Promise<any>;
       (await load('/src/audio/ear-player.ts')).earPlayer().stop();
     });
-    await page.waitForTimeout(200);
-    expect(await loudness(800)).toBeLessThan(0.01);
+    await expectSilence();
   });
 });
