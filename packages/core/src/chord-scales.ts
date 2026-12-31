@@ -119,7 +119,7 @@ export function inferScaleForChord(
     }
   }
 
-  const { kind } = classifyChordQuality(symbol, root);
+  const kind = classifyChordQuality(symbol);
   // A slash bass is not a tension
   const upper = resolveChordOverRoot(symbol);
   const intervals = new Set(upper.notes.map((note) => semitonesAbove(note, rootChroma)));
@@ -127,7 +127,7 @@ export function inferScaleForChord(
   const following = nextChord?.valid
     ? {
         semitonesFromHere: semitonesAbove(nextChord.root, rootChroma),
-        kind: classifyChordQuality(next!, nextChord.root).kind,
+        kind: classifyChordQuality(next!),
       }
     : undefined;
   const dominant = () => `${root} ${dominantScale(semitones, center, intervals, following)}`;

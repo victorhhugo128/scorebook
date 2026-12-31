@@ -455,26 +455,26 @@ export type ChordQualityKind =
   | 'aug'
   | 'sus';
 
-export function classifyChordQuality(
-  symbol: string,
-  root: string,
-): { kind: ChordQualityKind; suffix: string } {
-  const normalized = normalizeChordSymbol(symbol);
-  const suffix = normalized.slice(root.length);
+/** Reads the quality from the intervals, so that every way to write a chord gives the same one. */
+export function classifyChordQuality(symbol: string): ChordQualityKind {
+  const { intervals } = resolveChordOverRoot(symbol);
+  const has = (...names: string[]) => names.some((name) => intervals.includes(name));
 
-  if (/^(m|min)7\(?b5/.test(suffix)) return { kind: 'm7b5', suffix };
-  if (/^(dim|o)/.test(suffix)) return { kind: 'dim', suffix };
-  if (/^(aug|\+)/.test(suffix)) return { kind: 'aug', suffix };
-  if (/^(m|min)(?!aj)/.test(suffix)) {
-    return { kind: /(7|9|11|13)/.test(suffix) ? 'min7' : 'min', suffix };
+  if (has('3m')) {
+    if (has('5d')) return has('7m') ? 'm7b5' : 'dim';
+    return has('7m', '7M') ? 'min7' : 'min';
   }
-  if (/^(maj|M)/.test(suffix)) {
-    return { kind: /(7|9|13)/.test(suffix) ? 'maj7' : 'maj', suffix };
-  }
-  if (/^(sus|7sus)/.test(suffix)) return { kind: 'sus', suffix };
-  if (/^(7|9|11|13)/.test(suffix)) return { kind: 'dom7', suffix };
-  return { kind: 'maj', suffix };
+  if (has('7M')) return 'maj7';
+  if (!has('3M') && has('2M', '4P')) return 'sus';
+  if (has('7m')) return 'dom7';
+  return has('5A') ? 'aug' : 'maj';
 }
+
+/** Whether a chord with a minor 3rd has the major 7th of the melodic minor. */
+const isMinorMajor = (symbol: string) => {
+  const { intervals } = resolveChordOverRoot(symbol);
+  return intervals.includes('3m') && intervals.includes('7M');
+};
 
 const CHROMATIC_ROMAN_UPPER = ['I', 'bII', 'II', 'bIII', 'III', 'IV', '#IV', 'V', 'bVI', 'VI', 'bVII', 'VII'];
 const MAJOR_DIATONIC_TARGETS: Record<number, string> = {
@@ -521,7 +521,7 @@ function placeInKey(symbol: string | undefined, center: ParsedKeyCenter): KeyCho
     symbol,
     semitones,
     bass: slash ? fromTonic(slash[1]) : semitones,
-    kind: classifyChordQuality(symbol, chord.root).kind,
+    kind: classifyChordQuality(symbol),
   };
 }
 
@@ -919,9 +919,8 @@ export function analyzeProgression(
     const info = analyzeChordFunction(symbol, key, next, afterNext);
     if (!info) return info;
     if (!localTonics[index]) return prepareLocalTonic(index, info);
-    const isMinorMajor = /m\(?(maj7|M7)/.test(normalizeChordSymbol(symbol));
     return {
-      roman: isMinorMajor ? info.roman.replace(/m7$/, 'm(maj7)') : info.roman,
+      roman: isMinorMajor(symbol) ? info.roman.replace(/m7$/, 'm(maj7)') : info.roman,
       category: 'tonic',
       label: 'Tônica Passageira',
       description: `Preparado pela própria dominante, ${symbol} soa como um novo centro por um momento.`,
@@ -1130,11 +1129,11 @@ function analyzeDegree(
       case 0:
         if (kind === 'min' || kind === 'min7') {
           return {
-            roman: /maj7|M7/.test(normalizeChordSymbol(symbol))
+            roman: isMinorMajor(symbol)
               ? 'Im(maj7)'
               : kind === 'min7'
                 ? 'Im7'
-                : /m6/.test(symbol)
+                : resolveChordOverRoot(symbol).intervals.includes('6M')
                   ? 'Im6'
                   : 'Im',
             category: 'tonic',

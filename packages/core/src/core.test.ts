@@ -673,6 +673,42 @@ describe('harmonic function analysis', () => {
   const read = (key: string, chart: string) =>
     analyzeProgression(chart.split(' '), key).map((fn) => `${fn?.roman}: ${fn?.label}`);
 
+  it('reads the same chord the same way, however it is written', () => {
+    expect(read('C', 'D-7 G7 Cma7 A-7')).toEqual(read('C', 'Dm7 G7 Cmaj7 Am7'));
+    expect(read('Am', 'A-7')).toEqual(['Im7: Tônica Menor']);
+    const spellings = [
+      ['m7', '-7', 'min7', 'mi7'],
+      ['maj7', 'ma7', '^7', '7M', 'Δ', 'Maj7'],
+      ['m6', '-6'],
+      ['m(maj7)', '-ma7', 'mM7', 'mΔ'],
+      ['m7b5', 'ø', '-7b5', 'm7(b5)', 'h7'],
+      ['dim', 'o'],
+      ['aug', '+', '5+'],
+      ['7#5', '+7', 'aug7', '7(#5)'],
+    ];
+    for (const key of ['C', 'Cm', undefined]) {
+      for (const [usual, ...others] of spellings) {
+        for (const other of others) {
+          for (const root of ['C', 'D', 'F', 'G', 'A', 'B']) {
+            const both = [usual, other].map((quality) => ({
+              fn: analyzeChordFunction(`${root}${quality}`, key, 'Fm7'),
+              scale: inferScaleForChord(`${root}${quality}`, key, { next: 'Fm7' }),
+            }));
+            expect(both[1], `${root}${other} in ${key}`).toEqual(both[0]);
+          }
+        }
+      }
+    }
+
+    // A 9 next to the 6 is not a 7th
+    for (const sixth of ['Am6', 'Am6(9)', 'Am6/9']) {
+      expect(analyzeChordFunction(sixth, 'Am')).toMatchObject({ roman: 'Im6' });
+      expect(inferScaleForChord(sixth, 'Am')).toBe('A melodic minor');
+    }
+    expect(analyzeChordFunction('AmM9', 'Am')).toMatchObject({ roman: 'Im(maj7)' });
+    expect([inferScaleForChord('C-7'), inferScaleForChord('Cma7')]).toEqual(['C dorian', 'C ionian']);
+  });
+
   it('tells rising, falling, auxiliary and passing diminished chords apart', () => {
     expect(read('C', 'C7M C#° Dm7 G7')[1]).toBe('#I°: Diminuto Ascendente');
     expect(read('C', 'F7M F#° G7 C7M')[1]).toBe('#IV°: Diminuto Ascendente');
