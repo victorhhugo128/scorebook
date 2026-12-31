@@ -22,6 +22,7 @@ import { LiveLab } from './components/LiveLab';
 import { NoteReviewPanel } from './components/NoteReviewPanel';
 import { PartsBar } from './components/PartsBar';
 import { PrintSheet, type PrintJob } from './components/PrintSheet';
+import { PracticeLogger } from './components/PracticeLogger';
 import { ProgressPage } from './components/ProgressPage';
 import { RecordingForm } from './components/RecordingForm';
 import { RepertoirePage } from './components/RepertoirePage';
@@ -211,11 +212,7 @@ export function App() {
     rememberSettings: !isLabMode,
   });
   const isPlaying = playback.snapshot.status === 'playing';
-  const progress = useProgress(
-    isLabMode ? null : selectedId,
-    playback.snapshot,
-    activeDocument?.measures.length ?? 0,
-  );
+  const progress = useProgress();
 
   const isAssessable = useMemo(
     () => route.page === 'practice' && activeDocument !== null && canAssess(activeDocument),
@@ -743,6 +740,11 @@ export function App() {
 
   return (
     <div className={`studio-shell${isPlaying ? ' is-playing' : ''}`}>
+      <PracticeLogger
+        studyId={isLabMode ? null : selectedId}
+        measureCount={activeDocument?.measures.length ?? 0}
+        playback={playback.store}
+      />
       <TopBar
         page={route.page}
         studyId={selectedId}
