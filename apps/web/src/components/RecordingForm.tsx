@@ -46,6 +46,8 @@ export const RecordingForm: React.FC<RecordingFormProps> = ({ onCreated }) => {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+  /** The latest file chosen, because a long one may be read after the one that replaced it. */
+  const chosenRef = useRef<File | null>(null);
 
   const checkReady = () =>
     fetch('/api/transcribe')
@@ -64,11 +66,13 @@ export const RecordingForm: React.FC<RecordingFormProps> = ({ onCreated }) => {
 
   const chooseFile = async (file: File | undefined) => {
     if (!file) return;
+    chosenRef.current = file;
     setError(null);
     setTake(null);
     const context = new AudioContext();
     try {
       const audio = await context.decodeAudioData(await file.arrayBuffer());
+      if (chosenRef.current !== file) return;
       const channels = Array.from({ length: audio.numberOfChannels }, (_, i) => audio.getChannelData(i));
       const samples = mixDown(channels);
       const detectedBpm = detectTempo(findAttacks(samples, audio.sampleRate));
@@ -77,6 +81,7 @@ export const RecordingForm: React.FC<RecordingFormProps> = ({ onCreated }) => {
       setOffset(firstSound(samples, audio.sampleRate).toFixed(2));
       setTitle((prev) => prev || file.name.replace(/\.wav$/i, ''));
     } catch {
+      if (chosenRef.current !== file) return;
       setError('Não consegui ler este arquivo. Exporte a gravação em WAV e tente de novo.');
     } finally {
       void context.close();
