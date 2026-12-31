@@ -205,6 +205,8 @@ export function useAssessment(
   const onNoteRef = useRef<(note: HeardNote) => void>(() => {});
   const takeRef = useRef<Take | null>(null);
   const timerRef = useRef<number | undefined>(undefined);
+  /** Whether the clicks of a calibration, all scheduled at once, may still be sounding. */
+  const isClickingRef = useRef(false);
   /** Tempo and loop from before the training, to put them back. */
   const beforeTrainingRef = useRef<{ bpm: number; loop: LoopConfig } | null>(null);
   const inputRef = useRef(input);
@@ -262,9 +264,11 @@ export function useAssessment(
     setOutput(found.output);
   }, []);
 
-  /** Forgets the take under way, if any, without judging it. */
+  /** Forgets the take or the calibration under way, if any, without judging it. */
   const drop = useCallback(() => {
     window.clearTimeout(timerRef.current);
+    if (isClickingRef.current) engine.stop();
+    isClickingRef.current = false;
     takeRef.current = null;
     onNoteRef.current = () => {};
     engine.onMeasureScheduled = null;
@@ -539,6 +543,7 @@ export function useAssessment(
     };
     playback.stop();
     const times = engine.playClicks(CALIBRATION_BPM, CALIBRATION_LEAD + CALIBRATION_CLICKS);
+    isClickingRef.current = true;
     const wait = times[times.length - 1] - engine.getContext().currentTime + 0.5 + LISTEN_SEC;
     timerRef.current = window.setTimeout(
       () => finishCalibration(times.slice(CALIBRATION_LEAD), attacks),
@@ -548,7 +553,6 @@ export function useAssessment(
 
   const stop = () => {
     if (phase === 'calibrating') {
-      playback.stop();
       drop();
       setPhase('ready');
     } else if (phase === 'playing') {

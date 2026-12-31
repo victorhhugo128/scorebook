@@ -12,6 +12,8 @@ declare global {
       playClicks: () => Promise<void>;
       /** Takes the microphone away, as pulling its cable would. */
       unplug: () => void;
+      /** The loudest the app gets for some time, in milliseconds. */
+      loudness: (ms: number) => Promise<number>;
     };
   }
 }
@@ -44,6 +46,17 @@ export async function fakeAudio(page: Page, studyId: string, latency: number): P
           return start.apply(this, args);
         } as typeof node.prototype.start;
       }
+
+      // All that sounds goes by here on its way out
+      let meter: AnalyserNode | undefined;
+      const connect = AudioNode.prototype.connect as (...args: unknown[]) => AudioNode;
+      AudioNode.prototype.connect = function (this: AudioNode, ...args: unknown[]) {
+        if (this instanceof DynamicsCompressorNode) {
+          meter = this.context.createAnalyser();
+          connect.call(this, meter);
+        }
+        return connect.apply(this, args);
+      } as typeof connect;
 
       navigator.mediaDevices.getUserMedia = async () => {
         if (window.e2e.deny) throw new DOMException('', window.e2e.deny);
@@ -93,6 +106,16 @@ export async function fakeAudio(page: Page, studyId: string, latency: number): P
           // The music stops with it
           heardUntil = 0;
           microphone.stream.getAudioTracks()[0].dispatchEvent(new Event('ended'));
+        },
+        loudness: async (ms) => {
+          const samples = new Float32Array(meter!.fftSize);
+          let peak = 0;
+          for (const end = performance.now() + ms; performance.now() < end; ) {
+            meter!.getFloatTimeDomainData(samples);
+            peak = samples.reduce((max, v) => Math.max(max, Math.abs(v)), peak);
+            await new Promise((resolve) => setTimeout(resolve, 20));
+          }
+          return peak;
         },
         playClicks: async () => {
           const start = await firstClick();

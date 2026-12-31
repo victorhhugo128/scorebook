@@ -189,6 +189,20 @@ describe('assessment', () => {
     expect(await bpm(page).inputValue()).toBe('200');
   });
 
+  it('stops the clicks of a calibration that is left', async () => {
+    await openAssessment();
+    const loudness = (ms: number) => page.evaluate((time) => window.e2e.loudness(time), ms);
+    await button('Calibrar').click();
+    expect(await loudness(1500)).toBeGreaterThan(0.05);
+    await page.keyboard.press('r');
+    await button('Começar avaliação').waitFor();
+    await button('Calibrar').click();
+    expect(await loudness(1500)).toBeGreaterThan(0.05);
+    await page.getByTitle('Fechar avaliação').click();
+    await page.waitForTimeout(300);
+    expect(await loudness(1500)).toBeLessThan(0.01);
+  });
+
   it('discounts the delay of the output the take was played through', async () => {
     await openAssessment({ latency: 0.15 });
     await page.getByTitle('Entrada, atraso e tolerância').click();
