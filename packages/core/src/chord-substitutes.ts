@@ -1,4 +1,5 @@
 import { Note } from 'tonal';
+import { isChordSymbol } from './chord-swap.js';
 import {
   analyzeChordFunction,
   parseKeyCenter,
@@ -96,7 +97,8 @@ function otherBasses(symbol: string, key?: string): ChordSubstitute[] {
     const bass = Note.simplify(notes[idx]);
     if (Note.chroma(bass) === Note.chroma(written)) return [];
     const found = interval === '1P' ? chord : `${chord}/${bass}`;
-    if (!resolveChord(found).valid) return [];
+    // Without the bass, the end of "C7(4)/E" would become a duration
+    if (!isChordSymbol(found)) return [];
     const roman = analyzeChordFunction(found, key)?.roman ?? '';
     return [{ symbol: found, roman, group: 'bass' as const, bass: interval }];
   });

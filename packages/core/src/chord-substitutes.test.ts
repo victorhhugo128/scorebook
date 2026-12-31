@@ -41,6 +41,8 @@ describe('chords to try', () => {
     // Tensions are not for the bass, and names such as Cb are avoided
     expect(basses('G7(9)')).toEqual(['G7(9)/B 3M', 'G7(9)/D 5P', 'G7(9)/F 7m']);
     expect(basses('C7/4')).toEqual(['C7/4/G 5P', 'C7/4/Bb 7m']);
+    // "C7(4)" alone would be a C7 for four beats
+    expect(basses('C7(4)/E')).toEqual(['C7(4)/G 5P', 'C7(4)/Bb 7m']);
     expect(basses('Abm', 'Ab')).toEqual(['Abm/B 3m', 'Abm/Eb 5P']);
   });
 
