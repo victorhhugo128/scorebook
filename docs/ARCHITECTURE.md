@@ -187,7 +187,7 @@ sequenceDiagram
 
 Endpoints expostos durante `npm run dev`:
 - **`GET /api/studies`**: lê, valida e retorna todos os `.epart.yaml` ordenados naturalmente.
-- **`POST /api/studies`**: recebe `{ title?, filename?, yaml }`, executa `validateEpartYaml(yaml)` (retorna `400` se inválido), sanitiza o nome do arquivo (`sanitizeStudyFilename`) com verificação estrita de contenção de caminho (`targetPath.startsWith(studiesDir + path.sep)`), grava em `data/studies/` e dispara `epart:studies-updated`.
+- **`POST /api/studies`**: recebe `{ title?, filename?, yaml }` em JSON (senão, `415`: exigir esse tipo impede que outro site aberto no navegador crie estudos), executa `validateEpartYaml(yaml)` (retorna `400` se inválido), sanitiza o nome do arquivo (`sanitizeStudyFilename`) com verificação estrita de contenção de caminho (`targetPath.startsWith(studiesDir + path.sep)`), grava em `data/studies/` e dispara `epart:studies-updated`.
 - **`PUT /api/studies`**: recebe `{ relativePath, yaml, expectedYaml }` e regrava o estudo só se o arquivo ainda tiver o conteúdo esperado (senão, `409`). A troca é de uma vez só, para uma queda não deixar o arquivo pela metade; se outro programa o segura, tenta por meio segundo e responde `423`. Com `expectedYaml: null`, recria um estudo deletado, desde que o arquivo não exista.
 - **`DELETE /api/studies`**: apaga o arquivo e devolve o conteúdo em `yaml`, usado pelo **Desfazer**.
 - **Repertório:** as músicas de `data/repertoire/` vêm na mesma lista, com `id` e `relativePath` iniciados por `repertorio/` (`src/repertoire.ts`). `PUT` e `DELETE` escolhem a pasta por esse prefixo; `POST` só cria estudos.

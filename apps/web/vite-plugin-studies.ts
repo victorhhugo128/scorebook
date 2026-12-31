@@ -450,6 +450,14 @@ export function studiesPlugin(options: { studiesDir: string; repertoireDir?: str
         }
 
         if (req.method === 'POST') {
+          // Requiring JSON forces a CORS preflight, so other sites cannot create studies. The
+          // other methods always have one
+          if (!/^application\/json\b/i.test(req.headers['content-type'] ?? '')) {
+            res.statusCode = 415;
+            res.setHeader('Content-Type', 'application/json; charset=utf-8');
+            res.end(JSON.stringify({ ok: false, error: 'Envie o estudo como JSON.' }));
+            return;
+          }
           void (async () => {
             try {
               const body = await readJsonBody(req);

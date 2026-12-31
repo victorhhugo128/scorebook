@@ -84,3 +84,46 @@ describe('saving a study', () => {
     expect(new Set(told)).toEqual(new Set(['change a.epart.yaml']));
   }, 15_000);
 });
+
+describe('requests from another site', () => {
+  /** What a page can send anywhere without asking the browser for permission. */
+  const SIMPLE_TYPES = ['text/plain;charset=UTF-8', 'application/x-www-form-urlencoded', null];
+  const origin = 'https://outro.example';
+
+  it('cannot create studies, because that takes JSON', async () => {
+    const study = { title: 'Novo', yaml: YAML };
+    for (const type of SIMPLE_TYPES) {
+      const response = await fetch(api, {
+        method: 'POST',
+        headers: { Origin: origin, ...(type ? { 'Content-Type': type } : {}) },
+        // Bytes, because fetch names the type of a text by itself
+        body: new TextEncoder().encode(JSON.stringify(study)),
+      });
+      expect(response.status).toBe(415);
+      expect(await response.json()).toEqual({ ok: false, error: 'Envie o estudo como JSON.' });
+    }
+    expect(files()).toEqual(['a.epart.yaml']);
+    expect(told).toEqual([]);
+
+    const response = await send('POST', study);
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({ ok: true, id: 'novo' });
+    expect(files()).toEqual(['a.epart.yaml', 'novo.epart.yaml']);
+  });
+
+  it('do not get the permission that the browser asks for', async () => {
+    for (const method of ['POST', 'PUT', 'DELETE']) {
+      const ask = (from: string) =>
+        fetch(api, {
+          method: 'OPTIONS',
+          headers: {
+            Origin: from,
+            'Access-Control-Request-Method': method,
+            'Access-Control-Request-Headers': 'content-type',
+          },
+        }).then((response) => response.headers.get('Access-Control-Allow-Origin'));
+      expect(await ask(origin)).toBeNull();
+      expect(await ask('http://localhost:5173')).toBe('http://localhost:5173');
+    }
+  });
+});
