@@ -322,6 +322,25 @@ describe('keyboard shortcuts', () => {
     await expect.poll(saved, { timeout: 10_000 }).toEqual(NOTES);
   });
 
+  it('keep the note picked while a change is being undone', async () => {
+    await button('Revisar notas').click();
+    await pick(1, 'Mi · compasso 1');
+    await pressAndExpect('ArrowUp', 'D2/4@A5 F2@A8 D2@A5 A1@E5');
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    await page.route('**/api/studies**', async (route) => {
+      const response = await route.fetch();
+      if (route.request().method() !== 'GET') await held;
+      await route.fulfill({ response });
+    });
+    await press('Control+z');
+    await expect.poll(saved, { timeout: 10_000 }).toEqual(NOTES);
+    await pick(3, 'Lá · compasso 1');
+    answer();
+    await settled();
+    expect(await page.getByText('Lá · compasso 1').count()).toBe(1);
+  });
+
   it('confirm the notes to be checked, one after the other', async () => {
     fs.writeFileSync(file(), STUDY.replace(`"${NOTES[0]}"`, `"${NOTES[0]}", review: [0, 2]`));
     await page.reload();
