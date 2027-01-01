@@ -377,4 +377,24 @@ describe('Toque Livre', () => {
     await expectChords(['Dm7', 'G7']);
     await expect.poll(() => bpm(page).inputValue()).toBe('77');
   });
+
+  it('tells that the study was saved, even when the list takes long to come', async () => {
+    let late = true;
+    await page.route('**/api/studies', async (route) => {
+      const response = await route.fetch();
+      // Only the list asked for by the save, so the one asked for by the watcher comes first
+      if (route.request().method() === 'GET' && late) {
+        late = false;
+        await new Promise((resolve) => setTimeout(resolve, 600));
+      }
+      await route.fulfill({ response });
+    });
+    await button('Salvar').click();
+    await page.getByLabel('Nome do estudo').fill('Outro estudo');
+    await button('Salvar na biblioteca').click();
+    await page.locator('.toast').waitFor();
+    // After both lists came
+    await page.waitForTimeout(1200);
+    expect(await page.locator('.toast').textContent()).toBe('Salvo: outro-estudo.epart.yaml');
+  });
 });

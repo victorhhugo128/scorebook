@@ -10,6 +10,8 @@ import type { StudyEntry } from '../types/studies';
 
 /** One change of a file is told more than once, by the server and by the watcher of the folder. */
 const RELOAD_DELAY_MS = 150;
+/** For how long the watcher may still tell about a change made by the page itself. */
+const OWN_CHANGE_MS = 2000;
 
 function hydrateHarmonicFunctions(entry: StudyEntry): StudyEntry {
   const doc = entry.validation.document;
@@ -63,6 +65,14 @@ export function useStudies(): UseStudiesReturn {
   /** Order of the list requests, so a late answer cannot undo a newer one. */
   const requestsRef = useRef({ sent: 0, applied: 0 });
 
+  /** The last file changed by the page, with its notice, which says more than the watcher's. */
+  const ownChangeRef = useRef({ file: '', label: '', at: 0 });
+  const ownChange = useCallback((action: string, file: string): string => {
+    const label = `${action}: ${file}`;
+    ownChangeRef.current = { file, label, at: Date.now() };
+    return label;
+  }, []);
+
   const fetchStudies = useCallback(async (reason?: string) => {
     if (!import.meta.env.DEV) return;
     const requests = requestsRef.current;
@@ -106,10 +116,10 @@ export function useStudies(): UseStudiesReturn {
       const restored = await api.restoreStudy(relativePath, yaml);
       if (!restored.ok) return restored;
       setDeletedStudy(null);
-      await fetchStudies(`Restaurado: ${relativePath}`);
+      await fetchStudies(ownChange('Restaurado', relativePath));
       return restored;
     },
-    [fetchStudies],
+    [fetchStudies, ownChange],
   );
 
   const saveStudy = useCallback(
@@ -120,10 +130,10 @@ export function useStudies(): UseStudiesReturn {
       const id = saved.filename.replace(/\.epart\.yaml$/i, '');
       practiceStore().change((data) => clearChoices(data, id, Date.now()));
       // Wait, so callers can select the new study right away
-      await fetchStudies(`Salvo: ${saved.filename}`);
+      await fetchStudies(ownChange('Salvo', saved.filename));
       return saved;
     },
-    [fetchStudies],
+    [fetchStudies, ownChange],
   );
 
   const updateStudy = useCallback(
@@ -143,10 +153,10 @@ export function useStudies(): UseStudiesReturn {
         ),
       );
       setUpdatedAt(Date.now());
-      setLastChangeLabel(`Alterado: ${relativePath}`);
+      setLastChangeLabel(ownChange('Alterado', relativePath));
       return saved;
     },
-    [],
+    [ownChange],
   );
 
   useEffect(() => {
@@ -162,7 +172,14 @@ export function useStudies(): UseStudiesReturn {
       const prefix = payload?.event === 'unlink' ? 'Removido' : 'Atualizado';
       const label = payload?.file ? `${prefix}: ${payload.file}` : 'Estudos atualizados';
       window.clearTimeout(timer);
-      timer = window.setTimeout(() => void fetchStudies(label), RELOAD_DELAY_MS);
+      timer = window.setTimeout(() => {
+        const own = ownChangeRef.current;
+        const isOwn =
+          payload?.event !== 'unlink' &&
+          payload?.file === own.file &&
+          Date.now() - own.at < OWN_CHANGE_MS;
+        void fetchStudies(isOwn ? own.label : label);
+      }, RELOAD_DELAY_MS);
     };
 
     import.meta.hot.on('epart:studies-updated', handler);
