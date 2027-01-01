@@ -6,10 +6,18 @@ import { buildPresetProgression, PROGRESSION_PRESETS, validateEpartYaml } from '
 import { findNextPlayableNoteEvent } from './audio/playback-snapshot';
 import {
   advanceOnLoop,
+  buildComparison,
   buildLabDocument,
   cancelQueued,
+  changeComparison,
   changeLabKey,
+  changeLabSound,
+  closeComparison,
   createInitialLiveLabState,
+  enterProgression,
+  keepSwap,
+  openComparison,
+  passageAround,
   rollProgression,
   presetProgression,
   submitProgression,
@@ -17,6 +25,7 @@ import {
   uniqueTitle,
   updateLabSettings,
   writtenProgression,
+  type LiveLabState,
 } from './live-lab';
 import {
   getHarmonicFunctionColor,
@@ -344,6 +353,100 @@ describe('Toque Livre (live lab)', () => {
     expect(writtenProgression(advanceOnLoop(lab), text).title).toBe('Cifra livre em Ab');
     lab = submitProgression(lab, preset, false);
     expect(writtenProgression(lab, text).title).toBe('Cifra livre em Cm');
+  });
+
+  it('understands chords written without capitals', () => {
+    const lab = createInitialLiveLabState();
+    const written = enterProgression(lab, writtenProgression(lab, '| am7/g | c/e |'));
+    expect(written.current.text).toBe('| Am7/G | C/E |');
+    expect(changeLabKey(written, 'D', false).current.text).toBe('| Bm7/A | D/F# |');
+  });
+
+  describe('comparing chords', () => {
+    const withText = (text: string) => {
+      const lab = createInitialLiveLabState();
+      return enterProgression(lab, { ...lab.current, text });
+    };
+    const place = { measure: 2, chord: 0 };
+    const comparing = () =>
+      changeComparison(openComparison(withText('| F | G | C | F |'), place), {
+        swap: { type: 'chord', symbol: 'Am' },
+      });
+    const heard = (lab: LiveLabState) => lab.comparison?.heard;
+
+    it('goes from one version to the other as the loop closes, unless one was picked', () => {
+      const opened = openComparison(withText('| F | G | C | F |'), place);
+      // With nothing to compare with yet, there is a single version
+      expect(advanceOnLoop(opened)).toBe(opened);
+
+      let lab = comparing();
+      expect(heard(lab)).toBe('a');
+      expect(heard((lab = advanceOnLoop(lab)))).toBe('b');
+      expect(heard((lab = advanceOnLoop(lab)))).toBe('a');
+      lab = changeComparison(lab, { heard: 'b', alternates: false });
+      expect(heard(advanceOnLoop(advanceOnLoop(lab)))).toBe('b');
+      expect(heard(advanceOnLoop(changeComparison(lab, { alternates: true })))).toBe('a');
+    });
+
+    it('holds the evolution, and any other progression ends it', () => {
+      const lab = updateLabSettings(comparing(), { evolution: 'semitone', every: 1 });
+      const later = advanceOnLoop(advanceOnLoop(lab));
+      expect(later.current).toBe(lab.current);
+      expect(later.queued).toEqual(lab.queued);
+      // From where it was
+      const closed = closeComparison(later);
+      expect(closed.comparison).toBeNull();
+      expect(advanceOnLoop(closed).key).toBe('Db');
+
+      expect(submitProgression(lab, rollProgression(lab), true).comparison).toBeNull();
+      expect(changeLabKey(lab, 'G', false).comparison).toBeNull();
+      // One already on its way would come in the middle of the comparison
+      const waiting = submitProgression(closed, rollProgression(lab), true);
+      expect(openComparison(waiting, place).comparison).toBeNull();
+    });
+
+    it('builds the other version, and keeps it when asked', () => {
+      const lab = comparing();
+      const original = buildLabDocument(lab.current, lab.sound).validation.document!;
+      const symbols = (doc: typeof original | null) =>
+        doc?.measures.map(({ chords }) => chords[0].symbol);
+      expect(symbols(buildComparison(lab, original))).toEqual(['F', 'G', 'Am', 'F']);
+
+      const position = changeComparison(lab, { swap: { type: 'position', position: 'first' } });
+      const inverted = buildComparison(position, original)!;
+      expect(symbols(inverted)).toEqual(['F', 'G', 'C', 'F']);
+      expect(inverted.measures[2].chords[0].voicing.map((n) => n.pitch[0]).join('')).toBe('EGC');
+      expect(keepSwap(position)).toBe(position);
+
+      const kept = keepSwap(lab);
+      expect(kept.comparison).toBeNull();
+      expect(kept.current.text).toBe('| F | G | Am | F |');
+      expect(kept.history[0].text).toBe('| F | G | C | F |');
+    });
+
+    it('asks for the position again when the sound leaves nothing to compare', () => {
+      const lab = changeComparison(comparing(), {
+        swap: { type: 'position', position: 'first' },
+        heard: 'b',
+      });
+      const swapAfter = (from: LiveLabState, patch: Partial<LiveLabState['sound']>) =>
+        changeLabSound(from, patch).comparison?.swap;
+      expect(changeLabSound(lab, { voicing: 'first' }).comparison).toMatchObject({
+        swap: null,
+        heard: 'a',
+      });
+      expect(swapAfter(lab, { comp: 'none' })).toBeNull();
+      expect(swapAfter(lab, { time: '3/4' })).toBe(lab.comparison!.swap);
+      // Another chord is still another one
+      expect(swapAfter(comparing(), { voicing: 'first' })).toMatchObject({ symbol: 'Am' });
+    });
+
+    it('repeats the chord with its neighbours', () => {
+      expect(passageAround(2, 8)).toEqual({ start: 1, end: 3 });
+      expect(passageAround(0, 8)).toEqual({ start: 0, end: 1 });
+      expect(passageAround(7, 8)).toEqual({ start: 6, end: 7 });
+      expect(passageAround(0, 1)).toEqual({ start: 0, end: 0 });
+    });
   });
 
   it('transposes chords and title, and cancelling restores the current key', () => {

@@ -1927,6 +1927,127 @@ kbd {
   white-space: pre-wrap;
 }
 
+.compare-panel {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 12px;
+  padding: 12px 16px 16px;
+}
+
+.compare-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.compare-header h2 {
+  margin: 0;
+  font-size: var(--text-l);
+  font-weight: 600;
+}
+
+.compare-versions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px;
+}
+
+.compare-version {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  padding: 10px 14px;
+  border: 1px solid var(--epart-ui-border);
+  border-radius: var(--radius-s);
+  background: transparent;
+  color: var(--epart-ui-text-secondary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.compare-version strong {
+  font-size: var(--text-xl);
+  color: var(--epart-ui-text-primary);
+}
+
+.compare-version small {
+  flex-basis: 100%;
+  font-size: var(--text-s);
+}
+
+.compare-version:hover {
+  border-color: var(--epart-ui-border-strong);
+}
+
+.compare-version.active {
+  border-color: var(--epart-ui-accent);
+  background: var(--epart-ui-surface-active);
+}
+
+.compare-letter {
+  font-weight: 600;
+}
+
+.compare-change {
+  margin: 0;
+}
+
+.compare-controls,
+.compare-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.compare-controls {
+  gap: 4px 20px;
+}
+
+.compare-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.compare-group .builder-label {
+  flex: 0 0 110px;
+}
+
+.compare-group .field {
+  width: 110px;
+}
+
+.compare-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--epart-ui-border);
+  border-radius: var(--radius-s);
+  background: transparent;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.compare-chip small {
+  font-size: var(--text-s);
+  font-weight: 400;
+  color: var(--epart-ui-text-secondary);
+}
+
+.compare-chip:hover {
+  background: var(--epart-ui-surface-hover);
+}
+
+.compare-chip.active {
+  border-color: var(--epart-ui-accent);
+  background: var(--epart-ui-surface-active);
+}
+
 .yaml-preview {
   margin: 10px 0 0;
   overflow-x: auto;

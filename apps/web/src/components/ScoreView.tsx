@@ -50,6 +50,8 @@ export interface ScoreViewProps {
   onResetLoop: () => void;
   /** Tells in which position the comping plays each chord of the chart. */
   showPositions?: boolean;
+  /** What else can be done with the chords of the chart. */
+  chartHint?: string;
   /** While the notes are being reviewed, a click picks a note instead of a measure. */
   review?: ScoreReview;
   /** What was heard of each note, while the player is assessed. */
@@ -592,6 +594,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
   onMenu,
   onResetLoop,
   showPositions,
+  chartHint,
   review,
   verdicts,
 }) => {
@@ -843,6 +846,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
             {review
               ? 'Clique em uma nota para revisar, ou em uma pausa para pôr uma nota · Arraste para mudar o tempo · Ctrl ou Shift + clique seleciona várias'
               : 'Clique em um compasso para repetir um trecho'}
+            {asChart && chartHint && ` · ${chartHint}`}
           </span>
         )}
       </div>

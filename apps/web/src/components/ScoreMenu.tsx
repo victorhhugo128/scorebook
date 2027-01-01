@@ -32,6 +32,14 @@ export interface ScoreMenuProps {
   locked: boolean;
   /** Undefined where the music has no parts. */
   parts?: ScoreMenuParts;
+  /** Undefined where chords cannot be compared. */
+  compare?: {
+    /** The chords of the measure. */
+    chords: readonly string[];
+    /** Why it cannot be done now. */
+    problem: string | null;
+    onSelect: (chord: number) => void;
+  };
   onPlayFrom: (measure: number) => void;
   onToggleLoop: (measure: number) => void;
   onClose: () => void;
@@ -125,6 +133,7 @@ export const ScoreMenu: React.FC<ScoreMenuProps> = ({
   loop,
   locked,
   parts,
+  compare,
   onPlayFrom,
   onToggleLoop,
   onClose,
@@ -182,6 +191,15 @@ export const ScoreMenu: React.FC<ScoreMenuProps> = ({
         onSelect: () => onToggleLoop(measure),
       },
     ],
+    (compare?.chords ?? []).map((symbol, index, all): MenuAction => {
+      const which = all.indexOf(symbol) === all.lastIndexOf(symbol) ? '' : ` (${index + 1}º)`;
+      return {
+        label: `Comparar ${symbol}${which} com…`,
+        title: compare?.problem ?? 'Ouvir a progressão com outro acorde neste lugar',
+        disabled: locked || Boolean(compare?.problem),
+        onSelect: () => compare?.onSelect(index),
+      };
+    }),
     [
       ...(canMark
         ? [

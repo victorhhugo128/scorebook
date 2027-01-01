@@ -14,6 +14,7 @@ import { StudyGenerator } from './components/StudyGenerator';
 import { ChangeToast, TopBar, UndoToast } from './components/TopBar';
 import { TransportBar } from './components/TransportBar';
 import { useAiEffort } from './hooks/useAiEffort';
+import { useChordComparison } from './hooks/useChordComparison';
 import { useLabRestart, useLiveLab } from './hooks/useLiveLab';
 import { usePlayback } from './hooks/usePlayback';
 import { usePractice } from './hooks/usePractice';
@@ -151,6 +152,7 @@ export function App() {
   }, [hasPlayer, pause]);
 
   useLabRestart(lab, playback.play);
+  useChordComparison(lab, playback, isLabMode);
 
   /** Two studies with the same title would be hard to tell apart. */
   const saveAs = (name: string, write: (title: string) => string) => {

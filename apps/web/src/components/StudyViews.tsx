@@ -15,6 +15,7 @@ export interface StudyViewsProps {
   scaffolding: ScaffoldingSettings;
   onMenu: (place: ScorePlace) => void;
   showPositions?: boolean;
+  chartHint?: string;
   review?: ScoreReview;
   verdicts?: ScoreVerdicts;
   /** Goes between the instrument and the score. */
@@ -29,6 +30,7 @@ export const StudyViews: React.FC<StudyViewsProps> = ({
   scaffolding,
   onMenu,
   showPositions,
+  chartHint,
   review,
   verdicts,
   children,
@@ -52,6 +54,7 @@ export const StudyViews: React.FC<StudyViewsProps> = ({
         onMenu={onMenu}
         onResetLoop={measures.repeatAll}
         showPositions={showPositions}
+        chartHint={chartHint}
         review={review}
         verdicts={verdicts}
       />

@@ -3,10 +3,19 @@ import type { UseLiveLabReturn } from '../hooks/useLiveLab';
 import type { UsePlaybackReturn } from '../hooks/usePlayback';
 import { usePlayerShortcuts } from '../hooks/usePlayerShortcuts';
 import { useScoreMenu } from '../hooks/useScoreMenu';
-import { buildLabDocument } from '../live-lab';
+import {
+  buildLabDocument,
+  changeComparison,
+  closeComparison,
+  isAboutToChange,
+  keepSwap,
+  openComparison,
+  passageAround,
+} from '../live-lab';
 import { measureActions } from '../measure-actions';
 import type { StudyResult } from '../studies-api';
 import type { ScaffoldingSettings } from '../types/studies';
+import { ChordCompare } from './ChordCompare';
 import { LiveLab } from './LiveLab';
 import { ScoreMenu } from './ScoreMenu';
 import { StudyViews } from './StudyViews';
@@ -24,12 +33,16 @@ export interface LiveLabPageProps {
 
 /** Page of the Toque Livre: the controls of the progression around the instrument and the score. */
 export const LiveLabPage: React.FC<LiveLabPageProps> = ({ lab, playback, scaffolding, onSave }) => {
-  const { state, document, leave } = lab;
+  const { state, document, original, compared, leave, change } = lab;
   useEffect(() => leave, [leave]);
-  const { current, sound } = state;
+  const { current, sound, comparison } = state;
   const { bpm, countIn, fillsEnabled } = playback;
   const measures = measureActions(document, playback, false);
   const menu = useScoreMenu(document, null, 'live-lab');
+
+  const last = document ? document.measures.length - 1 : 0;
+  const passage = comparison && passageAround(comparison.place.measure, last + 1);
+  const { repeated } = measures;
 
   // How it is when they run, not when the page was drawn
   const isPlayingNow = () => playback.store.get().status === 'playing';
@@ -73,7 +86,29 @@ export const LiveLabPage: React.FC<LiveLabPageProps> = ({ lab, playback, scaffol
             scaffolding={scaffolding}
             onMenu={menu.open}
             showPositions={document.backing.comp !== 'none'}
-          />
+            chartHint="Botão direito em um compasso para comparar um acorde"
+          >
+            {comparison && passage && original && (
+              <ChordCompare
+                key={`${comparison.place.measure},${comparison.place.chord}`}
+                original={original}
+                compared={compared}
+                comparison={comparison}
+                bassPlays={playback.guideBassMode !== 'off' && !playback.mixer.muteBass}
+                onChange={(patch) => change(changeComparison(state, patch))}
+                onlyPassage={
+                  passage.start === 0 && passage.end === last
+                    ? undefined
+                    : repeated?.start === passage.start && repeated.end === passage.end
+                }
+                onOnlyPassageChange={(only) =>
+                  only ? measures.repeat(passage) : measures.repeatAll()
+                }
+                onKeep={() => change(keepSwap(state))}
+                onClose={() => change(closeComparison(state))}
+              />
+            )}
+          </StudyViews>
         )}
       </LiveLab>
       {document && menu.place && (
@@ -83,6 +118,14 @@ export const LiveLabPage: React.FC<LiveLabPageProps> = ({ lab, playback, scaffol
           place={menu.place}
           loop={measures.repeated}
           locked={false}
+          compare={{
+            chords: (original?.measures[menu.place.measure]?.chords ?? []).map((c) => c.symbol),
+            problem: isAboutToChange(state)
+              ? 'Espere a próxima progressão entrar, ou cancele-a'
+              : null,
+            onSelect: (chord) =>
+              change(openComparison(state, { measure: menu.place!.measure, chord })),
+          }}
           onPlayFrom={measures.playFrom}
           onToggleLoop={(index) => measures.toggleRepeat({ start: index, end: index })}
           onClose={menu.close}

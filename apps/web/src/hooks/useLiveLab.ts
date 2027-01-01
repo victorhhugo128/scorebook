@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObjec
 import type { EpartDocument } from '@epart/core';
 import {
   advanceOnLoop,
+  buildComparison,
   buildLabDocument,
+  closeComparison,
   createInitialLiveLabState,
   enterProgression,
   rollProgression,
@@ -17,6 +19,10 @@ export interface UseLiveLabReturn {
   change: (next: LiveLabState) => void;
   /** What is played: it only exists in memory. */
   document: EpartDocument | null;
+  /** The current progression, which is what is played unless the other version is being heard. */
+  original: EpartDocument | null;
+  /** The version B of a comparison. */
+  compared: EpartDocument | null;
   /** Draws another progression, which waits for the end of the loop while the music plays. */
   generate: (isPlaying: boolean) => void;
   /** Swaps to the queued progression now, going on from its first measure if the music plays. */
@@ -25,7 +31,10 @@ export interface UseLiveLabReturn {
   advance: () => void;
   /** To be told of the settings the player changes in the transport bar. */
   noteSettings: (changed: Partial<StudySettings>) => void;
-  /** To be called when the player goes to another page: the tempo waits with the progression. */
+  /**
+   * To be called when the player goes to another page: the tempo waits with the progression, and
+   * the comparison ends.
+   */
   leave: () => void;
   /**
    * Whether the document that comes next begins from its first measure, instead of going on. A ref,
@@ -47,18 +56,32 @@ export function useLiveLab(): UseLiveLabReturn {
   const leave = useCallback(() => {
     const tempo = tempoRef.current;
     tempoRef.current = null;
-    if (tempo !== null) change((now) => ({ ...now, sound: { ...now.sound, tempo } }));
+    change((now) => {
+      const next = closeComparison(now);
+      return tempo === null ? next : { ...next, sound: { ...next.sound, tempo } };
+    });
   }, []);
 
-  const document = useMemo(
-    () => buildLabDocument(state.current, state.sound).validation.document ?? null,
-    [state.current, state.sound],
+  const { current, sound, comparison } = state;
+  const original = useMemo(
+    () => buildLabDocument(current, sound).validation.document ?? null,
+    [current, sound],
+  );
+  const place = comparison?.place;
+  const swap = comparison?.swap;
+  // Not again each time the other version is heard, or it would be another document
+  const compared = useMemo(
+    () => original && buildComparison({ current, sound, comparison }, original),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [original, place, swap],
   );
 
   return {
     state,
     change,
-    document,
+    document: comparison?.heard === 'b' && compared ? compared : original,
+    original,
+    compared,
     generate: (isPlaying) => {
       const latest =
         state.queued && !state.queued.auto ? state.queued.progression : state.current;
