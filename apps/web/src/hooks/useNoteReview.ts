@@ -225,7 +225,8 @@ export function useNoteReview(
       doc && places && last.places && placesBefore(places.now, last.places, doc.measures.length);
     if (!(await save(last.before, last.after))) return;
     setHistory((prev) => prev.slice(0, -1));
-    setSelected(last.selected);
+    // As in the other changes, what was picked in the meantime stays picked
+    setSelected((now) => (now === selected ? last.selected : now));
     if (back) places.goTo(back);
   };
 
