@@ -239,11 +239,12 @@ describe('keyboard shortcuts', () => {
 
   const saved = () =>
     [...fs.readFileSync(file(), 'utf-8').matchAll(/notes: "([^"]*)"/g)].map((match) => match[1]);
-  /** Each key waits for the last change to be saved, as the keys do nothing until then. */
+  /** The file changes before the page knows it was saved, and the keys do nothing until then. */
+  const settled = () => button(/^(Está certa|Adicionar nota)$/).click({ trial: true });
   const pressAndExpect = async (key: string, first: string) => {
-    await button('Apagar').click({ trial: true });
     await press(key);
     await expect.poll(saved, { timeout: 10_000 }).toEqual([first, ...NOTES.slice(1)]);
+    await settled();
   };
   /** Clicks a note, or a rest, of the first measure. */
   async function pick(index: number, label: string | RegExp): Promise<void> {
@@ -263,15 +264,11 @@ describe('keyboard shortcuts', () => {
     await pressAndExpect('ArrowUp', 'D2/4@A5 F2@A8 D2@A5 A1@E5');
     await pressAndExpect('ArrowDown', NOTES[0]);
     await pressAndExpect('Delete', 'D2/4@A5 r D2@A5 A1@E5');
-    await button('Desfazer').click({ trial: true });
-    await press('Control+z');
-    await expect.poll(saved, { timeout: 10_000 }).toEqual(NOTES);
+    await pressAndExpect('Control+z', NOTES[0]);
     // Also after the tempo was changed with the mouse
     await pressAndExpect('Delete', 'D2/4@A5 r D2@A5 A1@E5');
     await page.getByLabel('Controle de BPM').click();
-    await button('Desfazer').click({ trial: true });
-    await press('Control+z');
-    await expect.poll(saved, { timeout: 10_000 }).toEqual(NOTES);
+    await pressAndExpect('Control+z', NOTES[0]);
     await page.getByTitle('Voltar para 120 BPM').click();
     // Not even with the review open do the others stop working
     await press('m');
@@ -296,10 +293,52 @@ describe('keyboard shortcuts', () => {
     await pressAndExpect('Delete', 'D2/4@A5 r D2@A5 E2@A7');
     await pick(1, /^Pausa de .* · compasso 1$/);
     await pressAndExpect('Enter', 'D2/4@A5 D2/16@A5 r/8. D2/4@A5 E2@A7');
-    await button('Apagar').click({ trial: true });
     await press('Shift+Delete');
     await expect.poll(saved, { timeout: 10_000 }).toEqual(NOTES.slice(1));
     await expectStopped(page);
+  });
+
+  it('work as soon as the buttons do, after a change is saved', async () => {
+    await button('Revisar notas').click();
+    await pick(1, 'Mi · compasso 1');
+    const answered = await page.evaluate(
+      () =>
+        new Promise<boolean>((resolve) => {
+          const undo = document.querySelector<HTMLButtonElement>('[aria-label="Desfazer"]')!;
+          /** Whether the page did something with the key. */
+          const send = (init: KeyboardEventInit) =>
+            !document.body.dispatchEvent(
+              new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }),
+            );
+          new MutationObserver((_, observer) => {
+            if (undo.disabled) return;
+            observer.disconnect();
+            resolve(send({ key: 'z', ctrlKey: true }));
+          }).observe(undo, { attributes: true });
+          send({ key: 'ArrowLeft' });
+        }),
+    );
+    expect(answered).toBe(true);
+    await expect.poll(saved, { timeout: 10_000 }).toEqual(NOTES);
+  });
+
+  it('keep the note picked while a change is being undone', async () => {
+    await button('Revisar notas').click();
+    await pick(1, 'Mi · compasso 1');
+    await pressAndExpect('ArrowUp', 'D2/4@A5 F2@A8 D2@A5 A1@E5');
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    await page.route('**/api/studies**', async (route) => {
+      const response = await route.fetch();
+      if (route.request().method() !== 'GET') await held;
+      await route.fulfill({ response });
+    });
+    await press('Control+z');
+    await expect.poll(saved, { timeout: 10_000 }).toEqual(NOTES);
+    await pick(3, 'Lá · compasso 1');
+    answer();
+    await settled();
+    expect(await page.getByText('Lá · compasso 1').count()).toBe(1);
   });
 
   it('confirm the notes to be checked, one after the other', async () => {
@@ -311,7 +350,7 @@ describe('keyboard shortcuts', () => {
     await page.getByRole('heading', { name: 'Teste' }).click();
     await press('Enter');
     await expect.poll(() => fs.readFileSync(file(), 'utf-8')).toMatch(/review: \[ ?2 ?\]/);
-    await button('Apagar').click({ trial: true });
+    await settled();
     await press('Enter');
     await expect.poll(() => fs.readFileSync(file(), 'utf-8')).not.toContain('review');
   });
