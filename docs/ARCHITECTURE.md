@@ -105,6 +105,8 @@ flowchart LR
   Implementa o lexer/parser da gramática compacta:
   `[PITCH | @STRING+FRET][/DUR[.]][@STRING+FRET][:FINGER][[TECH]][_]`
   Mantém estado de *carry-over* de duração dentro do compasso, suporta tercinas (`t`), pontuações (`.`), pausas (`r`), *ghost notes* (`x`) e ligaduras (`_`). Acordes unem notas com `+`: a primeira é o próprio evento e as demais ficam em `chordNotes`.
+- **`chord-position.ts`**, **`chord-swap.ts`**, **`chord-substitutes.ts`** e **`chord-change.ts`**
+  - Posição dos acordes da cama (fundamental e inversões, com `backing.voicing`), troca de um acorde sem mudar os outros (`comparedTo` leva o original ao baixo-guia), sugestões de substitutos (outros graus, outra cor e outro baixo) e as notas que mudam de um acorde para o outro.
 - **`harmony.ts`**
   Integra a biblioteca `tonal` para:
   - `parseChordSpecs` / `resolveChord` / `resolveScale` (incluindo múltiplos acordes com duração explícita por compasso como `"Dm7(2) G7(2)"`).
@@ -301,6 +303,7 @@ Componentes em `src/components/`:
 | `StudyHeader.tsx` / `StudyDrawer.tsx` | Título e ações do estudo na página Praticar; lista rápida para trocar de estudo sem sair dela. |
 | `Popover.tsx` / `Icon.tsx` | Botão com painel flutuante e conjunto único de ícones SVG, usados em toda a interface. |
 | `LiveLabPage.tsx` / `LiveLab.tsx` | Toque Livre. A página liga os controles (`LiveLab`) ao som, ao salvamento e aos atalhos. As progressões ficam em `src/hooks/useLiveLab.ts`, chamado pelo `App`, porque esperam o usuário voltar e porque a reprodução precisa do documento delas. É um laboratório ao vivo, em memória, com presets, cifra livre, salvamento sob demanda em `data/studies/`, fila da próxima progressão e evolução automática por volta (lógica pura em `src/live-lab.ts`). |
+| `ChordCompare.tsx` | Painel que compara um acorde da progressão com outro, ou com ele mesmo em outra posição. A versão A é a progressão atual e a B é um segundo documento em memória, montado por `buildComparison` (`src/live-lab.ts`) com `swapChord` e `compareWith` do core, que mantêm iguais os outros acordes. A alternância acontece no fim da volta, em `advanceOnLoop`, e `src/hooks/useChordComparison.ts` prepara o loop e o baixo-guia e os devolve no fim. |
 | `StudyViews.tsx` | O instrumento (braço ou teclado) e a partitura, iguais no estudo e no Toque Livre. |
 | `KeyboardView.tsx` | Teclado de 88 teclas com o acorde/escala atual e as notas de cada mão; substitui o braço no piano. |
 | `StudyChat.tsx` | Painel lateral "Editar com IA": conversa sobre o estudo aberto, com alteração de compassos selecionados e desfazer. |

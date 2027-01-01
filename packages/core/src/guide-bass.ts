@@ -54,7 +54,7 @@ function durationSpecFromBeats(beats: number): {
 }
 
 /** The note under a chord: its root, unless another one is written after the slash. */
-const bassOf = ({ symbol, root }: ChordSegment) =>
+export const bassOf = ({ symbol, root }: Pick<ChordSegment, 'symbol' | 'root'>) =>
   /\/([A-G][#b]?)$/.exec(symbol.trim())?.[1] ?? root;
 
 function findNextBass(
@@ -85,8 +85,26 @@ export function generateGuideBassEvents(
   doc: EpartDocument,
   mode: GuideBassMode,
 ): Map<number, ResolvedNoteEvent[]> {
+  if (mode === 'off') return new Map();
+  // Every chord begins from where it does in the original, or the swapped one could take the
+  // next ones to another octave
+  const hands = doc.comparedTo && playGuideBass(doc.comparedTo, mode).hands;
+  return playGuideBass(doc, mode, hands).events;
+}
+
+/** Where the hand is when a chord begins. */
+interface BassHand {
+  anchorFret: number;
+  lastMidi: number;
+}
+
+function playGuideBass(
+  doc: EpartDocument,
+  mode: GuideBassMode,
+  givenHands?: readonly BassHand[],
+): { events: Map<number, ResolvedNoteEvent[]>; hands: BassHand[] } {
   const result = new Map<number, ResolvedNoteEvent[]>();
-  if (mode === 'off') return result;
+  const hands: BassHand[] = [];
 
   const profile = doc.instrumentProfile;
   // Guitars and keyboards read the same line one octave above the bass
@@ -155,6 +173,8 @@ export function generateGuideBassEvents(
 
     for (let sIdx = 0; sIdx < measure.chords.length; sIdx++) {
       const seg = measure.chords[sIdx];
+      ({ anchorFret, lastMidi } = givenHands?.[hands.length] ?? { anchorFret, lastMidi });
+      hands.push({ anchorFret, lastMidi });
       const bassMidi =
         pickBassMidiForPitchClass(
           bassOf(seg),
@@ -281,5 +301,5 @@ export function generateGuideBassEvents(
     result.set(measure.index, events);
   }
 
-  return result;
+  return { events: result, hands };
 }

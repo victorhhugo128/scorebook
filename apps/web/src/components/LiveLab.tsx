@@ -22,6 +22,7 @@ import {
   buildLabDocument,
   cancelQueued,
   changeLabKey,
+  changeLabSound,
   labKeyLabel,
   presetProgression,
   submitProgression,
@@ -184,7 +185,7 @@ export const LiveLab: React.FC<LiveLabProps> = ({
     onChange(submitProgression(state, progression, isPlaying));
 
   const setSound = (patch: Partial<LabSound>) =>
-    onChange({ ...state, sound: { ...sound, ...patch } });
+    onChange(changeLabSound(state, patch));
 
   const handleStyle = (style: BackingStyle) => {
     const info = getBackingStyleInfo(style);
@@ -332,7 +333,7 @@ export const LiveLab: React.FC<LiveLabProps> = ({
           </div>
         )}
 
-        {queued && (
+        {queued && !(queued.auto && state.comparison) && (
           <div className="lab-queue" role="status">
             <div className="lab-queue-text">
               <span className="builder-label">

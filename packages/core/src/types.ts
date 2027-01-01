@@ -299,6 +299,8 @@ export interface EpartDocument {
   tempo: TempoConfig;
   backing: BackingConfig;
   measures: ResolvedMeasure[];
+  /** Only in memory: the same music with one chord changed, which the guide bass follows. */
+  comparedTo?: EpartDocument;
 }
 
 export type DiagnosticSeverity = 'error' | 'warning';

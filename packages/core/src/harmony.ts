@@ -1361,6 +1361,20 @@ function analyzeFullChord(
 
 const FLAT_PITCH_CLASSES = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
 
+/** Writes the roots and the basses in capitals: "am7/g" becomes "Am7/G". The rest stays. */
+export function capitalizeChords(progressionText: string): string {
+  return progressionText
+    .split(/(\s+|\|+|\[[^\]]+\])/)
+    .map((chunk) => {
+      const written = chunk
+        .replace(/^[a-g]/, (root) => root.toUpperCase())
+        .replace(/\/[a-g](?=[#b]?(\(\d+(\.\d+)?\))?$)/, (bass) => bass.toUpperCase());
+      const [spec] = parseChordSpecs(written);
+      return spec && resolveChord(spec.symbol).valid ? written : chunk;
+    })
+    .join('');
+}
+
 /** Changes the chords of a chart, preserving barlines, `%`, and `[Section]` tags. */
 function mapChords(
   progressionText: string,
