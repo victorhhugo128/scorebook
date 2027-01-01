@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useLayoutEffect, useRef, useState } from 'react';
 import {
   findPositionsForPitch,
   linkOf,
@@ -286,7 +286,8 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
     if (byMouse.current) select.blur();
   };
 
-  useEffect(() => {
+  // With the drawing and not after it, or a key pressed right then would find the last state
+  useLayoutEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.altKey || e.repeat || e.defaultPrevented) return;
       const target = e.target as HTMLElement | null;

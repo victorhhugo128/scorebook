@@ -298,6 +298,30 @@ describe('keyboard shortcuts', () => {
     await expectStopped(page);
   });
 
+  it('work as soon as the buttons do, after a change is saved', async () => {
+    await button('Revisar notas').click();
+    await pick(1, 'Mi · compasso 1');
+    const answered = await page.evaluate(
+      () =>
+        new Promise<boolean>((resolve) => {
+          const undo = document.querySelector<HTMLButtonElement>('[aria-label="Desfazer"]')!;
+          /** Whether the page did something with the key. */
+          const send = (init: KeyboardEventInit) =>
+            !document.body.dispatchEvent(
+              new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }),
+            );
+          new MutationObserver((_, observer) => {
+            if (undo.disabled) return;
+            observer.disconnect();
+            resolve(send({ key: 'z', ctrlKey: true }));
+          }).observe(undo, { attributes: true });
+          send({ key: 'ArrowLeft' });
+        }),
+    );
+    expect(answered).toBe(true);
+    await expect.poll(saved, { timeout: 10_000 }).toEqual(NOTES);
+  });
+
   it('confirm the notes to be checked, one after the other', async () => {
     fs.writeFileSync(file(), STUDY.replace(`"${NOTES[0]}"`, `"${NOTES[0]}", review: [0, 2]`));
     await page.reload();
