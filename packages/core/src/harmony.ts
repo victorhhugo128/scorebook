@@ -369,14 +369,23 @@ function selectVoicingChromas(chord: ChordResolution): number[] {
   const all = chromasOf(chord.notes);
   if (all.length <= VOICING_MAX_NOTES) return all;
 
-  const { notes, intervals } = resolveChordOverRoot(chord.symbol);
+  return chromasOf(selectVoicingTones(chord.symbol).map(({ note }) => note));
+}
+
+/** Those notes, without the written bass. One of the intervals can be asked to stay. */
+export function selectVoicingTones(
+  symbol: string,
+  staying?: string,
+): Array<{ note: string; interval: string }> {
+  const { notes, intervals } = resolveChordOverRoot(symbol);
   // The root would clash with a b9, and then it goes before the 5th
   const expendable = intervals.includes('9m') ? ['1P', '5P', '9M'] : ['5P', '1P', '9M'];
   let kept = notes.map((note, idx) => ({ note, interval: intervals[idx] }));
   for (const extra of expendable) {
+    if (extra === staying) continue;
     if (kept.length > VOICING_MAX_NOTES) kept = kept.filter(({ interval }) => interval !== extra);
   }
-  return chromasOf(kept.map(({ note }) => note)).slice(0, VOICING_MAX_NOTES);
+  return kept.slice(0, VOICING_MAX_NOTES);
 }
 
 /**

@@ -72,6 +72,7 @@ export const LiveLabPage: React.FC<LiveLabPageProps> = ({ lab, playback, scaffol
             measures={measures}
             scaffolding={scaffolding}
             onMenu={menu.open}
+            showPositions={document.backing.comp !== 'none'}
           />
         )}
       </LiveLab>

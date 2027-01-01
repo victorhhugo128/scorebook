@@ -48,6 +48,8 @@ export interface ScoreViewProps {
   /** The right button, or a long touch, on a measure. */
   onMenu?: (place: ScorePlace) => void;
   onResetLoop: () => void;
+  /** Tells in which position the comping plays each chord of the chart. */
+  showPositions?: boolean;
   /** While the notes are being reviewed, a click picks a note instead of a measure. */
   review?: ScoreReview;
   /** What was heard of each note, while the player is assessed. */
@@ -589,6 +591,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
   onMeasureClick,
   onMenu,
   onResetLoop,
+  showPositions,
   review,
   verdicts,
 }) => {
@@ -850,6 +853,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
             document={document}
             scaffolding={scaffolding}
             theme={theme}
+            showPositions={showPositions}
             playback={playback}
             inSelection={inSelection}
             onMeasureClick={onMeasureClick}

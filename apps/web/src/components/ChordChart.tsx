@@ -5,11 +5,14 @@ import type { PlaybackStore } from '../playback-store';
 import { chordIndexAt } from '../score-layout';
 import { getHarmonicFunctionColor, type ThemeTokens } from '../theme';
 import type { ScaffoldingSettings } from '../types/studies';
+import { positionLabel, voicingNotes } from '../voicing-text';
 
 export interface ChordChartProps {
   document: EpartDocument;
   scaffolding: ScaffoldingSettings;
   theme: ThemeTokens;
+  /** Tells in which position the comping plays each chord, and its notes. */
+  showPositions?: boolean;
   /** The props below only matter on screen; on paper nothing is playing. */
   activeMeasureIndex?: number;
   /** Chord and beat of that measure, both from zero; -1 for none. */
@@ -24,6 +27,7 @@ export const ChordChart: React.FC<ChordChartProps> = ({
   document,
   scaffolding,
   theme,
+  showPositions = false,
   activeMeasureIndex = -1,
   activeChordIndex = -1,
   activeBeatIndex = -1,
@@ -91,6 +95,15 @@ export const ChordChart: React.FC<ChordChartProps> = ({
                       )}
                       {scaffolding.showChordsAndTips && seg.scale && (
                         <div className="backing-scale-label">{seg.scale}</div>
+                      )}
+                      {showPositions && seg.voicing.length > 0 && (
+                        <div
+                          className="backing-voicing"
+                          title="Posição e notas da cama harmônica, do grave para o agudo"
+                        >
+                          <span>{positionLabel(seg)}</span>
+                          <span>{voicingNotes(seg)}</span>
+                        </div>
                       )}
                     </div>
                   );

@@ -282,13 +282,13 @@ describe('Toque Livre (live lab)', () => {
     for (const tempo of [30, 137, 280]) {
       const { yaml, validation } = buildLabDocument(
         lab.current,
-        { ...lab.sound, tempo },
+        { ...lab.sound, tempo, voicing: 'first' },
         { countIn: false, fills: false },
       );
       expect(validation.errors).toEqual([]);
       expect(validateEpartYaml(yaml).document).toMatchObject({
         tempo: { default: tempo },
-        backing: { count_in: false, fills: false },
+        backing: { count_in: false, fills: false, voicing: 'first' },
       });
     }
   });
