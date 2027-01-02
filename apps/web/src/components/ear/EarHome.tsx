@@ -10,7 +10,7 @@ import {
 import type { EarRounds } from '../../ear/ear-data';
 import { earStreak, type EarOverview } from '../../ear/ear-review';
 import { planEarSkill, type EarSessionMode, type EarSettings, type EarTimbre } from '../../ear/ear-session';
-import { EAR_SKILL_INFO, EAR_TIMBRES, levelHint, toReview } from '../../ear/ear-text';
+import { EAR_SKILL_INFO, EAR_TIMBRES, LEVEL_RULE, levelHint, toReview } from '../../ear/ear-text';
 import { useToday } from '../../hooks/useToday';
 import { Icon } from '../Icon';
 import { Popover } from '../Popover';
@@ -49,7 +49,8 @@ export const EarHome: React.FC<EarHomeProps> = ({
         <div className="page-header-text">
           <h1 className="page-title">Treino de ouvido</h1>
           <p className="page-summary">
-            Ouça, responda e compare. O que você erra volta mais vezes; o que já sabe, cada vez menos.
+            Ouça, responda e compare. O que você erra volta mais vezes; o que já sabe, cada vez menos.{' '}
+            {LEVEL_RULE}
           </p>
         </div>
         <Popover

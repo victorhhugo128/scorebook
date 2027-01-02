@@ -29,7 +29,7 @@ import {
 } from './ear-session';
 import { answerMarks } from './ear-marks';
 import { createEarStore } from './ear-store';
-import { levelHint } from './ear-text';
+import { LEVEL_RULE, levelHint } from './ear-text';
 
 const at = (day: number, hour = 12) => new Date(2026, 4, day, hour).getTime();
 
@@ -123,6 +123,7 @@ describe('levels', () => {
     });
     const poor = { up4: [2, 4], up7: [3, 3], up12: [3, 3] } as const;
     expect(earLevelProgress('intervals', [round(1, poor), round(1, poor)]).level).toBe(1);
+    expect(LEVEL_RULE).toBe('O nível sobe com 85% de acerto nas últimas 20 respostas.');
     // A bad start is forgotten
     const rounds = [round(1, poor), round(1, poor), round(2, good), round(2, good)];
     expect(earLevelProgress('intervals', rounds).level).toBe(2);
@@ -143,7 +144,7 @@ describe('levels', () => {
   it('does not round up to the goal what is still below it', () => {
     const close = round(1, { up4: [11, 13], up7: [11, 13], up12: [11, 13] });
     expect(levelHint('intervals', earLevelProgress('intervals', [close]))).toBe(
-      '84% de acerto nas últimas respostas. Sobe com 85%.',
+      '84% de acerto nas últimas respostas.',
     );
   });
 

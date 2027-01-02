@@ -81,19 +81,21 @@ export function describeAnswer(question: EarQuestion, answer: readonly string[])
 export const percent = (right: number, asked: number): string =>
   asked > 0 ? `${Math.round((right / asked) * 100)}%` : '–';
 
+/** The rule of the levels, the same for every exercise. */
+export const LEVEL_RULE = `O nível sobe com ${Math.round(LEVEL_ACCURACY * 100)}% de acerto nas últimas ${LEVEL_ANSWERS} respostas.`;
+
 /** What is left to go up from the level. */
 export function levelHint(skill: EarSkill, { level, asked, right, missing }: EarLevelProgress): string {
   if (level >= maxEarLevel(skill)) return 'Último nível: agora é manter.';
-  const goal = Math.round(LEVEL_ACCURACY * 100);
-  if (asked === 0) return `Sobe com ${goal}% de acerto em ${LEVEL_ANSWERS} respostas.`;
+  if (asked === 0) return 'Nenhuma resposta neste nível.';
   if (asked < LEVEL_ANSWERS) {
-    return `${asked} de ${LEVEL_ANSWERS} respostas, ${percent(right, asked)} certas. Sobe com ${goal}%.`;
+    return `${asked} de ${LEVEL_ANSWERS} respostas, ${percent(right, asked)} certas.`;
   }
   if (right / asked >= LEVEL_ACCURACY && missing.length > 0) {
     return `Falta acertar: ${missing.map((id) => getEarItem(skill, id).name).join(', ')}.`;
   }
   // Rounded up, it could look like the goal was already met
-  return `${Math.floor((right * 100) / asked)}% de acerto nas últimas respostas. Sobe com ${goal}%.`;
+  return `${Math.floor((right * 100) / asked)}% de acerto nas últimas respostas.`;
 }
 
 /** Keys that pick each option, in the order they are shown. */
