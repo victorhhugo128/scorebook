@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { DeletedStudy } from '../hooks/useStudies';
-import { routeHref, type Route } from '../routes';
+import { PAGE_NAMES, routeHref, type Route } from '../routes';
 import { useTheme } from '../theme';
 import { Icon } from './Icon';
 import { Popover } from './Popover';
@@ -26,14 +26,14 @@ export const TopBar: React.FC<TopBarProps> = ({ page, studyId }) => {
     nav.scrollLeft += left + width / 2 - (shown.left + shown.width / 2);
   }, [page]);
 
-  const pages: Array<{ route: Route; label: string }> = [
-    { route: { page: 'today' }, label: 'Hoje' },
-    { route: { page: 'library' }, label: 'Biblioteca' },
-    { route: { page: 'repertoire' }, label: 'Repertório' },
-    { route: { page: 'practice', studyId }, label: 'Praticar' },
-    { route: { page: 'live-lab' }, label: 'Toque Livre' },
-    { route: { page: 'ear' }, label: 'Ouvido' },
-    { route: { page: 'progress' }, label: 'Progresso' },
+  const pages: Route[] = [
+    { page: 'today' },
+    { page: 'library' },
+    { page: 'repertoire' },
+    { page: 'practice', studyId },
+    { page: 'live-lab' },
+    { page: 'ear' },
+    { page: 'progress' },
   ];
 
   return (
@@ -46,14 +46,14 @@ export const TopBar: React.FC<TopBarProps> = ({ page, studyId }) => {
       </div>
 
       <nav className="topbar-nav" aria-label="Páginas" ref={navRef}>
-        {pages.map(({ route, label }) => (
+        {pages.map((route) => (
           <a
             key={route.page}
             href={routeHref(route)}
             className="nav-link"
             aria-current={route.page === page ? 'page' : undefined}
           >
-            {label}
+            {PAGE_NAMES[route.page]}
           </a>
         ))}
       </nav>

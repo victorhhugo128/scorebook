@@ -9,6 +9,17 @@ export type Route =
   | { page: 'ear' }
   | { page: 'progress' };
 
+/** What each page is called, in the menu and in the tab of the browser. */
+export const PAGE_NAMES: Record<Route['page'], string> = {
+  today: 'Hoje',
+  library: 'Biblioteca',
+  repertoire: 'Repertório',
+  practice: 'Praticar',
+  'live-lab': 'Toque Livre',
+  ear: 'Ouvido',
+  progress: 'Progresso',
+};
+
 export function parseRoute(hash: string): Route {
   const [page, ...rest] = hash.replace(/^#?\/?/, '').split('/');
   if (page === 'biblioteca') return { page: 'library' };

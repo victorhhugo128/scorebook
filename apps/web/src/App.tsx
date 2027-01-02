@@ -28,12 +28,14 @@ import { useStudies, type DeletedStudy } from './hooks/useStudies';
 import { useStretch } from './hooks/useStretch';
 import { useStudyTools } from './hooks/useStudyTools';
 import type { PlanItem } from './day-plan';
+import { studyTitle } from './library';
 import { uniqueTitle } from './live-lab';
 import { shortcutLabels } from './player-shortcuts';
 import { clearChoices, favoriteIds, toggleFavorite } from './practice-data';
 import { practiceStore } from './practice-store';
 import { isSong } from './repertoire';
 import { REVIEW_SHORTCUTS } from './review-shortcuts';
+import { PAGE_NAMES } from './routes';
 import type { StudyEntry } from './types/studies';
 
 const LAST_STUDY_STORAGE_KEY = 'epart-last-study-v1';
@@ -121,6 +123,15 @@ export function App() {
   }, [route.page, selectedId]);
 
   useEffect(() => setFileError(null), [route.page, selectedId]);
+
+  const pageName = isMissing
+    ? 'Não encontrado'
+    : isPractice && selectedEntry
+      ? studyTitle(selectedEntry)
+      : PAGE_NAMES[route.page];
+  useEffect(() => {
+    document.title = `${pageName} · e-partitura`;
+  }, [pageName]);
 
   useEffect(() => {
     setPlannedId((planned) => (planned === selectedId ? planned : null));

@@ -102,6 +102,7 @@ describe('changing studies', () => {
       window.location.hash = '#/praticar/nenhum';
     });
     await page.getByRole('heading', { name: 'Estudo não encontrado' }).waitFor();
+    expect(await page.title()).toBe('Não encontrado · e-partitura');
     expect(await page.locator('.transport-bar').count()).toBe(0);
     await page.evaluate(() => {
       window.location.hash = '#/praticar/repertorio%2Fnenhuma';
@@ -114,6 +115,20 @@ describe('changing studies', () => {
     await page.goto(`${app.url}#/praticar/nenhum`);
     await link('Abrir a Biblioteca').click();
     await page.getByRole('heading', { name: 'Biblioteca' }).waitFor();
+  });
+
+  it('names the tab of the browser after the page, or after what is open', async () => {
+    const expectTitle = (name: string) =>
+      expect.poll(() => page.title(), { timeout: 8000 }).toBe(`${name} · e-partitura`);
+    await expectTitle('Primeiro');
+    await link('Próximo estudo: Segundo').click();
+    await expectTitle('Segundo');
+    for (const name of ['Hoje', 'Repertório', 'Toque Livre']) {
+      await link(name).click();
+      await expectTitle(name);
+    }
+    await link('Praticar').click();
+    await expectTitle('Segundo');
   });
 
   it('goes through the songs apart from the studies', async () => {
