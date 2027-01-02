@@ -320,7 +320,7 @@ Componentes em `src/components/`:
 | `ChordChart.tsx` | Grade de acordes (*chord chart*) interativa, usada no modo `backing` ou com partitura e tablatura desligadas. |
 | `ProgressPage.tsx` | Página Progresso: resumo da semana, gráfico de tempo, estudos parados, precisão e BPM por estudo. Os gráficos são HTML e SVG com as cores do tema, têm leitura por mouse e setas do teclado e uma tabela com os mesmos valores. |
 | `PrintSheet.tsx` | Folha A4 do **Exportar PDF**: monta o estudo inteiro fora da tela, com `PRINT_THEME`, e chama `window.print()`. Reusa os compassos do `ScoreView` e o `ChordChart`; margens e numeração ficam em `@page`, no `global.css`. |
-| `TransportBar.tsx` | Play/Pause/Stop, posição, BPM e loop sempre visíveis; painéis `Andamento` (*count-in*, subdivisão, rampa de BPM, ritmo), `Mixer` (canais com *Mute*; **Gravação** só aparece quando existe) e atalhos de teclado. |
+| `TransportBar.tsx` | Play/Pause/Stop, posição, BPM e loop sempre visíveis; painéis `Andamento` (*count-in*, velocidade, rampa de BPM, ritmo), `Mixer` (canais com *Mute*; **Gravação** só aparece quando existe) e atalhos de teclado. |
 | `NumberField.tsx` | Campo numérico que aceita digitação: guarda o texto, muda o valor assim que ele é válido e ajusta aos limites ao sair ou com `Enter`. |
 | `DiagnosticsPanel.tsx` | Exibe erros bloqueantes com código, linha, compasso, token e sugestão de correção. |
 | `StudyWarnings.tsx` | Botão do cabeçalho com os avisos ergonômicos do estudo; cada um leva ao seu compasso. |

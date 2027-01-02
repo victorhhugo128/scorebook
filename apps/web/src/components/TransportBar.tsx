@@ -366,10 +366,10 @@ export const TransportBar: React.FC<TransportBarProps> = ({
 
             <div className="settings-row">
               <span>
-                Subdivisão
+                Velocidade
                 <small>Metade ou dobro do tempo</small>
               </span>
-              <div className="segmented-control" role="group" aria-label="Subdivisão">
+              <div className="segmented-control" role="group" aria-label="Velocidade">
                 {TIME_SCALE_OPTIONS.map((opt) => (
                   <button
                     key={opt.value}

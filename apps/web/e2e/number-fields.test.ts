@@ -75,6 +75,9 @@ describe('field of the BPM', () => {
     await leaveField();
     await page.keyboard.press('h');
     await expectHeard('soa a 20');
+    await page.getByRole('button', { name: /^Andamento/ }).click();
+    const speed = page.getByRole('group', { name: 'Velocidade' });
+    expect(await speed.getByText('½×').getAttribute('aria-pressed')).toBe('true');
   });
 
   it('follows the changes made elsewhere, even while in focus', async () => {
