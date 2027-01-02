@@ -1734,7 +1734,9 @@ kbd {
   white-space: nowrap;
 }
 
+/* The score is the surface that stands out: what is around it has no frame of its own */
 .score-card {
+  border-color: transparent;
   background: var(--epart-score-bg);
 }
 
@@ -3406,7 +3408,9 @@ button.score-measure-num:hover span {
   align-items: center;
   flex-wrap: wrap;
   gap: 6px 16px;
-  padding: 6px 12px;
+  padding: 6px 0;
+  border: none;
+  background: var(--epart-ui-bg);
 }
 
 .parts-bar > .inline-error {
