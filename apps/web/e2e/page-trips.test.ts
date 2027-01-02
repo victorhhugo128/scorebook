@@ -204,7 +204,7 @@ describe('going to another page and back', () => {
     const settings = async () => [
       String(await loopRange(page)),
       await button(/^Mixer/).textContent(),
-      await button(/^Treino/).textContent(),
+      await button(/^Andamento/).textContent(),
     ];
     const inStudy = await settings();
     await goTo('Toque Livre');
@@ -212,7 +212,7 @@ describe('going to another page and back', () => {
     await button(/^Mixer/).click();
     await page.getByTitle('Mutar Ritmo').click();
     await page.keyboard.press('Escape');
-    await button(/^Treino/).click();
+    await button(/^Andamento/).click();
     await page.getByText('Rampa de BPM').click();
     await page.keyboard.press('Escape');
     const inLab = await settings();

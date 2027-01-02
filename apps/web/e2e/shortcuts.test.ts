@@ -39,10 +39,10 @@ const press = (key: string) => page.keyboard.press(key);
 const settings = async () => ({
   bpm: await bpm(page).inputValue(),
   loop: await button('Loop').getAttribute('aria-pressed'),
-  training: await page.getByTitle('Contagem, subdivisão, rampa de BPM e ritmo').textContent(),
+  training: await page.getByTitle('Contagem, metade ou dobro do tempo, rampa de BPM e ritmo').textContent(),
   mixer: await page.getByTitle('Volume de cada instrumento').textContent(),
 });
-const INITIAL = { bpm: '120', loop: 'true', training: 'TreinoContagem', mixer: 'Mixer' };
+const INITIAL = { bpm: '120', loop: 'true', training: 'AndamentoContagem', mixer: 'Mixer' };
 const expectSettings = (changed: Partial<typeof INITIAL>) =>
   expect.poll(settings, { timeout: 8000 }).toEqual({ ...INITIAL, ...changed });
 
@@ -115,16 +115,16 @@ describe('keyboard shortcuts', () => {
     await press('[');
 
     await press('h');
-    await expectSettings({ training: 'TreinoContagem · ½×' });
+    await expectSettings({ training: 'AndamentoContagem · ½×' });
     await page.getByText('soa a 60').waitFor();
     await press('H');
     await expectSettings({});
     await press('d');
-    await expectSettings({ training: 'TreinoContagem · 2×' });
+    await expectSettings({ training: 'AndamentoContagem · 2×' });
     await page.getByText('soa a 240').waitFor();
     // From one straight to the other
     await press('h');
-    await expectSettings({ training: 'TreinoContagem · ½×' });
+    await expectSettings({ training: 'AndamentoContagem · ½×' });
     await press('d');
     await press('D');
     await expectSettings({});
@@ -133,7 +133,7 @@ describe('keyboard shortcuts', () => {
     await expectSettings({ loop: 'false' });
     await press('L');
     await press('c');
-    await expectSettings({ training: 'Treino' });
+    await expectSettings({ training: 'Andamento' });
     await press('C');
     await press('m');
     await expectSettings({ mixer: 'MixerMudo: Baixo' });
@@ -191,7 +191,7 @@ describe('keyboard shortcuts', () => {
 
   it('leave a sign of what is on where there is no room for its name', async () => {
     const sign = () =>
-      button(/^Treino/)
+      button(/^Andamento/)
         .locator('.btn-summary')
         .evaluate((el) => getComputedStyle(el, '::after').content);
     await page.setViewportSize({ width: 1440, height: 900 });

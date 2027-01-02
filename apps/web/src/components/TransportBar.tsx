@@ -335,12 +335,12 @@ export const TransportBar: React.FC<TransportBarProps> = ({
       <div className="transport-section is-end">
         <Popover
           side="top"
-          label="Ferramentas de treino"
-          title="Contagem, subdivisão, rampa de BPM e ritmo"
+          label="Andamento"
+          title="Contagem, metade ou dobro do tempo, rampa de BPM e ritmo"
           trigger={
             <>
               <Icon name="metronome" />
-              Treino
+              Andamento
               {trainingSummary.length > 0 && (
                 <span className="btn-summary" data-count={trainingSummary.length}>
                   {trainingSummary.join(' · ')}

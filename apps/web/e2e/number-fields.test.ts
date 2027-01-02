@@ -84,7 +84,7 @@ describe('field of the BPM', () => {
     await slider().fill('130');
     expect(await bpm(page).inputValue()).toBe('130');
 
-    await page.getByRole('button', { name: /^Treino/ }).click();
+    await page.getByRole('button', { name: /^Andamento/ }).click();
     await page.getByText('Rampa de BPM').click();
     await page.keyboard.press('Escape');
     await type(bpm(page), '140');
@@ -101,10 +101,10 @@ describe('field of the BPM', () => {
 describe('fields of the BPM ramp', () => {
   const step = () => page.getByLabel('Incremento de BPM por volta');
   const target = () => page.getByLabel('BPM alvo da rampa');
-  const summary = () => page.getByTitle('Contagem, subdivisão, rampa de BPM e ritmo').textContent();
+  const summary = () => page.getByTitle('Contagem, metade ou dobro do tempo, rampa de BPM e ritmo').textContent();
 
   beforeEach(async () => {
-    await page.getByRole('button', { name: /^Treino/ }).click();
+    await page.getByRole('button', { name: /^Andamento/ }).click();
     await page.getByText('Rampa de BPM').click();
   });
 
@@ -138,7 +138,7 @@ describe('fields of the BPM ramp', () => {
     await type(target(), '4020');
     await leaveField();
     await target().waitFor({ state: 'detached' });
-    await page.getByRole('button', { name: /^Treino/ }).click();
+    await page.getByRole('button', { name: /^Andamento/ }).click();
     expect(await target().inputValue()).toBe('300');
   });
 });
