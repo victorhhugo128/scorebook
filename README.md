@@ -62,7 +62,7 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
   - **Retomar:** um estudo parado há uma semana ou mais; sem nenhum, um favorito ou um que você nunca tocou.
   - Uma parte sem nada a sugerir dá o seu tempo às outras. Cada item se completa sozinho, com o tempo tocado no dia (pausas não contam) ou com as 10 perguntas do ouvido; o botão dele passa a oferecer mais, sem destaque. A lista usa o que foi praticado até ontem e por isso não muda durante o dia. **Trocar** traz outra sugestão, só por hoje.
   - Em **Praticar**, um estudo aberto pelo plano ganha uma faixa no topo, com o tempo já feito. Quando ele se completa, a faixa avisa sem parar a música; **Próximo** abre o item seguinte, e **Fechar** tira a faixa.
-- **Resposta visual:** a barra do dia enche ao abrir Hoje, e um item concluído ganha um destaque rápido. Quem pede menos movimento ao sistema não vê nada disso.
+- **Resposta visual:** a barra do dia enche ao abrir Hoje, um item concluído ganha um destaque rápido, e o resultado de uma avaliação conta até o valor. Quem pede menos movimento ao sistema não vê nada disso.
 - **Hot-Reload em tempo real sobre `data/studies/`:** salvar, criar ou remover qualquer `.epart.yaml` em `data/studies/` atualiza o navegador instantaneamente, exibindo inclusive os erros de validação na tela (`DiagnosticsPanel`).
 - **Avisos de digitação:** trechos difíceis para a mão, como uma troca de posição rápida, aparecem em um botão no cabeçalho do estudo. **Compasso …** leva até ele na partitura.
 - **Transcrever gravação (servidor dev, instalação opcional):**

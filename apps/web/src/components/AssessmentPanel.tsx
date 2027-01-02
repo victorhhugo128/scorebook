@@ -245,7 +245,12 @@ const Report: React.FC<{
     <>
       <div className="review-row">
         <p className="review-title">
-          <strong className="assessment-score">{formatPrecision(report.precision)}</strong>
+          <strong
+            className="assessment-score is-counted"
+            style={{ '--counted': parseInt(formatPrecision(report.precision), 10) } as React.CSSProperties}
+          >
+            {formatPrecision(report.precision)}
+          </strong>
           <span>
             {report.counts.right} de {plural(report.notes, 'nota certa', 'notas certas')}
             {bias !== null && ` · ${tendency(bias)}`}

@@ -83,6 +83,10 @@ describe('assessment', () => {
     expect(await page.locator('#transport-bpm').inputValue()).toBe('160');
 
     expect(await score().textContent()).toBe('75%');
+    // What is seen counts up to it
+    const counted = () =>
+      score().evaluate((el) => [getComputedStyle(el, '::after').animationName, el.style.cssText]);
+    expect(await counted()).toEqual(['count', '--counted: 75;']);
     const heads = (verdict: string) =>
       page.locator(`.vf-stavenote[data-verdict="${verdict}"]`).count();
     expect([await heads('right'), await heads('wrong')]).toEqual([6, 2]);

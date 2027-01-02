@@ -3183,6 +3183,46 @@ button.score-measure-num:hover span {
 }
 
 /* Small answers to what was just done. All of them are off for who asks for less motion */
+@property --count {
+  syntax: '<integer>';
+  inherits: false;
+  initial-value: 0;
+}
+
+@keyframes count {
+  from {
+    --count: 0;
+    visibility: visible;
+  }
+  to {
+    --count: var(--counted);
+    visibility: visible;
+  }
+}
+
+@keyframes wait-for-count {
+  from,
+  to {
+    color: transparent;
+  }
+}
+
+/* The result is written from the start; only what is seen counts up to it */
+.is-counted {
+  position: relative;
+  animation: wait-for-count 0.8s;
+}
+
+.is-counted::after {
+  content: counter(count) '%';
+  counter-reset: count var(--count);
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  color: var(--epart-ui-text-primary);
+  animation: count 0.8s ease-out;
+}
+
 @keyframes fill {
   from {
     width: 0;
