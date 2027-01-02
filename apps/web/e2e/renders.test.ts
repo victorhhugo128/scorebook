@@ -121,6 +121,21 @@ describe('while the music plays', () => {
     expect(counts.drawn.FretboardView).toBeGreaterThanOrEqual(4);
   });
 
+  it('the strip of the plan follows the practice, and not the music', async () => {
+    await page.getByRole('link', { name: 'Hoje', exact: true }).click();
+    await page.getByRole('button', { name: /^(Começar|Continuar): Teste$/ }).click();
+    await page.locator('.plan-strip').waitFor();
+    expect((await read()).drawn.PlanStrip).toBeGreaterThan(0);
+
+    await page.keyboard.press('Shift+Space');
+    await expectPosition(page, '2 / 4');
+    await reset();
+    await expectPosition(page, /^2 \/ 4 · volta 2/);
+    const counts = await read();
+    expect(counts.frames).toBeGreaterThan(40);
+    expectFew(counts, ['App', 'PracticePage', 'PlanStrip', 'StudyHeader', 'TransportBar']);
+  });
+
   it('Toque Livre goes from beat to beat without drawing the page', async () => {
     await page.getByRole('link', { name: 'Toque Livre', exact: true }).click();
     await page.locator('.lab-panel').waitFor();

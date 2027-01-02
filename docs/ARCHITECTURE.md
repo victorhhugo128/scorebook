@@ -296,6 +296,7 @@ Componentes em `src/components/`:
 | `PracticePage.tsx` | Página Praticar: cabeçalho, revisão, avaliação, partes e partitura do estudo aberto. Guarda só o que vale enquanto está na tela: a lista de troca e o menu da partitura. |
 | `TopBar.tsx` | Navegação entre as páginas, painéis visíveis (`Partitura`, `Tablatura`, `Braço`), menu `Exibir` com as camadas didáticas, menu de temas e aviso temporário (`ChangeToast`) quando um arquivo de estudo ou música muda. |
 | `TodayPage.tsx` | Página Hoje: itens do plano do dia, com motivo, minutos e quanto já foi feito. `src/hooks/useDayPlan.ts` junta a prática, o ouvido e as escolhas (duração, partes ligadas e sugestões trocadas), que ficam só no navegador. |
+| `PlanStrip.tsx` | Faixa no topo de Praticar, só para o estudo aberto pelo plano do dia: tempo feito, `Próximo` e `Fechar`. Acompanha o que o `PracticeLogger` salva a cada poucos segundos, e não a música. |
 | `LibraryPage.tsx` | Página Biblioteca: cards com busca e filtros (lógica pura em `src/library.ts`), exclusão e gerador com IA. Fica montada ao trocar de página, para não cancelar uma geração em andamento. |
 | `RepertoirePage.tsx` / `RecordingForm.tsx` | Página Repertório: cards com situação e busca; formulário que envia a gravação, com BPM detectado e o `RecordingPlayer.tsx`, player próprio para conferir e corrigir o BPM e o início enquanto a música toca. Fica montada ao trocar de página, como a Biblioteca. |
 | `SongInfo.tsx` | Artista, situação e data da música aberta, gravados no arquivo com `setSongField`. |

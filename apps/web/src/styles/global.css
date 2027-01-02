@@ -970,6 +970,36 @@ kbd {
   min-width: 216px;
 }
 
+.plan-strip,
+.plan-strip-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.plan-strip {
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--epart-ui-border);
+  color: var(--epart-ui-text-secondary);
+}
+
+.plan-strip p {
+  margin: 0;
+}
+
+.plan-strip .plan-done {
+  margin-left: 12px;
+  vertical-align: bottom;
+  color: var(--epart-ui-text-primary);
+}
+
+.plan-strip-actions {
+  margin-left: auto;
+}
+
 .plan-missing {
   gap: 4px;
   font-size: var(--text-s);

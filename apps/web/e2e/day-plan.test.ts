@@ -250,6 +250,68 @@ describe('the plan of the day', () => {
   });
 });
 
+describe('the strip of the plan', () => {
+  const strip = () => page.locator('.plan-strip');
+  const stripText = () => strip().locator('p').textContent();
+
+  it('follows the time without stopping the music, and goes on to the next item', async () => {
+    practiced(session('escala', 0, 5 * 60 - 3));
+    await openToday();
+    await button('Continuar: Escala').click();
+    await expect.poll(stripText).toBe('Plano do dia · Trecho fraco · 4 de 5 min');
+    await playButton(page).click();
+    await expect.poll(stripText, { timeout: 15_000 }).toContain('5 min concluídos');
+    expect(await pauseButton(page).isVisible()).toBe(true);
+
+    await button('Próximo').click();
+    await page.getByRole('heading', { name: 'Velha' }).waitFor();
+    await playButton(page).waitFor();
+    await expect.poll(stripText).toBe('Plano do dia · Música · 0 de 6 min');
+    await expectLoop(['0', '5']);
+    await button('Próximo').click();
+    await page.getByRole('heading', { name: 'Livre' }).waitFor();
+    await expect.poll(stripText).toBe('Plano do dia · Retomar · 0 de 4 min');
+    // The only one left behind is not a study
+    await button('Próximo').click();
+    await page.getByRole('heading', { name: 'Ouvido', level: 1 }).waitFor();
+  });
+
+  it('is only there for a study opened from the plan, until it is closed', async () => {
+    await openToday();
+    await button('Começar: Livre').click();
+    await strip().waitFor();
+    await link('Toque Livre').click();
+    await page.locator('.lab-panel').waitFor();
+    await link('Praticar').click();
+    await strip().waitFor();
+    await button('Fechar').click();
+    await expect.poll(() => strip().count()).toBe(0);
+
+    await link('Hoje').click();
+    await button('Começar: Livre').click();
+    await strip().waitFor();
+    // By its address, as from the Biblioteca
+    await page.goto(`${app.url}#/praticar/escala`);
+    await page.getByRole('heading', { name: 'Escala' }).waitFor();
+    await expect.poll(() => strip().count()).toBe(0);
+    await page.goto(`${app.url}#/praticar/livre`);
+    await page.getByRole('heading', { name: 'Livre' }).waitFor();
+    await page.locator('.score-measure-wrapper').first().waitFor();
+    expect(await strip().count()).toBe(0);
+  });
+
+  it('says so when the whole plan is done', async () => {
+    practiced(session('escala', 0, 1200));
+    await openToday();
+    for (const part of ['Ouvido', 'Música', 'Retomar']) await button(part).click();
+    await expectPlan(['Trecho fraco: Escala']);
+    await expect.poll(() => page.getByRole('status').allTextContents()).toContain('Plano do dia concluído');
+    await button('Continuar: Escala').click();
+    await expect.poll(stripText).toContain('Tudo concluído por hoje');
+    expect(await button('Próximo').count()).toBe(0);
+  });
+});
+
 describe('on a phone', () => {
   beforeEach(() => page.setViewportSize({ width: 375, height: 740 }));
 
@@ -282,6 +344,12 @@ describe('on a phone', () => {
       const box = await button(name).boundingBox();
       expect(box!.x, String(name)).toBeGreaterThanOrEqual(0);
       expect(box!.x + box!.width, String(name)).toBeLessThanOrEqual(375);
+    }
+    await button('Começar: Velha').click();
+    await page.locator('.plan-strip').waitFor();
+    for (const name of ['Próximo', 'Fechar']) {
+      const box = await button(name).boundingBox();
+      expect(box!.x + box!.width, name).toBeLessThanOrEqual(375);
     }
   });
 });

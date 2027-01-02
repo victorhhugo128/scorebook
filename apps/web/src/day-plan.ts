@@ -320,6 +320,16 @@ export function itemProgress(
   return { minutes: Math.floor(share * minutes + 1e-9), share, isDone: done >= 1 };
 }
 
+/** The item to go to after the given one: the next to be done or, at the end, one left behind. */
+export function nextUnfinished<T extends { progress: ItemProgress }>(
+  items: readonly T[],
+  current: T,
+): T | null {
+  const index = items.indexOf(current);
+  const others = [...items.slice(index + 1), ...items.slice(0, index)];
+  return others.find(({ progress }) => !progress.isDone) ?? null;
+}
+
 /** What the player chose for the plan, kept from one day to the next. */
 export interface PlanChoices {
   minutes: number;

@@ -3,6 +3,7 @@ import type { EpartDocument } from '@epart/core';
 import { EarPage } from './components/ear/EarPage';
 import { LibraryPage } from './components/LibraryPage';
 import { LiveLabPage } from './components/LiveLabPage';
+import { PlanStrip } from './components/PlanStrip';
 import { PracticePage } from './components/PracticePage';
 import { PrintSheet, type PrintJob } from './components/PrintSheet';
 import { PracticeLogger } from './components/PracticeLogger';
@@ -68,6 +69,8 @@ export function App() {
   const [fileError, setFileError] = useState<string | null>(null);
   const [songNotice, setSongNotice] = useState<string | null>(null);
   const [printJob, setPrintJob] = useState<PrintJob | null>(null);
+  /** The study opened from the plan of the day, until another one is. */
+  const [plannedId, setPlannedId] = useState<string | null>(null);
   const practice = usePractice();
   const favorites = useMemo(() => favoriteIds(practice), [practice]);
   /** Study to go back to if its deletion is undone. */
@@ -115,6 +118,10 @@ export function App() {
 
   useEffect(() => setFileError(null), [route.page, selectedId]);
 
+  useEffect(() => {
+    setPlannedId((planned) => (planned === selectedId ? planned : null));
+  }, [selectedId]);
+
   const activeDocument = isLabMode
     ? lab.document
     : selectedEntry?.validation.valid
@@ -155,6 +162,7 @@ export function App() {
       return;
     }
     setStretch(studyId, range ?? null);
+    setPlannedId(studyId);
     navigate({ page: 'practice', studyId });
   };
 
@@ -349,6 +357,17 @@ export function App() {
             <PracticePage
               entry={selectedEntry}
               siblings={siblings}
+              planStrip={
+                plannedId !== null &&
+                plannedId === selectedId && (
+                  <PlanStrip
+                    studies={studies}
+                    studyId={plannedId}
+                    onOpen={openPlanItem}
+                    onClose={() => setPlannedId(null)}
+                  />
+                )
+              }
               tools={tools}
               playback={playback}
               scaffolding={scaffolding}

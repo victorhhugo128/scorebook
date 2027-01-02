@@ -4,6 +4,7 @@ import {
   buildDayPlan,
   DEFAULT_PLAN_CHOICES,
   itemProgress,
+  nextUnfinished,
   PLAN_PARTS,
   shareMinutes,
   skippedOn,
@@ -362,6 +363,23 @@ describe('the choices of the player', () => {
     expect(validChoices(broken)).toEqual(DEFAULT_PLAN_CHOICES);
     const kept = { minutes: 30, parts: ['song' as const], skipped: { day: today, ids: ['a'] } };
     expect(validChoices(kept)).toEqual(kept);
+  });
+});
+
+describe('going on to the next item', () => {
+  const items = (...done: boolean[]) =>
+    done.map((isDone) => ({ progress: { minutes: 0, share: isDone ? 1 : 0, isDone } }));
+  const nextOf = (from: number, ...done: boolean[]) => {
+    const list = items(...done);
+    const next = nextUnfinished(list, list[from]);
+    return next && list.indexOf(next);
+  };
+
+  it('skips what is done, and comes back for what was left behind', () => {
+    expect(nextOf(0, false, false, false)).toBe(1);
+    expect(nextOf(0, true, true, false)).toBe(2);
+    expect(nextOf(2, false, true, true)).toBe(0);
+    expect(nextOf(1, true, false, true)).toBeNull();
   });
 });
 
