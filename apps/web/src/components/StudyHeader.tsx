@@ -194,7 +194,7 @@ export const StudyHeader: React.FC<StudyHeaderProps> = ({
                     }}
                     title="Abre a impressão do navegador: escolha “Salvar como PDF”"
                   >
-                    <Icon name="save" />
+                    <Icon name="document" />
                     Exportar PDF
                   </button>
                 )}

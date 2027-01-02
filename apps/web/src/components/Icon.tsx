@@ -87,6 +87,7 @@ const ICONS = {
     </>
   ),
   save: <path d="M12 3v12M7 10l5 5 5-5M4 20h16" />,
+  document: <path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6" />,
   refresh: (
     <>
       <path d="M20 11a8 8 0 0 0-14.5-4L3 9.5M3 4v5.5h5.5" />
