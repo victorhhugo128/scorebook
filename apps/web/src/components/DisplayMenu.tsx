@@ -62,7 +62,7 @@ export const DisplayMenu: React.FC<DisplayMenuProps> = ({ document: doc, display
     ['note', 'Notas (C, E, G, B)'],
   ];
   if (options.neck?.followsScore) {
-    labels.unshift(['auto', `Igual à partitura (${followed === 'degree' ? 'graus' : 'notas'})`]);
+    labels.unshift(['auto', 'Igual à partitura']);
   }
 
   const section = (label: string, toggles: readonly DisplayToggle[]) =>

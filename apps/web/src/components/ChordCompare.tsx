@@ -144,6 +144,7 @@ export const ChordCompare: React.FC<ChordCompareProps> = ({
             <label className="settings-inline">
               <input
                 type="checkbox"
+                role="switch"
                 checked={alternates}
                 onChange={(e) => onChange({ alternates: e.target.checked })}
               />
@@ -153,6 +154,7 @@ export const ChordCompare: React.FC<ChordCompareProps> = ({
               <label className="settings-inline">
                 <input
                   type="checkbox"
+                  role="switch"
                   checked={onlyPassage}
                   onChange={(e) => onOnlyPassageChange(e.target.checked)}
                 />

@@ -190,6 +190,7 @@ const Settings: React.FC<{ assessment: Assessment }> = ({ assessment }) => {
         </span>
         <input
           type="checkbox"
+          role="switch"
           checked={settings.hearLead}
           disabled={isBusy}
           onChange={(e) => changeSettings({ hearLead: e.target.checked })}

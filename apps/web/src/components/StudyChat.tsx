@@ -203,6 +203,7 @@ export const StudyChat: React.FC<StudyChatProps> = ({
           <label className="study-chat-scope is-range">
             <input
               type="checkbox"
+              role="switch"
               checked={onlySelection}
               onChange={(e) => setOnlySelection(e.target.checked)}
             />

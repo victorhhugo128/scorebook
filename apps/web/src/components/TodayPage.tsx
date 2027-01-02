@@ -126,7 +126,7 @@ export const TodayPage: React.FC<TodayPageProps> = ({ studies, onOpen }) => {
       </header>
 
       <div className="library-filters">
-        <div className="segmented-control" role="group" aria-label="Partes do plano">
+        <div className="toggle-group" role="group" aria-label="Partes do plano">
           {PLAN_PARTS.map((part) => {
             const isOn = choices.parts.includes(part);
             const isLast = isOn && choices.parts.length === 1;
@@ -134,12 +134,13 @@ export const TodayPage: React.FC<TodayPageProps> = ({ studies, onOpen }) => {
               <button
                 key={part}
                 type="button"
-                className={`segmented-btn${isOn ? ' active' : ''}`}
+                className={`btn toggle-btn${isOn ? ' is-on' : ''}`}
                 aria-pressed={isOn}
                 disabled={isLast}
                 title={isLast ? 'Pelo menos uma parte fica ligada' : undefined}
                 onClick={() => changeChoices((previous) => togglePart(previous, part))}
               >
+                <span className="toggle-mark">{isOn && <Icon name="check" size={12} />}</span>
                 {PART_LABELS[part]}
               </button>
             );

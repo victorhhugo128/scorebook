@@ -578,6 +578,7 @@ export const LiveLab: React.FC<LiveLabProps> = ({
             <label className="settings-inline">
               <input
                 type="checkbox"
+                role="switch"
                 checked={fillsEnabled}
                 onChange={(e) => onFillsChange(e.target.checked)}
               />

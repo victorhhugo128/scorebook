@@ -324,6 +324,7 @@ export const TransportBar: React.FC<TransportBarProps> = ({
               </span>
               <input
                 type="checkbox"
+                role="switch"
                 checked={countIn}
                 disabled={disabled}
                 onChange={(e) => onCountInChange(e.target.checked)}
@@ -359,6 +360,7 @@ export const TransportBar: React.FC<TransportBarProps> = ({
               </span>
               <input
                 type="checkbox"
+                role="switch"
                 checked={ramp.enabled}
                 disabled={disabled}
                 onChange={(e) => onRampChange({ ...ramp, enabled: e.target.checked })}
