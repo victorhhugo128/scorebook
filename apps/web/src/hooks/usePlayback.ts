@@ -42,7 +42,10 @@ export interface UsePlaybackOptions {
   onLoopWrap?: (iteration: number) => void;
   /** When true, document updates keep playback running seamlessly (e.g. key rotation). */
   preservePlaybackOnDocChange?: boolean;
-  /** Keeps tempo, loop, ramp and mixer of each study between visits. */
+  /**
+   * Keeps tempo, loop, ramp and mixer of each study between visits. Without it, loop, ramp and
+   * mixer only wait in memory for the player to come back.
+   */
   rememberSettings?: boolean;
   /** Told of the settings the player changes, and not of the tempo a ramp reaches. */
   onSettingsChange?: (changed: Partial<StudySettings>) => void;
@@ -80,6 +83,8 @@ export interface UsePlaybackReturn {
   resetMixer?: () => void;
   /** Changes tempo and loop for now, without remembering them as settings of the study. */
   tryOut: (settings: Pick<StudySettings, 'bpm' | 'loop'>) => void;
+  /** Changes the loop that waits for the player in the study they have just left. */
+  setLoopOfLeft: (loop: LoopConfig) => void;
   /** What makes the sound, for those who need its clock. */
   engine: AudioEngine;
   play: (fromMeasure?: number, options?: PlayOptions) => void;
@@ -163,6 +168,10 @@ export function usePlayback(
   const status = usePlaybackValue(store, (now) => now.status);
 
   const lastStudyKeyRef = useRef<string>('');
+  /** Whether the settings of the open study are only kept in memory. */
+  const inMemoryRef = useRef(false);
+  /** How the last of those studies was left. */
+  const leftRef = useRef<{ key: string; settings: Omit<StudySettings, 'bpm'> } | null>(null);
 
   // Dispose on unmount
   useEffect(() => {
@@ -186,7 +195,17 @@ export function usePlayback(
     const prevComp = lastCompRef.current;
     // A study that cannot be read yet still has to load its settings once it is fixed. With no
     // study at all, the next one is new even if it has the name of the last
-    if (doc || !studyKey) lastStudyKeyRef.current = studyKey;
+    if (isNewStudy && lastStudyKeyRef.current && inMemoryRef.current) {
+      const lent = lentBassRef.current;
+      leftRef.current = {
+        key: lastStudyKeyRef.current,
+        settings: { loop, ramp, mixer: lent ? { ...mixer, muteBass: lent.muteBass } : mixer },
+      };
+    }
+    if (doc || !studyKey) {
+      lastStudyKeyRef.current = studyKey;
+      inMemoryRef.current = !options.rememberSettings;
+    }
 
     const preservePlayback = !isNewStudy && Boolean(options.preservePlaybackOnDocChange);
     // A pause is of the study it was made in: the next one begins from the start, and so does this
@@ -211,9 +230,13 @@ export function usePlayback(
       lastCompRef.current = doc.backing.comp;
 
       if (isNewStudy) {
+        const asked = defaultSettings(doc, guide !== 'off');
+        const left = leftRef.current?.key === studyKey ? leftRef.current.settings : {};
         const settings = applyStored(
-          defaultSettings(doc, guide !== 'off'),
-          (options.rememberSettings && practiceStore().get().settings[studyKey]?.value) || {},
+          asked,
+          options.rememberSettings
+            ? (practiceStore().get().settings[studyKey]?.value ?? {})
+            : changesFrom(asked, left),
         );
         setBpmState(settings.bpm);
         engine.setBpm(settings.bpm);
@@ -363,6 +386,10 @@ export function usePlayback(
     engineRef.current?.setLoop(settings.loop);
   }, []);
 
+  const setLoopOfLeft = useCallback((next: LoopConfig) => {
+    if (leftRef.current) leftRef.current.settings.loop = next;
+  }, []);
+
   const play = useCallback((fromMeasure?: number, playOptions?: PlayOptions) => {
     const engine = engineRef.current;
     if (!engine) return;
@@ -429,6 +456,7 @@ export function usePlayback(
         ? () => setMixer(defaults.mixer)
         : undefined,
     tryOut,
+    setLoopOfLeft,
     engine: engineRef.current,
     play,
     pause,
