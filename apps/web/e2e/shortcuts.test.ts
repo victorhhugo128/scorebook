@@ -188,6 +188,19 @@ describe('keyboard shortcuts', () => {
     await expectSettings({ mixer: 'MixerMudo: Baixo' });
   });
 
+  it('leave a sign of what is on where there is no room for its name', async () => {
+    const sign = () =>
+      button(/^Treino/)
+        .locator('.btn-summary')
+        .evaluate((el) => getComputedStyle(el, '::after').content);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    expect(await sign()).toBe('none');
+    await page.setViewportSize({ width: 1024, height: 768 });
+    expect(await sign()).toBe('"1"');
+    await press('h');
+    await expect.poll(sign).toBe('"2"');
+  });
+
   it('leave Space to the button in focus, but not the letters', async () => {
     await button('Loop').focus();
     await press('Space');

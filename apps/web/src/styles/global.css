@@ -2707,9 +2707,23 @@ kbd {
     max-width: 120px;
   }
 
-  /* What is muted always shows, or the silence would look like a fault */
+  /* There is only room for how many are on. What is muted always shows, or the silence would look like a fault */
   .transport-bar .btn-summary:not(.is-muted) {
-    display: none;
+    flex-shrink: 0;
+    font-size: 0;
+  }
+
+  .transport-bar .btn-summary[data-count]::after {
+    content: attr(data-count);
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--epart-ui-accent);
+    color: var(--epart-ui-accent-text);
+    font-size: var(--text-s);
+    font-weight: 600;
   }
 }
 

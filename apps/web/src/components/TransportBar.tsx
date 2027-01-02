@@ -171,9 +171,7 @@ export const TransportBar: React.FC<TransportBarProps> = ({
     timeScale !== 1 && TIME_SCALE_OPTIONS.find((o) => o.value === timeScale)?.label,
     ramp.enabled && `Rampa +${ramp.stepBpm}`,
     RHYTHM_OPTIONS.find((o) => o.value === rhythmMode)?.short,
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  ].filter(Boolean);
   const mutedSummary = channels
     .filter((c) => c.available && mixer[c.mute])
     .map((c) => c.name)
@@ -312,7 +310,11 @@ export const TransportBar: React.FC<TransportBarProps> = ({
             <>
               <Icon name="metronome" />
               Treino
-              {trainingSummary && <span className="btn-summary">{trainingSummary}</span>}
+              {trainingSummary.length > 0 && (
+                <span className="btn-summary" data-count={trainingSummary.length}>
+                  {trainingSummary.join(' · ')}
+                </span>
+              )}
             </>
           }
         >
