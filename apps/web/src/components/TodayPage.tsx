@@ -34,7 +34,14 @@ interface PlanCardProps {
 const PlanCard: React.FC<PlanCardProps> = ({ item, isNext, onOpen, onSwap }) => {
   const { part, studyId, title, reason, range, minutes, progress } = item;
   const canSwap = item.canSwap && !progress.isDone;
-  const action = progress.share > 0 ? 'Continuar' : 'Começar';
+  const again = part === 'ear' ? 'Fazer outra rodada' : 'Praticar mais';
+  const action = progress.isDone ? again : progress.share > 0 ? 'Continuar' : 'Começar';
+  /** What is left to review was counted yesterday: once answered, that says more. */
+  const { answered = 0 } = progress;
+  const why =
+    answered > 0
+      ? `${answered} ${answered === 1 ? 'pergunta respondida' : 'perguntas respondidas'}`
+      : reason;
   const done = `${progress.minutes} de ${minutes} min`;
 
   const openRef = useRef<HTMLButtonElement | null>(null);
@@ -54,7 +61,7 @@ const PlanCard: React.FC<PlanCardProps> = ({ item, isNext, onOpen, onSwap }) => 
         <h2 className="study-card-title">{title}</h2>
         <span className="study-card-meta">
           {range && `${measuresOf(range)} · `}
-          {reason}
+          {why}
         </span>
       </div>
       <div className="plan-card-progress">
@@ -86,11 +93,11 @@ const PlanCard: React.FC<PlanCardProps> = ({ item, isNext, onOpen, onSwap }) => 
         <button
           ref={openRef}
           type="button"
-          className={`btn${isNext ? ' btn-primary' : ''}`}
+          className={`btn${isNext ? ' btn-primary' : progress.isDone ? ' btn-quiet' : ''}`}
           aria-label={`${action}: ${title}`}
           onClick={onOpen}
         >
-          <Icon name="play" />
+          {!progress.isDone && <Icon name="play" />}
           {action}
         </button>
       </div>

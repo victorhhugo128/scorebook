@@ -189,6 +189,28 @@ describe('the plan of the day', () => {
     await expect.poll(() => card('Música').textContent()).toContain('Concluído');
   });
 
+  it('tells how many questions were answered, and offers another round', async () => {
+    const round = { skill: 'intervals', seconds: 60, level: 1, right: 5, items: {}, mixups: {} };
+    const write = (questions: number) =>
+      fs.writeFileSync(
+        path.join(app.dataDir, 'ear.json'),
+        JSON.stringify({ version: 1, rounds: { r: { ...round, at: today() + 1000, questions } } }),
+      );
+    try {
+      write(4);
+      await openToday();
+      await expect.poll(() => card('Ouvido').textContent()).toContain('4 perguntas respondidas');
+      await button('Continuar: Rodada do dia').waitFor();
+      write(10);
+      await page.reload();
+      await expect.poll(() => card('Ouvido').textContent()).toContain('10 perguntas respondidas');
+      await button('Fazer outra rodada: Rodada do dia').click();
+      await page.getByRole('heading', { name: 'Treino de ouvido', level: 1 }).waitFor();
+    } finally {
+      fs.rmSync(path.join(app.dataDir, 'ear.json'), { force: true });
+    }
+  });
+
   it('swaps a suggestion only for today', async () => {
     await openToday();
     expect(await button('Trocar: Livre').count()).toBe(0);
@@ -303,7 +325,7 @@ describe('the strip of the plan', () => {
     for (const part of ['Ouvido', 'Música', 'Retomar']) await button(part).click();
     await expectPlan(['Trecho fraco: Escala']);
     await expect.poll(() => page.getByRole('status').allTextContents()).toContain('Plano do dia concluído');
-    await button('Continuar: Escala').click();
+    await button('Praticar mais: Escala').click();
     await expect.poll(stripText).toContain('Tudo concluído por hoje');
     expect(await button('Próximo').count()).toBe(0);
   });
