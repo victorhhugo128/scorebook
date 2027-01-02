@@ -133,4 +133,12 @@ describe('fields of the BPM ramp', () => {
     await target().focus();
     expect(await step().inputValue()).toBe('3');
   });
+
+  it('keep what was typed when a click outside closes the panel', async () => {
+    await type(target(), '4020');
+    await leaveField();
+    await target().waitFor({ state: 'detached' });
+    await page.getByRole('button', { name: /^Treino/ }).click();
+    expect(await target().inputValue()).toBe('300');
+  });
 });
