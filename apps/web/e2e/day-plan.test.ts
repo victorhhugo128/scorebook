@@ -280,6 +280,11 @@ describe('the strip of the plan', () => {
     await expect.poll(stripText).toBe('Plano do dia · Trecho fraco · 4 de 5 min');
     await playButton(page).click();
     await expect.poll(stripText, { timeout: 15_000 }).toContain('5 min concluídos');
+    const animation = () =>
+      strip().locator('.plan-done .icon').evaluate((el) => getComputedStyle(el).animationName);
+    expect(await animation()).toBe('pop');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    expect(await animation()).toBe('none');
     expect(await pauseButton(page).isVisible()).toBe(true);
 
     await button('Próximo').click();

@@ -3182,9 +3182,36 @@ button.score-measure-num:hover span {
   }
 }
 
+/* Small answers to what was just done. All of them are off for who asks for less motion */
+@keyframes fill {
+  from {
+    width: 0;
+  }
+}
+
+.plan-total .meter > span {
+  animation: fill 0.7s ease-out;
+}
+
+@keyframes pop {
+  from {
+    scale: 0;
+  }
+  60% {
+    scale: 1.35;
+  }
+}
+
+.plan-strip .plan-done .icon {
+  animation: pop 0.45s ease-out;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  * {
+  *,
+  *::before,
+  *::after {
     transition: none !important;
+    animation: none !important;
   }
 }
 
