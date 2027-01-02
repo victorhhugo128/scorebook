@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   MAX_BPM,
   MIN_BPM,
@@ -101,6 +101,70 @@ const Position: React.FC<{ playback: PlaybackStore; measureCount: number | null;
   );
 };
 
+interface LoopRangeProps {
+  measures: EpartDocument['measures'];
+  loop: LoopConfig;
+  locked: boolean;
+  onChange: (loop: LoopConfig) => void;
+}
+
+/** What is repeated. With the whole music there is nothing to read in the numbers, so they wait for a click. */
+const LoopRange: React.FC<LoopRangeProps> = ({ measures, loop, locked, onChange }) => {
+  const { startMeasure: start, endMeasure: end } = loop;
+  const isWhole = start <= 0 && end >= measures.length - 1;
+  const [isPicking, setIsPicking] = useState(false);
+
+  if (isWhole && !isPicking) {
+    return (
+      <button
+        type="button"
+        className="btn btn-quiet"
+        disabled={locked}
+        title="Escolher os compassos do loop"
+        onClick={() => setIsPicking(true)}
+      >
+        música toda
+      </button>
+    );
+  }
+
+  const field = (label: string, value: number, pick: (index: number) => Partial<LoopConfig>) => (
+    <select
+      className="field"
+      // Takes the focus of the button that gave way to it
+      autoFocus={isPicking && label === 'Compasso inicial do loop'}
+      value={value}
+      disabled={locked}
+      onChange={(e) => onChange({ ...loop, ...pick(Number(e.target.value)) })}
+      aria-label={label}
+    >
+      {measures.map(({ index, number }) => (
+        <option key={index} value={index}>
+          {number}
+        </option>
+      ))}
+    </select>
+  );
+  return (
+    <div
+      className="transport-loop"
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) setIsPicking(false);
+      }}
+    >
+      {field('Compasso inicial do loop', start, (index) => ({
+        startMeasure: index,
+        endMeasure: Math.max(index, end),
+      }))}
+      <span className="transport-label">a</span>
+      {field('Compasso final do loop', end, (index) => ({
+        startMeasure: Math.min(start, index),
+        endMeasure: index,
+      }))}
+    </div>
+  );
+};
+
 const SoundStatus: React.FC<{ playback: PlaybackStore }> = ({ playback }) => (
   <p className="settings-note">
     {SOUND_STATUS[usePlaybackValue(playback, (now) => now.soundfontStatus)]}
@@ -178,12 +242,6 @@ export const TransportBar: React.FC<TransportBarProps> = ({
     .filter((c) => mixer[c.mute])
     .map((c) => c.name)
     .join(' · ');
-
-  const measureOptions = document?.measures.map((m) => (
-    <option key={m.index} value={m.index}>
-      {m.number}
-    </option>
-  ));
 
   return (
     <footer className="transport-bar" aria-label="Controles de reprodução">
@@ -264,41 +322,12 @@ export const TransportBar: React.FC<TransportBarProps> = ({
             Loop
           </button>
           {loop.enabled && document && (
-            <>
-              <select
-                className="field"
-                value={loop.startMeasure}
-                disabled={tempoLocked}
-                onChange={(e) => {
-                  const start = Number(e.target.value);
-                  onLoopChange({
-                    ...loop,
-                    startMeasure: start,
-                    endMeasure: Math.max(start, loop.endMeasure),
-                  });
-                }}
-                aria-label="Compasso inicial do loop"
-              >
-                {measureOptions}
-              </select>
-              <span className="transport-label">a</span>
-              <select
-                className="field"
-                value={loop.endMeasure}
-                disabled={tempoLocked}
-                onChange={(e) => {
-                  const end = Number(e.target.value);
-                  onLoopChange({
-                    ...loop,
-                    startMeasure: Math.min(loop.startMeasure, end),
-                    endMeasure: end,
-                  });
-                }}
-                aria-label="Compasso final do loop"
-              >
-                {measureOptions}
-              </select>
-            </>
+            <LoopRange
+              measures={document.measures}
+              loop={loop}
+              locked={tempoLocked}
+              onChange={onLoopChange}
+            />
           )}
         </div>
       </div>

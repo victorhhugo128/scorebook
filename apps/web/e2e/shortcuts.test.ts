@@ -10,6 +10,7 @@ import {
   chooseAction,
   expectPosition,
   expectStopped,
+  loopField,
   pauseButton,
   playButton,
   position,
@@ -176,7 +177,7 @@ describe('keyboard shortcuts', () => {
 
     await bpm(page).focus();
     for (const key of ['m', 'l', 'Space']) await press(key);
-    await page.getByLabel('Compasso inicial do loop').focus();
+    await (await loopField(page, 'inicial')).focus();
     for (const key of ['m', 'l', 'c']) await press(key);
     await page.getByRole('heading', { name: 'Teste' }).click();
     for (const key of ['Control+m', 'Alt+m', 'Control+Space', 'Alt+Space']) await press(key);

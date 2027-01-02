@@ -4,7 +4,7 @@ import type { Page } from 'playwright-core';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { PracticeData, PracticeSession, PracticeTake } from '../src/practice-data';
 import { openPage, startApp, type TestApp } from './app';
-import { bassStudy, bpm, expectPosition, pauseButton, playButton } from './player';
+import { bassStudy, bpm, expectPosition, loopRange, pauseButton, playButton } from './player';
 
 const NOTES = Array.from({ length: 6 }, () => 'D2/2@A5 E2@A7');
 const DAY = 86_400_000;
@@ -96,11 +96,8 @@ async function openToday(): Promise<void> {
 
 const focused = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
 
-const loop = async () => {
-  const ends = ['Compasso inicial do loop', 'Compasso final do loop'];
-  return Promise.all(ends.map((name) => page.getByLabel(name, { exact: true }).inputValue()));
-};
-const expectLoop = (ends: [string, string]) => expect.poll(loop, { timeout: 8000 }).toEqual(ends);
+const expectLoop = (ends: [string, string] | 'música toda') =>
+  expect.poll(() => loopRange(page), { timeout: 8000 }).toEqual(ends);
 
 describe('the plan of the day', () => {
   it('says what to practice and why, and is the first page of the menu', async () => {
@@ -140,7 +137,7 @@ describe('the plan of the day', () => {
     await link('Hoje').click();
     await button('Começar: Velha').click();
     await page.getByRole('heading', { name: 'Velha' }).waitFor();
-    await expectLoop(['0', '5']);
+    await expectLoop('música toda');
     await expectPosition(page, '1 / 6');
     await page.goBack();
     await button('Continuar: Escala').click();
@@ -156,7 +153,7 @@ describe('the plan of the day', () => {
     });
     await page.goto(`${app.url}#/praticar/livre`);
     await page.getByRole('heading', { name: 'Livre' }).waitFor();
-    await expectLoop(['0', '5']);
+    await expectLoop('música toda');
     await page.goto(`${app.url}#/praticar/escala`);
     await expectLoop(['0', '1']);
   });
@@ -267,7 +264,7 @@ describe('the strip of the plan', () => {
     await page.getByRole('heading', { name: 'Velha' }).waitFor();
     await playButton(page).waitFor();
     await expect.poll(stripText).toBe('Plano do dia · Música · 0 de 6 min');
-    await expectLoop(['0', '5']);
+    await expectLoop('música toda');
     await button('Próximo').click();
     await page.getByRole('heading', { name: 'Livre' }).waitFor();
     await expect.poll(stripText).toBe('Plano do dia · Retomar · 0 de 4 min');

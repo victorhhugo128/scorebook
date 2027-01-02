@@ -3,7 +3,15 @@ import path from 'node:path';
 import type { Page } from 'playwright-core';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { openPage, startApp, type TestApp } from './app';
-import { bassStudy, bpm, expectPosition, expectStopped, pauseButton } from './player';
+import {
+  bassStudy,
+  bpm,
+  expectPosition,
+  expectStopped,
+  loopField,
+  loopRange,
+  pauseButton,
+} from './player';
 
 const STUDIES: Record<string, string> = {
   // The comment and the line endings must come back too
@@ -200,9 +208,8 @@ describe('deleting a study', () => {
     await expectCards(['Primeiro']);
     await open('Primeiro');
     const favorite = () => page.locator('.workspace-main .favorite-button');
-    const loopStart = () => page.getByLabel('Compasso inicial do loop');
     await bpm(page).fill('150');
-    await loopStart().selectOption({ label: '2' });
+    await (await loopField(page, 'inicial')).selectOption({ label: '2' });
     await favorite().click();
     await expect.poll(() => favorite().getAttribute('aria-pressed')).toBe('true');
     const progress = () => fs.readFileSync(path.join(app.dataDir, 'progress.json'), 'utf-8');
@@ -222,7 +229,7 @@ describe('deleting a study', () => {
     expect(files()).toEqual(ALL.slice(0, 1));
     const expectNew = async () => {
       await expect.poll(() => bpm(page).inputValue(), { timeout: 8000 }).toBe('80');
-      expect(await loopStart().inputValue()).toBe('0');
+      expect(await loopRange(page)).toBe('música toda');
       expect(await favorite().getAttribute('aria-pressed')).toBe('false');
     };
     await expectNew();

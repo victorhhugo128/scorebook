@@ -11,6 +11,8 @@ import {
   displaySwitch,
   expectPosition,
   expectStopped,
+  loopField,
+  loopRange,
   pauseButton,
   playButton,
   position,
@@ -128,22 +130,21 @@ describe('going to another page and back', () => {
   });
 
   it('leaves the tempo and the loop of a training in its study', async () => {
-    const loopEnd = page.getByLabel('Compasso final do loop', { exact: true });
-    const settings = async () => [await bpm(page).inputValue(), await loopEnd.inputValue()];
+    const settings = async () => [await bpm(page).inputValue(), String(await loopRange(page))];
     await goTo('Toque Livre');
     const inLab = await settings();
     await goTo('Praticar');
-    await loopEnd.selectOption({ value: '0' });
+    await (await loopField(page, 'final')).selectOption({ value: '0' });
     await button('Avaliar').click();
     const playing = page.evaluate(() => window.e2e.playLoop('mistakes'));
     await button('Começar avaliação').click();
     await playing;
     await button('Treinar o que errei').click();
-    await expect.poll(settings).toEqual(['84', '0']);
+    await expect.poll(settings).toEqual(['84', '0,0']);
     await goTo('Toque Livre');
     expect(await settings()).toEqual(inLab);
     await goTo('Praticar');
-    expect(await settings()).toEqual(['120', '0']);
+    expect(await settings()).toEqual(['120', '0,0']);
   });
 
   it('keeps the conversation with the AI, which waits out of sight', async () => {
@@ -200,15 +201,14 @@ describe('going to another page and back', () => {
   });
 
   it('keeps the mixer, the loop and the ramp of the Toque Livre', async () => {
-    const loopEnd = page.getByLabel('Compasso final do loop', { exact: true });
     const settings = async () => [
-      await loopEnd.inputValue(),
+      String(await loopRange(page)),
       await button(/^Mixer/).textContent(),
       await button(/^Treino/).textContent(),
     ];
     const inStudy = await settings();
     await goTo('Toque Livre');
-    await loopEnd.selectOption({ value: '3' });
+    await (await loopField(page, 'final')).selectOption({ value: '3' });
     await button(/^Mixer/).click();
     await page.getByTitle('Mutar Ritmo').click();
     await page.keyboard.press('Escape');
@@ -216,7 +216,7 @@ describe('going to another page and back', () => {
     await page.getByText('Rampa de BPM').click();
     await page.keyboard.press('Escape');
     const inLab = await settings();
-    expect(inLab[0]).toBe('3');
+    expect(inLab[0]).toBe('0,3');
     expect(inLab[1]).toContain('Ritmo');
     expect(inLab[2]).toContain('Rampa');
 
@@ -245,7 +245,7 @@ describe('the menu of the score in the Toque Livre', () => {
     await menuItem('Tocar daqui').click();
     await pauseButton(page).waitFor();
     expect(await position(page).textContent()).toMatch(/^5 \/ 8/);
-    expect(await page.getByLabel('Compasso inicial do loop').inputValue()).toBe('0');
+    expect(await loopRange(page)).toBe('música toda');
   });
 
   it('has its first choice in the number of the measure', async () => {

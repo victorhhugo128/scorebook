@@ -44,6 +44,26 @@ export async function toggleDisplay(page: Page, name: string): Promise<void> {
   await page.keyboard.press('Escape');
 }
 
+const WHOLE_LOOP = 'música toda';
+const loopEnd = (page: Page, end: 'inicial' | 'final') =>
+  page.getByLabel(`Compasso ${end} do loop`, { exact: true });
+
+/** The field of an end of the loop, which waits for a click while the whole music is repeated. */
+export async function loopField(page: Page, end: 'inicial' | 'final'): Promise<Locator> {
+  const whole = page.getByRole('button', { name: WHOLE_LOOP, exact: true });
+  await whole.or(loopEnd(page, end)).first().waitFor();
+  if (await whole.isVisible()) await whole.click();
+  return loopEnd(page, end);
+}
+
+/** The first and the last measure of the loop, counted from 0, or "música toda". */
+export async function loopRange(page: Page): Promise<[string, string] | typeof WHOLE_LOOP> {
+  const whole = page.getByRole('button', { name: WHOLE_LOOP, exact: true });
+  await whole.or(loopEnd(page, 'inicial')).first().waitFor();
+  if (await whole.isVisible()) return WHOLE_LOOP;
+  return [await loopEnd(page, 'inicial').inputValue(), await loopEnd(page, 'final').inputValue()];
+}
+
 export const expectPosition = (page: Page, text: string | RegExp) => {
   const shown = expect.poll(() => position(page).textContent(), { timeout: 10_000 });
   return typeof text === 'string' ? shown.toBe(text) : shown.toMatch(text);

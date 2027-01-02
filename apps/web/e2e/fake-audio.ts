@@ -143,10 +143,13 @@ export async function fakeAudio(page: Page, studyId: string, latency: number): P
             fetch('/api/studies').then((response) => response.json()),
           ]);
           const doc = studies.find((s: { id: string }) => s.id === studyId).validation.document;
-          const field = (label: string) =>
-            Number(document.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)!.value);
-          const from = field('Compasso inicial do loop');
-          const to = field('Compasso final do loop');
+          // Without the fields, it is the whole music
+          const field = (label: string, whole: number) =>
+            Number(
+              document.querySelector<HTMLInputElement>(`[aria-label="${label}"]`)?.value ?? whole,
+            );
+          const from = field('Compasso inicial do loop', 0);
+          const to = field('Compasso final do loop', doc.measures.length - 1);
           const secPerQuarter =
             60 / Number(document.querySelector<HTMLInputElement>('#transport-bpm')!.value);
           const measure = doc.time.quarterBeats * secPerQuarter;

@@ -3,7 +3,7 @@ import path from 'node:path';
 import type { Locator, Page } from 'playwright-core';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { openPage, startApp, type TestApp } from './app';
-import { bassStudy, pauseButton, playButton } from './player';
+import { bassStudy, loopField, pauseButton, playButton } from './player';
 
 const LONG = Array.from({ length: 40 }, () => 'D2/4@A5 E2@A7 D2@A5 A1@E5');
 /** The hand has to go five frets away and back. */
@@ -70,7 +70,7 @@ describe('the neck under the score', () => {
 
   it('never covers the line being played', async () => {
     await open('longo', 1366, 768);
-    await page.getByLabel('Compasso inicial do loop').selectOption({ label: '21' });
+    await (await loopField(page, 'inicial')).selectOption({ label: '21' });
     await playButton(page).click();
     await pauseButton(page).waitFor();
     for (const number of [21, 25]) {

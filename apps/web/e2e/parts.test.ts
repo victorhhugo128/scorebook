@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { Page } from 'playwright-core';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { openPage, startApp, type TestApp } from './app';
+import { loopRange } from './player';
 
 const HEAD = `title: "Teste"
 mode: study
@@ -255,12 +256,8 @@ describe('parts of a song', () => {
     fs.writeFileSync(file(), HEAD + rows.map((text) => `  - { ${text} }\n`).join(''));
     await page.reload();
     const panel = page.getByRole('region', { name: 'Revisar notas' });
-    const loop = async () => [
-      await page.getByLabel('Compasso inicial do loop').inputValue(),
-      await page.getByLabel('Compasso final do loop').inputValue(),
-    ];
     const expectLoop = (first: number, last: number) =>
-      expect.poll(loop, { timeout: 8000 }).toEqual([`${first - 1}`, `${last - 1}`]);
+      expect.poll(() => loopRange(page), { timeout: 8000 }).toEqual([`${first - 1}`, `${last - 1}`]);
 
     await button('Parte B, compassos 5 a 7').click();
     await partAction('Copiar parte');

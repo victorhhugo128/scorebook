@@ -2028,6 +2028,12 @@ button.score-measure-num:hover span {
   gap: 8px;
 }
 
+.transport-loop {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .transport-label {
   color: var(--epart-ui-text-secondary);
 }

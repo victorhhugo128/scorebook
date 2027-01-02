@@ -4,7 +4,7 @@ import type { Page } from 'playwright-core';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { openPage, startApp, type TestApp } from './app';
 import { fakeAudio } from './fake-audio';
-import { bpm, expectPosition, pauseButton, playButton } from './player';
+import { bpm, expectPosition, loopField, pauseButton, playButton } from './player';
 
 const STUDY = `title: "Teste"
 mode: study
@@ -71,7 +71,7 @@ describe('assessment', () => {
     expect(delay).toBeGreaterThan(130);
     expect(delay).toBeLessThan(220);
 
-    await loopEnd().selectOption({ value: '1' });
+    await (await loopField(page, 'final')).selectOption({ value: '1' });
     await playAfter('Começar avaliação', 'mistakes');
     // Tempo and loop belong to the take while it is played
     expect(await loopEnd().isDisabled()).toBe(true);
@@ -101,11 +101,11 @@ describe('assessment', () => {
   it('trains the weak measure up to its tempo and puts everything back', async () => {
     await openAssessment();
     await page.locator('#transport-bpm').fill('200');
-    await loopEnd().selectOption({ value: '0' });
+    await (await loopField(page, 'final')).selectOption({ value: '0' });
     await playAfter('Começar avaliação', 'mistakes');
     await score().waitFor();
     // The training will use only the first measure
-    await loopEnd().selectOption({ value: '1' });
+    await (await loopField(page, 'final')).selectOption({ value: '1' });
 
     await playAfter('Treinar o que errei', 'right');
     const bpms: number[] = [];
@@ -130,7 +130,7 @@ describe('assessment', () => {
   it('does not play between the passes of a training, but can be stopped in one', async () => {
     await openAssessment();
     await bpm(page).fill('160');
-    await loopEnd().selectOption({ value: '0' });
+    await (await loopField(page, 'final')).selectOption({ value: '0' });
     await playAfter('Começar avaliação', 'mistakes');
     await score().waitFor();
     await playAfter('Treinar o que errei', 'right');
@@ -156,7 +156,7 @@ describe('assessment', () => {
 
   it('waits with the training when the input is lost, and goes on once it is back', async () => {
     await openAssessment();
-    await loopEnd().selectOption({ value: '0' });
+    await (await loopField(page, 'final')).selectOption({ value: '0' });
     await playAfter('Começar avaliação', 'mistakes');
     await score().waitFor();
     await playAfter('Treinar o que errei', 'right');
@@ -173,7 +173,7 @@ describe('assessment', () => {
   it('goes on with a paused training by the key of the assessment', async () => {
     await openAssessment();
     await bpm(page).fill('200');
-    await loopEnd().selectOption({ value: '0' });
+    await (await loopField(page, 'final')).selectOption({ value: '0' });
     await playAfter('Começar avaliação', 'mistakes');
     await score().waitFor();
     await button('Treinar o que errei').click();
@@ -191,7 +191,7 @@ describe('assessment', () => {
 
   it('leaves the music playing when it closes after the result', async () => {
     await openAssessment();
-    await loopEnd().selectOption({ value: '0' });
+    await (await loopField(page, 'final')).selectOption({ value: '0' });
     await playAfter('Começar avaliação', 'right');
     await score().waitFor();
     await playButton(page).click();
@@ -220,7 +220,7 @@ describe('assessment', () => {
     await openAssessment();
     const tips = page.getByText('O app não devolve o som do seu baixo');
     await tips.waitFor();
-    await loopEnd().selectOption({ value: '1' });
+    await (await loopField(page, 'final')).selectOption({ value: '1' });
     await playAfter('Começar avaliação', 'right');
     await score().waitFor();
     await page.reload();
@@ -247,7 +247,7 @@ describe('assessment', () => {
     await page.getByTitle('Entrada, atraso e tolerância').click();
     await field('Atraso do som em milissegundos').fill('80');
     await page.keyboard.press('Escape');
-    await loopEnd().selectOption({ value: '1' });
+    await (await loopField(page, 'final')).selectOption({ value: '1' });
     await playAfter('Começar avaliação', 'right');
     await score().waitFor();
     expect(await score().textContent()).toBe('0%');

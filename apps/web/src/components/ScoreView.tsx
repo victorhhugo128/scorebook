@@ -850,7 +850,6 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
           </button>
         ) : (
           <span className="score-hint">
-            {loopEnabled && 'Repetindo a música toda · '}
             {review
               ? 'Clique em uma nota para revisar, ou em uma pausa para pôr uma nota · Arraste para mudar o tempo · Ctrl ou Shift + clique seleciona várias'
               : 'Clique em um compasso para repetir um trecho, ou no número para tocar dali'}

@@ -8,6 +8,8 @@ import {
   bpm,
   expectPosition,
   expectStopped,
+  loopField,
+  loopRange,
   pauseButton,
   playButton,
   position,
@@ -39,7 +41,6 @@ afterAll(() => app?.stop());
 const studyFile = (id: string) => path.join(app.dataDir, 'studies', `${id}.epart.yaml`);
 const button = (name: string | RegExp) => page.getByRole('button', { name, exact: true });
 const link = (name: string) => page.getByRole('link', { name, exact: true });
-const loopStart = () => page.getByLabel('Compasso inicial do loop');
 const frets = () => page.locator('.score-card .vf-tabnote text').allTextContents();
 
 /** The title, the score and the player all have to be of the same study. */
@@ -140,7 +141,7 @@ describe('changing studies', () => {
 
   it('keeps the tempo, the loop and the mixer of each one', async () => {
     await bpm(page).fill('85');
-    await loopStart().selectOption({ label: '2' });
+    await (await loopField(page, 'inicial')).selectOption({ label: '2' });
     await button('Mixer').click();
     const mixer = page.getByRole('dialog', { name: 'Mixer' });
     // It has neither a harmony nor anything to put back yet
@@ -151,12 +152,12 @@ describe('changing studies', () => {
     await page.keyboard.press('Escape');
     await link('Próximo estudo: Segundo').click();
     await expectSecond();
-    expect(await loopStart().inputValue()).toBe('0');
+    expect(await loopRange(page)).toBe('música toda');
     await button('Mixer').waitFor();
 
     await link('Estudo anterior: Primeiro').click();
     await expectFirst('85');
-    expect(await loopStart().inputValue()).toBe('1');
+    expect(await loopRange(page)).toEqual(['1', '2']);
     await button('Mixer Mudo: Ritmo').waitFor();
     // It waits where its loop begins
     await expectPosition(page, '2 / 3');
@@ -183,12 +184,11 @@ describe('changing studies', () => {
       await page.evaluate((hash) => (window.location.hash = hash), `#/praticar/${id}`);
       await page.getByRole('heading', { name: title, exact: true, level: 1 }).waitFor();
     };
-    const loopEnd = page.getByLabel('Compasso final do loop');
     await link('Biblioteca').click();
     for (const title of [/^Curto/, /^Longo/]) await page.getByRole('link', { name: title }).waitFor();
     await open('curto', 'Curto');
-    await loopStart().selectOption({ label: '2' });
-    await loopEnd.selectOption({ label: '3' });
+    await (await loopField(page, 'inicial')).selectOption({ label: '2' });
+    await (await loopField(page, 'final')).selectOption({ label: '3' });
 
     /** Opens the long one and selects its last note. */
     const pickLast = async () => {
@@ -218,11 +218,11 @@ describe('changing studies', () => {
     await pauseButton(page).click();
     await open('curto', 'Curto');
     await expectPosition(page, '2 / 8');
-    expect([await loopStart().inputValue(), await loopEnd.inputValue()]).toEqual(['1', '2']);
+    expect(await loopRange(page)).toEqual(['1', '2']);
     // It is what was saved too
     await page.reload();
     await expectPosition(page, '2 / 8');
-    expect([await loopStart().inputValue(), await loopEnd.inputValue()]).toEqual(['1', '2']);
+    expect(await loopRange(page)).toEqual(['1', '2']);
   });
 
   it('pauses in the other pages, and comes back to the same place', async () => {
