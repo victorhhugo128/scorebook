@@ -36,6 +36,7 @@ import type { Verdict } from '../assessment/align';
 import type { ScoreVerdicts } from '../hooks/useAssessment';
 import { LiveChordChart } from './ChordChart';
 import { Icon } from './Icon';
+import { MeasureNumber } from './MeasureNumber';
 
 export interface ScoreViewProps {
   document: EpartDocument;
@@ -45,6 +46,8 @@ export interface ScoreViewProps {
   loopStart: number;
   loopEnd: number;
   onMeasureClick: (measureIndex: number, shiftKey: boolean) => void;
+  /** Undefined while the music cannot be moved. */
+  onPlayFrom?: (measureIndex: number) => void;
   /** The right button, or a long touch, on a measure. */
   onMenu?: (place: ScorePlace) => void;
   onResetLoop: () => void;
@@ -142,6 +145,7 @@ interface SingleMeasureSvgProps {
   playback?: PlaybackStore;
   inLoop?: boolean;
   onMeasureClick?: (measureIndex: number, shiftKey: boolean) => void;
+  onPlayFrom?: (measureIndex: number) => void;
   /** Picks a note by the tick where it is; undefined when the notes are not being reviewed. */
   onNoteClick?: (tick: number, pick: NotePick) => void;
   /** What is selected in this measure. */
@@ -255,6 +259,7 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
     playback,
     inLoop = false,
     onMeasureClick,
+    onPlayFrom,
     onNoteClick,
     selectedSpans = NOTHING,
     dropStarts = NOWHERE,
@@ -461,9 +466,7 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
         }
       >
         <div className="score-measure-header">
-          <span className="score-measure-num" title={`Compasso ${measure.number}`}>
-            {measure.number}
-          </span>
+          <MeasureNumber index={measure.index} number={measure.number} onPlayFrom={onPlayFrom} />
 
           {measure.section && (
             <span className="score-measure-section">{measure.section}</span>
@@ -591,6 +594,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
   loopStart,
   loopEnd,
   onMeasureClick,
+  onPlayFrom,
   onMenu,
   onResetLoop,
   showPositions,
@@ -606,6 +610,9 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
     (index: number, shiftKey: boolean) => onMeasureClickRef.current(index, shiftKey),
     [],
   );
+  const onPlayFromRef = useRef(onPlayFrom);
+  onPlayFromRef.current = onPlayFrom;
+  const playFrom = useCallback((index: number) => onPlayFromRef.current?.(index), []);
   const onSelectRef = useRef(review?.onSelect);
   onSelectRef.current = review?.onSelect;
   const clickNote = useCallback(
@@ -693,7 +700,8 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
     dragRef.current = null;
     skipClickRef.current = false;
     if (!review || e.button !== 0 || e.shiftKey || e.ctrlKey || e.metaKey) return;
-    const place = placeUnder(e.target as Element, e.clientX);
+    const target = e.target as Element;
+    const place = target.closest('button') ? null : placeUnder(target, e.clientX);
     if (!place) return;
     const figure = figureNear(place.points, place.x);
     if (!figure) return;
@@ -845,7 +853,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
             {loopEnabled && 'Repetindo a música toda · '}
             {review
               ? 'Clique em uma nota para revisar, ou em uma pausa para pôr uma nota · Arraste para mudar o tempo · Ctrl ou Shift + clique seleciona várias'
-              : 'Clique em um compasso para repetir um trecho'}
+              : 'Clique em um compasso para repetir um trecho, ou no número para tocar dali'}
             {asChart && chartHint && ` · ${chartHint}`}
           </span>
         )}
@@ -861,6 +869,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
             playback={playback}
             inSelection={inSelection}
             onMeasureClick={onMeasureClick}
+            onPlayFrom={onPlayFrom}
           />
         ) : (
           <div
@@ -898,6 +907,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
                     playback={playback}
                     inLoop={inSelection(measure.index)}
                     onMeasureClick={clickMeasure}
+                    onPlayFrom={onPlayFrom && playFrom}
                     onNoteClick={review && clickNote}
                     selectedSpans={selectedIn.get(measure.index)}
                     dropStarts={dropIn.get(measure.index)}

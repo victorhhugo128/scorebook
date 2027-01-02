@@ -246,6 +246,13 @@ describe('the menu of the score in the Toque Livre', () => {
     expect(await position(page).textContent()).toMatch(/^5 \/ 8/);
     expect(await page.getByLabel('Compasso inicial do loop').inputValue()).toBe('0');
   });
+
+  it('has its first choice in the number of the measure', async () => {
+    await goTo('Toque Livre');
+    await button('Tocar do compasso 5').click();
+    await pauseButton(page).waitFor();
+    expect(await position(page).textContent()).toMatch(/^5 \/ 8/);
+  });
 });
 
 describe('what the browser keeps', () => {

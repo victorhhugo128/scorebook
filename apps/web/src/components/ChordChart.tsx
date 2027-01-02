@@ -6,6 +6,7 @@ import { chordIndexAt } from '../score-layout';
 import { getHarmonicFunctionColor, type ThemeTokens } from '../theme';
 import type { ScaffoldingSettings } from '../types/studies';
 import { positionLabel, voicingNotes } from '../voicing-text';
+import { MeasureNumber } from './MeasureNumber';
 
 export interface ChordChartProps {
   document: EpartDocument;
@@ -20,6 +21,7 @@ export interface ChordChartProps {
   activeBeatIndex?: number;
   inSelection?: (measureIndex: number) => boolean;
   onMeasureClick?: (measureIndex: number, shiftKey: boolean) => void;
+  onPlayFrom?: (measureIndex: number) => void;
 }
 
 /** Real Book style grid with the chords of each measure. */
@@ -33,6 +35,7 @@ export const ChordChart: React.FC<ChordChartProps> = ({
   activeBeatIndex = -1,
   inSelection,
   onMeasureClick,
+  onPlayFrom,
 }) => (
   <div
     className={`backing-chart-grid${
@@ -58,9 +61,7 @@ export const ChordChart: React.FC<ChordChartProps> = ({
             }`}
             onClick={(e) => onMeasureClick?.(measure.index, e.shiftKey)}
           >
-            <div className="score-measure-num" title={`Compasso ${measure.number}`}>
-              {measure.number}
-            </div>
+            <MeasureNumber index={measure.index} number={measure.number} onPlayFrom={onPlayFrom} />
 
             <div className="backing-chord-row">
               {measure.chords.length > 0 ? (

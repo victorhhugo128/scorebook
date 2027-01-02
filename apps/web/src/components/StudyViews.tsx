@@ -14,6 +14,8 @@ export interface StudyViewsProps {
   measures: MeasureActions;
   display: Display;
   onMenu: (place: ScorePlace) => void;
+  /** The music belongs to an assessment for now. */
+  locked?: boolean;
   showPositions?: boolean;
   chartHint?: string;
   review?: ScoreReview;
@@ -31,6 +33,7 @@ export const StudyViews: React.FC<StudyViewsProps> = ({
   measures,
   display,
   onMenu,
+  locked = false,
   showPositions,
   chartHint,
   review,
@@ -60,6 +63,7 @@ export const StudyViews: React.FC<StudyViewsProps> = ({
         loopStart={loop.startMeasure}
         loopEnd={loop.endMeasure}
         onMeasureClick={measures.click}
+        onPlayFrom={locked ? undefined : measures.playFrom}
         onMenu={onMenu}
         onResetLoop={measures.repeatAll}
         showPositions={showPositions}

@@ -1717,6 +1717,49 @@ kbd {
   color: var(--epart-ui-text-secondary);
 }
 
+button.score-measure-num {
+  display: inline-grid;
+  place-items: center;
+  justify-self: start;
+  align-self: start;
+  min-width: 24px;
+  height: 24px;
+  margin: -3px -4px -3px -7px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-s);
+  background: transparent;
+  cursor: pointer;
+}
+
+button.score-measure-num > * {
+  grid-area: 1 / 1;
+}
+
+button.score-measure-num .icon {
+  opacity: 0;
+}
+
+button.score-measure-num:hover {
+  background: var(--epart-ui-accent);
+  color: var(--epart-ui-accent-text);
+}
+
+button.score-measure-num:hover .icon {
+  opacity: 1;
+}
+
+button.score-measure-num:hover span {
+  opacity: 0;
+}
+
+/* Without a pointer to show what it does, a touch there picks the measure, as around it */
+@media (hover: none) {
+  button.score-measure-num {
+    pointer-events: none;
+  }
+}
+
 .score-measure-section,
 .backing-section-tag {
   flex-shrink: 0;

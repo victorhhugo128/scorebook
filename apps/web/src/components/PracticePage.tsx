@@ -96,6 +96,7 @@ export const PracticePage: React.FC<PracticePageProps> = ({
       (canEdit &&
         (partTools.target.range !== null || document.measures.length >= LONG_ENOUGH_FOR_PARTS)));
   const { loop } = playback;
+  const isLocked = assessment.locksTempo || assessment.isBusy;
 
   return (
     <>
@@ -173,6 +174,7 @@ export const PracticePage: React.FC<PracticePageProps> = ({
                 measures={measures}
                 display={display}
                 onMenu={menu.open}
+                locked={isLocked}
                 review={
                   isReviewing
                     ? {
@@ -250,7 +252,7 @@ export const PracticePage: React.FC<PracticePageProps> = ({
           byKeyboard={menu.place.byKeyboard}
           review={isReviewing ? { notes: review, onListen: notes.listen } : undefined}
           loop={measures.repeated}
-          locked={assessment.locksTempo || assessment.isBusy}
+          locked={isLocked}
           parts={{
             all: parts.all,
             markable: canEdit ? partTools.target.range : null,
