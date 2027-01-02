@@ -156,7 +156,7 @@ export const StudyHeader: React.FC<StudyHeaderProps> = ({
             onClick={onToggleReview}
           >
             <Icon name="check" />
-            Revisar notas
+            Corrigir notas
           </button>
         )}
         {view}

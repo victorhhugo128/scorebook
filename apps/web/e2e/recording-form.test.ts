@@ -117,7 +117,7 @@ describe('a song that was transcribed', () => {
     await page.getByLabel('BPM', { exact: true }).fill('100');
     await button('Transcrever').click();
     await heading('Vento').waitFor();
-    await page.getByRole('region', { name: 'Revisar notas' }).waitFor();
+    await page.getByRole('region', { name: 'Corrigir notas' }).waitFor();
     expect(await page.getByRole('region', { name: 'Avaliação' }).count()).toBe(0);
   });
 

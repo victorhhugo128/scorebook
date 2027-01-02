@@ -140,7 +140,7 @@ describe('parts of a song', () => {
     await expectSaved(before);
     await button('Parte A, compassos 1 a 2').waitFor({ state: 'detached' });
 
-    await button('Revisar notas').click();
+    await button('Corrigir notas').click();
     await markPart(1, 2, 'A');
     await expectSaved(marked);
     await page.keyboard.press('Control+z');
@@ -187,8 +187,8 @@ describe('parts of a song', () => {
     await button('Pausar').click();
 
     // Under the review panel, and not over it
-    await button('Revisar notas').click();
-    const panel = page.getByRole('region', { name: 'Revisar notas' });
+    await button('Corrigir notas').click();
+    const panel = page.getByRole('region', { name: 'Corrigir notas' });
     await measure(20).hover();
     await page.mouse.wheel(0, 600);
     await expect
@@ -247,8 +247,8 @@ describe('parts of a song', () => {
     );
     await page.reload();
     await button('Parte A, compassos 1 a 2').click();
-    await partAction('Revisar só esta parte');
-    const panel = page.getByRole('region', { name: 'Revisar notas' });
+    await partAction('Corrigir só esta parte');
+    const panel = page.getByRole('region', { name: 'Corrigir notas' });
     await panel.getByText('Mi · compasso 2').waitFor();
     await panel.getByText('2 dúvidas na parte A').waitFor();
     await button('Está certa').click();
@@ -273,14 +273,14 @@ describe('parts of a song', () => {
     rows[7] = `section: "", ${rows[7]}`;
     fs.writeFileSync(file(), HEAD + rows.map((text) => `  - { ${text} }\n`).join(''));
     await page.reload();
-    const panel = page.getByRole('region', { name: 'Revisar notas' });
+    const panel = page.getByRole('region', { name: 'Corrigir notas' });
     const expectLoop = (first: number, last: number) =>
       expect.poll(() => loopRange(page), { timeout: 8000 }).toEqual([`${first - 1}`, `${last - 1}`]);
 
     await button('Parte B, compassos 5 a 7').click();
     await partAction('Copiar parte');
     await page.getByText('Parte B copiada').waitFor();
-    await partAction('Revisar só esta parte');
+    await partAction('Corrigir só esta parte');
     await panel.getByText('Ré · compasso 5').waitFor();
     await expectLoop(5, 7);
 
@@ -316,7 +316,7 @@ describe('parts of a song', () => {
   it('can be marked and updated with the review open', async () => {
     await markPart(1, 2, 'A');
     await markPart(5, 6, 'A');
-    await button('Revisar notas').click();
+    await button('Corrigir notas').click();
     const click = async (number: number, shift = false) => {
       const head = await measure(number).locator('.vf-notehead').first().boundingBox();
       if (shift) await page.keyboard.down('Shift');

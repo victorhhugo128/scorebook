@@ -78,7 +78,7 @@ export const PartMenu: React.FC<PartMenuProps> = ({
     part && notes
       ? [
           {
-            label: 'Revisar só esta parte',
+            label: 'Corrigir só esta parte',
             checked: notes.reviewed === part,
             disabled,
             onSelect: () => notes.onReview(part),

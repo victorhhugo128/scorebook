@@ -273,7 +273,7 @@ describe('keyboard shortcuts', () => {
   }
 
   it('change the notes under review', async () => {
-    await button('Revisar notas').click();
+    await button('Corrigir notas').click();
     await pick(1, 'Mi · compasso 1');
 
     await pressAndExpect('ArrowUp', 'D2/4@A5 F2@A8 D2@A5 A1@E5');
@@ -291,7 +291,7 @@ describe('keyboard shortcuts', () => {
   });
 
   it('confirm, move, copy and take out the notes under review', async () => {
-    await button('Revisar notas').click();
+    await button('Corrigir notas').click();
     await pick(1, 'Mi · compasso 1');
     await pressAndExpect('ArrowRight', 'D2/4@A5 r/16 E2/8.@A7_ E2/16@A7 D2/8.@A5 A1/4@E5');
     await pressAndExpect('Control+z', NOTES[0]);
@@ -314,7 +314,7 @@ describe('keyboard shortcuts', () => {
   });
 
   it('work as soon as the buttons do, after a change is saved', async () => {
-    await button('Revisar notas').click();
+    await button('Corrigir notas').click();
     await pick(1, 'Mi · compasso 1');
     const answered = await page.evaluate(
       () =>
@@ -338,7 +338,7 @@ describe('keyboard shortcuts', () => {
   });
 
   it('keep the note picked while a change is being undone', async () => {
-    await button('Revisar notas').click();
+    await button('Corrigir notas').click();
     await pick(1, 'Mi · compasso 1');
     await pressAndExpect('ArrowUp', 'D2/4@A5 F2@A8 D2@A5 A1@E5');
     let answer = () => {};
@@ -359,7 +359,7 @@ describe('keyboard shortcuts', () => {
   it('confirm the notes to be checked, one after the other', async () => {
     fs.writeFileSync(file(), STUDY.replace(`"${NOTES[0]}"`, `"${NOTES[0]}", review: [0, 2]`));
     await page.reload();
-    await button('Revisar notas').click();
+    await button('Corrigir notas').click();
     await button('Ir para a dúvida').click();
     await page.getByText('Ré · compasso 1').waitFor();
     await page.getByRole('heading', { name: 'Teste' }).click();

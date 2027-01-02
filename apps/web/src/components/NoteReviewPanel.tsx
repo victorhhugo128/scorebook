@@ -415,7 +415,7 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
     <section
       ref={panelRef}
       className="panel-card review-panel"
-      aria-label="Revisar notas"
+      aria-label="Corrigir notas"
       onPointerDown={() => (byMouse.current = true)}
       onKeyDown={() => (byMouse.current = false)}
       // A button clicked with the mouse does not take the focus, so Enter does not press it again
@@ -500,7 +500,7 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
           <button
             type="button"
             className="btn"
-            title="Voltar a revisar a música toda"
+            title="Voltar a corrigir a música toda"
             onClick={scope.onLeave}
           >
             Só a parte {scope.name}
@@ -521,8 +521,8 @@ export const NoteReviewPanel: React.FC<NoteReviewPanelProps> = ({
         <button
           type="button"
           className="btn btn-quiet btn-icon"
-          title="Fechar revisão"
-          aria-label="Fechar revisão"
+          title="Fechar a correção"
+          aria-label="Fechar a correção"
           onClick={onClose}
         >
           <Icon name="close" />

@@ -164,8 +164,8 @@ describe('changing studies', () => {
   });
 
   it('keeps the review and the subdivision, which are not of one study', async () => {
-    await button('Revisar notas').click();
-    const review = page.getByRole('region', { name: 'Revisar notas' });
+    await button('Corrigir notas').click();
+    const review = page.getByRole('region', { name: 'Corrigir notas' });
     await review.waitFor();
     await page.keyboard.press('h');
     await page.getByText('soa a 50').waitFor();
@@ -195,8 +195,8 @@ describe('changing studies', () => {
       await open('longo', 'Longo');
       await expectPosition(page, '1 / 6');
       await expect.poll(frets, { timeout: 8000 }).toEqual(Array.from({ length: 6 }, () => '5'));
-      const review = page.getByRole('region', { name: 'Revisar notas' });
-      if (!(await review.isVisible())) await button('Revisar notas').click();
+      const review = page.getByRole('region', { name: 'Corrigir notas' });
+      if (!(await review.isVisible())) await button('Corrigir notas').click();
       const head = page.locator('.score-card [data-measure="5"] .vf-notehead');
       // In the middle, as the neck covers the bottom of the page
       await head.evaluate((el) => el.scrollIntoView({ block: 'center' }));
@@ -226,7 +226,7 @@ describe('changing studies', () => {
   });
 
   it('pauses in the other pages, and comes back to the same place', async () => {
-    await button('Revisar notas').click();
+    await button('Corrigir notas').click();
     await button('Tocar').click();
     await expectPosition(page, /^2 \/ 3/);
     await link('Biblioteca').click();
@@ -235,7 +235,7 @@ describe('changing studies', () => {
     await playButton(page).waitFor();
     expect(await stopButton(page).isDisabled()).toBe(false);
     expect(await position(page).textContent()).toMatch(/^[23] \/ 3/);
-    await page.getByRole('region', { name: 'Revisar notas' }).waitFor();
+    await page.getByRole('region', { name: 'Corrigir notas' }).waitFor();
     // What was played counts as practice
     await page.locator('.workspace-main').getByText(/^Praticado hoje/).waitFor();
   });

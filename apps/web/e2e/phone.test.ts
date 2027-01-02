@@ -96,7 +96,7 @@ describe('on a phone', () => {
   it('keeps the actions of the study on the screen', async () => {
     const main = page.locator('.workspace-main');
     expect(await main.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
-    for (const name of ['Avaliar', 'Revisar notas', 'Mais ações']) {
+    for (const name of ['Avaliar', 'Corrigir notas', 'Mais ações']) {
       const box = await page.getByRole('button', { name, exact: true }).boundingBox();
       expect(box!.x, name).toBeGreaterThanOrEqual(0);
       expect(box!.x + box!.width, name).toBeLessThanOrEqual(375);

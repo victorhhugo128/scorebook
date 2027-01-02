@@ -49,7 +49,7 @@ async function rightClick(number: number, index: number): Promise<void> {
   await menu().waitFor();
 }
 
-const openReview = () => page.getByRole('button', { name: 'Revisar notas', exact: true }).click();
+const openReview = () => page.getByRole('button', { name: 'Corrigir notas', exact: true }).click();
 
 beforeEach(async () => {
   fs.writeFileSync(file(), STUDY);

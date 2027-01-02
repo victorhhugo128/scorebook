@@ -176,7 +176,7 @@ describe('ties', () => {
 describe('while the notes are reviewed', () => {
   it('puts a note in a measure with nothing written', async () => {
     await open('base');
-    await page.getByRole('button', { name: 'Revisar notas', exact: true }).click();
+    await page.getByRole('button', { name: 'Corrigir notas', exact: true }).click();
     await measure(2).locator('.score-measure-svg-host').click();
     await expect.poll(() => measure(2).locator('.note-mark.is-selected').count()).toBe(1);
     await page.keyboard.press('Enter');
@@ -187,7 +187,7 @@ describe('while the notes are reviewed', () => {
 
   it('does not ask for another click to complete the loop', async () => {
     await open('simples');
-    await page.getByRole('button', { name: 'Revisar notas', exact: true }).click();
+    await page.getByRole('button', { name: 'Corrigir notas', exact: true }).click();
     await measure(2).locator('.vf-notehead').first().click();
     await page.getByRole('button', { name: 'Ouvir trecho', exact: true }).click();
     const toolbar = page.locator('.score-toolbar');
@@ -197,7 +197,7 @@ describe('while the notes are reviewed', () => {
 
   it('keeps the light on the note being played when the measure is drawn again', async () => {
     await open('longa');
-    await page.getByRole('button', { name: 'Revisar notas', exact: true }).click();
+    await page.getByRole('button', { name: 'Corrigir notas', exact: true }).click();
     await measure(1).locator('.vf-notehead').click();
     await page.keyboard.press('Shift+Space');
     // On the staff and on the tab
@@ -273,7 +273,7 @@ describe('spacing of the notes', () => {
 
   it('selects the note that is clicked, up to the last one of a busy measure', async () => {
     await open('cheios', 800);
-    await page.getByRole('button', { name: 'Revisar notas', exact: true }).click();
+    await page.getByRole('button', { name: 'Corrigir notas', exact: true }).click();
     const zoom = (number: number) =>
       measure(number).evaluate((el) => Number(getComputedStyle(el.parentElement!).zoom));
     expect(await zoom(1)).toBe(1);

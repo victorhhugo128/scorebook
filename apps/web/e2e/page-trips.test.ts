@@ -41,7 +41,7 @@ const link = (name: string) => page.getByRole('link', { name, exact: true });
 const heading = (name: string) => page.getByRole('heading', { name, exact: true, level: 1 });
 const measure = (number: number) => page.locator(`.score-card [data-measure="${number - 1}"]`);
 const menuItem = (text: string) => page.getByRole('menuitem').filter({ hasText: text });
-const review = () => page.getByRole('region', { name: 'Revisar notas' });
+const review = () => page.getByRole('region', { name: 'Corrigir notas' });
 const next = () => page.getByRole('status').filter({ hasText: 'A seguir em' });
 
 async function goTo(name: 'Biblioteca' | 'Toque Livre' | 'Praticar'): Promise<void> {
@@ -69,7 +69,7 @@ afterEach(async () => {
 describe('going to another page and back', () => {
   it('keeps the note under review, and what can be undone', async () => {
     const saved = () => fs.readFileSync(file('a'), 'utf-8');
-    await button('Revisar notas').click();
+    await button('Corrigir notas').click();
     await measure(3).locator('.vf-notehead').first().click({ force: true });
     await review().getByText('Sol · compasso 3').waitFor();
     await expectPosition(page, '3 / 4');

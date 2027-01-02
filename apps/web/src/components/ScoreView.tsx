@@ -459,7 +459,7 @@ export const SingleMeasureSvg: React.FC<SingleMeasureSvgProps> = React.memo(
         onClick={handleClick}
         title={
           onNoteClick
-            ? `Compasso ${measure.number} — Clique em uma nota para revisar e ouvir a partir dela, ou arraste para outro tempo`
+            ? `Compasso ${measure.number} — Clique em uma nota para corrigir e ouvir a partir dela, ou arraste para outro tempo`
             : measure.tip
             ? `Compasso ${measure.number}: ${measure.tip}`
             : `Compasso ${measure.number} — Clique para definir loop`
@@ -851,7 +851,7 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
         ) : (
           <span className="score-hint">
             {review
-              ? 'Clique em uma nota para revisar, ou em uma pausa para pôr uma nota · Arraste para mudar o tempo · Ctrl ou Shift + clique seleciona várias'
+              ? 'Clique em uma nota para corrigir, ou em uma pausa para pôr uma nota · Arraste para mudar o tempo · Ctrl ou Shift + clique seleciona várias'
               : 'Clique em um compasso para repetir um trecho, ou no número para tocar dali'}
             {asChart && chartHint && ` · ${chartHint}`}
           </span>

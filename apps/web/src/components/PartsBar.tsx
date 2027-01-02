@@ -330,11 +330,11 @@ const PartActions: React.FC<PartActionsProps> = ({
                 title="Passar pelas dúvidas desta parte, sem ir para o resto da música"
                 onClick={andClose(() => notes.onReview(part))}
               >
-                Revisar só esta parte
+                Corrigir só esta parte
                 {isReviewed && <Icon name="check" />}
               </button>
               {action('Selecionar notas', andClose(() => notes.onSelect(part)), {
-                title: 'Selecionar todas as notas da parte em Revisar notas',
+                title: 'Selecionar todas as notas da parte em Corrigir notas',
                 disabled: locked,
               })}
               {action('Copiar parte', andClose(() => notes.onCopy(part)), {
