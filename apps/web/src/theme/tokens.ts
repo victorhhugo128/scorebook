@@ -18,9 +18,10 @@ export interface UiTokens {
   surfaceActive: string;
   border: string;
   borderStrong: string;
+  /** Around fields and switches, which have to be seen apart from what is behind them. */
+  controlBorder: string;
   textPrimary: string;
   textSecondary: string;
-  textMuted: string;
   accent: string;
   accentHover: string;
   accentText: string;

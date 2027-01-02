@@ -237,7 +237,7 @@ input[type='checkbox'] {
   height: var(--control-height);
   padding: 0 8px;
   border-radius: var(--radius-s);
-  border: 1px solid var(--epart-ui-border-strong);
+  border: 1px solid var(--epart-ui-control-border);
   background: var(--epart-ui-surface);
   color: var(--epart-ui-text-primary);
 }

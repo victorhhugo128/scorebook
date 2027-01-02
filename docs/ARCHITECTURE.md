@@ -215,7 +215,7 @@ Endpoints expostos durante `npm run dev`:
   - `fretboard` (madeira, pestana, trastes, marcações, cordas, sombreamento de região)
   - `intervals` (cores semânticas por grau harmônico: `root`, `third`, `fifth`, `seventh`, `scale`, `outside`, `active`).
   - `VERDICT_COLORS` (certo, tempo, errado) depende só do modo claro ou escuro, para ter o mesmo sentido em todos os temas.
-- **`themes.ts`**: define os 8 temas; `vaporwave-dark` (paleta neon de alto contraste) é o padrão.
+- **`themes.ts`**: define os 8 temas; `vaporwave-dark` (paleta neon de alto contraste) é o padrão. `contrast.test.ts` confere em todos que os textos, as bordas dos campos e a cor do que está ligado se destacam do fundo.
 - **`ThemeProvider.tsx`**:
   - Persiste a escolha em `localStorage`.
   - Injeta todos os tokens como CSS Custom Properties (`--epart-ui-*`, `--epart-score-*`, `--epart-fret-*`, `--epart-interval-*`) no elemento `:root`.
