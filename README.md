@@ -54,7 +54,7 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
   - **Praticar** (`#/praticar/<estudo>`): a partitura e os controles de reprodução. Em um notebook, o primeiro compasso já aparece inteiro ao abrir. Pelo menu, abre o último estudo; um endereço que não existe mais mostra **Estudo não encontrado**. Clique no título para abrir outro estudo ou música, ou use as setas.
   - **Toque Livre** (`#/toque-livre`): o laboratório de progressões.
   - **Ouvido** (`#/ouvido`): o treino de ouvido.
-  - **Progresso** (`#/progresso`): tempo no instrumento por dia ou por semana, dias seguidos (o treino de ouvido também conta), precisão das avaliações, evolução do BPM em cada estudo e os estudos parados há uma semana ou mais, com um botão para retomar.
+  - **Progresso** (`#/progresso`): tempo no instrumento por dia ou por semana, dias seguidos (o treino de ouvido também conta), precisão das avaliações, evolução do BPM em cada estudo e os estudos parados há uma semana ou mais. Quem sugere o que retomar é Hoje.
 - **Plano do dia:** a página Hoje divide o tempo entre até quatro partes, e você liga só as que quiser:
   - **Ouvido:** a Rodada do dia, com quantos itens há para rever.
   - **Trecho fraco:** até quatro compassos que saíram errados nas avaliações, já em loop, sem mudar o loop salvo do estudo. Um compasso sai da lista quando você o acerta em um andamento igual ou maior que o do erro. Os que têm notas em dúvida na transcrição não entram.

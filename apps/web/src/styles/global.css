@@ -1410,6 +1410,7 @@ kbd {
   padding: 14px 16px;
 }
 
+.idle-list .study-card-title:hover,
 .tempo-card .study-card-title:hover {
   text-decoration: underline;
 }

@@ -25,7 +25,6 @@ import {
 } from '../progress';
 import { routeHref } from '../routes';
 import type { StudyEntry } from '../types/studies';
-import { Icon } from './Icon';
 
 export interface ProgressPageProps {
   studies: StudyEntry[];
@@ -492,20 +491,15 @@ export const ProgressPage: React.FC<ProgressPageProps> = ({
           <ul className="panel-card idle-list">
             {idle.map((entry) => (
               <li key={entry.id}>
-                <span className="continue-card-text">
-                  <span className="study-card-title">{studyTitle(entry)}</span>
-                  <span className="study-card-meta">
-                    Praticado {formatLastPracticed(progress[entry.id].lastAt, now)}
-                  </span>
-                </span>
                 <a
-                  className="btn"
+                  className="study-card-title"
                   href={routeHref({ page: 'practice', studyId: entry.id })}
-                  aria-label={`Retomar ${studyTitle(entry)}`}
                 >
-                  <Icon name="play" />
-                  Retomar
+                  {studyTitle(entry)}
                 </a>
+                <span className="study-card-meta">
+                  Praticado {formatLastPracticed(progress[entry.id].lastAt, now)}
+                </span>
               </li>
             ))}
           </ul>
