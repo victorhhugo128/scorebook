@@ -3670,6 +3670,14 @@ button.score-measure-num:hover span {
   flex: 1 1 260px;
 }
 
+.assessment-tips {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+}
+
 .mistake-list {
   max-height: 180px;
   margin: 8px 0 0;

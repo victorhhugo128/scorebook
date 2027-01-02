@@ -11,6 +11,7 @@ import {
 import { hasFullChords } from '../assessment/score-notes';
 import type { TrainingStep } from '../assessment/training';
 import type { Assessment, Sensitivity, Tolerance, TrainingStatus } from '../hooks/useAssessment';
+import { useStored } from '../hooks/useStored';
 import { noteName } from '../library';
 import { useLiveValue } from '../live-value';
 import { formatPrecision } from '../progress';
@@ -368,6 +369,15 @@ export const AssessmentPanel: React.FC<AssessmentPanelProps> = ({
   const isTaking = phase === 'playing' || phase === 'judging';
   const hasUnchecked = useMemo(() => hasFullChords(doc), [doc]);
 
+  // The tips are on their own until the first take, and then wait for the "?"
+  const [hasTaken, changeHasTaken] = useStored('epart-assessment-tips-v1', false);
+  useEffect(() => {
+    if (isTaking && !hasTaken) changeHasTaken(() => true);
+  }, [isTaking, hasTaken, changeHasTaken]);
+  const [tipsOpen, setTipsOpen] = useState<boolean | null>(null);
+  const isBefore = phase === 'ready' && !report && !training;
+  const showsTips = isBefore && (tipsOpen ?? !hasTaken);
+
   const title = {
     off: 'Entrada de áudio desligada',
     opening: 'Abrindo a entrada de áudio…',
@@ -381,7 +391,7 @@ export const AssessmentPanel: React.FC<AssessmentPanelProps> = ({
     opening: 'Se o navegador perguntar, permita o uso do microfone.',
     ready: report
       ? null
-      : `Toca uma vez, com contagem: ${rangeLabel(range)}. Selecione compassos na partitura para avaliar só um trecho.`,
+      : rangeLabel(range),
     calibrating: 'Os quatro primeiros cliques só dão o andamento. Se usar microfone, também serve encostá-lo no fone.',
     playing: 'Toque com o clique. Pausar encerra a avaliação.',
     judging: null,
@@ -441,6 +451,17 @@ export const AssessmentPanel: React.FC<AssessmentPanelProps> = ({
             </button>
           )
         )}
+        {isBefore && (
+          <button
+            type="button"
+            className={`btn btn-icon${showsTips ? ' is-open' : ''}`}
+            title="Dicas para avaliar"
+            aria-expanded={showsTips}
+            onClick={() => setTipsOpen(!showsTips)}
+          >
+            <Icon name="help" />
+          </button>
+        )}
         <Popover
           label="Ajustes da avaliação"
           title="Entrada, atraso e tolerância"
@@ -461,16 +482,20 @@ export const AssessmentPanel: React.FC<AssessmentPanelProps> = ({
 
       {isTaking && <LiveCounts live={assessment.live} />}
 
-      {phase === 'ready' && !report && !training && (
-        <p className="assessment-hint">
-          O app não devolve o som do seu baixo: ouça pelo monitor direto da interface ou pelo
-          amplificador. Use fones, para o microfone não captar o clique e a bateria.
-        </p>
-      )}
-      {phase === 'ready' && !training && hasUnchecked && (
-        <p className="assessment-hint">
-          Nos acordes de três notas ou mais, só a nota mais grave é conferida.
-        </p>
+      {showsTips && (
+        <ul className="assessment-hint assessment-tips">
+          <li>
+            A música toca uma vez, com contagem. Selecione compassos na partitura para avaliar só um
+            trecho.
+          </li>
+          <li>
+            O app não devolve o som do seu baixo: ouça pelo monitor direto da interface ou pelo
+            amplificador. Use fones, para o microfone não captar o clique e a bateria.
+          </li>
+          {hasUnchecked && (
+            <li>Nos acordes de três notas ou mais, só a nota mais grave é conferida.</li>
+          )}
+        </ul>
       )}
       {asksToCalibrate && (
         <div className="review-row assessment-hint">

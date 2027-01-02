@@ -216,6 +216,21 @@ describe('assessment', () => {
     expect(await loudness(1500)).toBeLessThan(0.01);
   });
 
+  it('gives its tips until the first take, and then only when asked', async () => {
+    await openAssessment();
+    const tips = page.getByText('O app não devolve o som do seu baixo');
+    await tips.waitFor();
+    await loopEnd().selectOption({ value: '1' });
+    await playAfter('Começar avaliação', 'right');
+    await score().waitFor();
+    await page.reload();
+    await button('Avaliar').click();
+    await button('Começar avaliação').waitFor();
+    expect(await tips.count()).toBe(0);
+    await button('Dicas para avaliar').click();
+    await tips.waitFor();
+  });
+
   it('stops listening when it closes', async () => {
     await openAssessment();
     const captured = () => page.evaluate(() => window.e2e.captured);

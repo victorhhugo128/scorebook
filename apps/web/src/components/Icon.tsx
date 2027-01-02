@@ -79,6 +79,7 @@ const ICONS = {
   ),
   warning: <path d="M12 4 2.5 20h19zM12 10v4M12 17h.01" />,
   check: <path d="m4 12 5 5L20 6" />,
+  help: <path d="M8.5 8.5a3.5 3.5 0 1 1 5.2 3c-1 .6-1.7 1.3-1.7 2.5M12 18.5h.01" />,
   search: (
     <>
       <circle cx="11" cy="11" r="7" />
