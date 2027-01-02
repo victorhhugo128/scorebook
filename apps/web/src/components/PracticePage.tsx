@@ -22,6 +22,7 @@ import { SongInfo } from './SongInfo';
 import { StudyDrawer } from './StudyDrawer';
 import { StudyHeader } from './StudyHeader';
 import { StudyViews } from './StudyViews';
+import { StudyWarnings } from './StudyWarnings';
 
 /** In a shorter study there is no use for parts until a stretch is chosen. */
 const LONG_ENOUGH_FOR_PARTS = 8;
@@ -108,6 +109,15 @@ export const PracticePage: React.FC<PracticePageProps> = ({
               progress={progress}
               favorite={favorite}
               onToggleFavorite={() => onToggleFavorite(entry.id)}
+              details={
+                document &&
+                entry.validation.warnings.length > 0 && (
+                  <StudyWarnings
+                    warnings={entry.validation.warnings}
+                    onGoToMeasure={scrollToMeasure}
+                  />
+                )
+              }
               onOpenList={() => setDrawerOpen(true)}
               chatOpen={chatOpen}
               onToggleChat={onToggleChat}
@@ -119,11 +129,7 @@ export const PracticePage: React.FC<PracticePageProps> = ({
               onDelete={onDelete && (() => onDelete(entry))}
               deleting={deleting}
             />
-            <DiagnosticsPanel
-              filename={entry.relativePath}
-              errors={entry.validation.errors}
-              warnings={entry.validation.warnings}
-            />
+            <DiagnosticsPanel filename={entry.relativePath} errors={entry.validation.errors} />
             {isSong(entry) && document && canEdit && (
               <SongInfo
                 key={`info-${entry.id}`}

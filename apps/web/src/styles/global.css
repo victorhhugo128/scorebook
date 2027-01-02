@@ -155,6 +155,14 @@ input[type='checkbox'] {
   color: var(--epart-ui-accent);
 }
 
+.btn-warning {
+  border-color: var(--epart-ui-warning);
+}
+
+.btn-warning .icon {
+  color: var(--epart-ui-warning);
+}
+
 .btn-quiet {
   border-color: transparent;
   background: transparent;
@@ -1410,11 +1418,6 @@ kbd {
   background: var(--epart-ui-danger-bg);
 }
 
-.diagnostics-panel.warnings-only {
-  border-color: var(--epart-ui-warning);
-  background: var(--epart-ui-warning-bg);
-}
-
 .diagnostics-title {
   font-weight: 600;
 }
@@ -1436,33 +1439,36 @@ kbd {
   color: var(--epart-ui-danger);
 }
 
-.diagnostic-tips {
-  display: grid;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.diagnostic-tips li {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-}
-
-.diagnostic-tips strong {
-  flex: 0 0 96px;
-  color: var(--epart-ui-warning);
-}
-
-.diagnostic-tips small {
-  color: var(--epart-ui-text-secondary);
-}
-
 .diagnostic-suggestion {
   margin-top: 4px;
   font-size: var(--text-s);
   color: var(--epart-ui-text-secondary);
+}
+
+.warning-list {
+  display: grid;
+  gap: 10px;
+  width: 440px;
+  max-width: 100%;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+}
+
+.warning-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+/* As wide as with three digits, so the texts line up */
+.warning-list .btn {
+  flex-shrink: 0;
+  min-width: 118px;
+}
+
+.warning-list small {
+  display: block;
 }
 
 /* Score and fretboard cards */

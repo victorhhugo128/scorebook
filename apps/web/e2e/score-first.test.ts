@@ -4,6 +4,8 @@ import { openPage, startApp, type TestApp } from './app';
 import { bassStudy, pauseButton, playButton } from './player';
 
 const LONG = Array.from({ length: 40 }, () => 'D2/4@A5 E2@A7 D2@A5 A1@E5');
+/** The hand has to go five frets away and back. */
+const HARD = 'A1/16@E5 D2@E10 A1@E5 D2@E10 r/4 r/2';
 
 let app: TestApp;
 let page: Page;
@@ -13,6 +15,7 @@ beforeAll(async () => {
   app = await startApp({
     longo: bassStudy('Longo', 240, LONG),
     curto: bassStudy('Curto', 100, LONG.slice(0, 2)),
+    dificil: bassStudy('Difícil', 100, [...LONG.slice(0, 29), HARD, ...LONG.slice(0, 9)]),
   });
 });
 
@@ -93,5 +96,31 @@ describe('the neck under the score', () => {
     expect(await topOf(panel)).toBeGreaterThanOrEqual(await topOf(main()));
     await panel.getByLabel('Região').selectOption('Casas 0–5');
     expect(await panel.getByLabel('Região').inputValue()).toBe('0-5');
+  });
+});
+
+describe('the warnings of a study', () => {
+  const button = (name: string | RegExp) => page.getByRole('button', { name });
+
+  it('wait in a button, and lead to their measures', async () => {
+    await open('dificil', 1366, 768);
+    expect(await page.getByText('Troca de posição').count()).toBe(0);
+    await button(/^\d+ avisos?$/).click();
+    const list = page.getByRole('dialog', { name: 'Avisos de digitação' });
+    await list.getByText('Troca de posição').first().waitFor();
+    await list.getByRole('button', { name: 'Compasso 30' }).first().click();
+    await list.waitFor({ state: 'detached' });
+    await expect
+      .poll(async () => {
+        const [top, bottom] = [await topOf(measure(30)), await bottomOf(measure(30))];
+        return top >= (await topOf(main())) && bottom <= (await topOf(neck()));
+      })
+      .toBe(true);
+  });
+
+  it('are not offered when there are none', async () => {
+    await open('curto', 1366, 768);
+    await button('Mais ações').waitFor();
+    expect(await button(/avisos?$/).count()).toBe(0);
   });
 });

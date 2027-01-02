@@ -24,6 +24,8 @@ export interface StudyHeaderProps {
   progress?: StudyProgress;
   favorite: boolean;
   onToggleFavorite: () => void;
+  /** Buttons that tell something about the study, before its actions. */
+  details?: React.ReactNode;
   onOpenList: () => void;
   /** Undefined when there is no local server to talk to the AI. */
   onToggleChat?: () => void;
@@ -67,6 +69,7 @@ export const StudyHeader: React.FC<StudyHeaderProps> = ({
   progress,
   favorite,
   onToggleFavorite,
+  details,
   onOpenList,
   onToggleChat,
   chatOpen,
@@ -118,6 +121,7 @@ export const StudyHeader: React.FC<StudyHeaderProps> = ({
       </div>
 
       <div className="page-header-actions">
+        {details}
         <FavoriteButton
           title={studyTitle(entry)}
           favorite={favorite}

@@ -77,6 +77,7 @@ const ICONS = {
       <path d="M5 11a7 7 0 0 0 14 0M12 18v4" />
     </>
   ),
+  warning: <path d="M12 4 2.5 20h19zM12 10v4M12 17h.01" />,
   check: <path d="m4 12 5 5L20 6" />,
   search: (
     <>
