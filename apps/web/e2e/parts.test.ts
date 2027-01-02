@@ -96,6 +96,24 @@ describe('parts of a song', () => {
     await expectSaved([`Riff| ${first}`, second, `| ${third}`, ...rest]);
   });
 
+  it('open their menus inside the window', async () => {
+    const expectInside = async () => {
+      const { x, width } = (await page.getByRole('dialog').boundingBox())!;
+      expect(x).toBeGreaterThanOrEqual(0);
+      expect(x + width).toBeLessThanOrEqual(page.viewportSize()!.width);
+      await page.keyboard.press('Escape');
+    };
+    await markPart(1, 2, 'A');
+    for (const width of [1366, 800]) {
+      await page.setViewportSize({ width, height: 768 });
+      await button('Ações da parte').click();
+      await expectInside();
+      await button('Ações da parte').click();
+      await button('Renomear…').click();
+      await expectInside();
+    }
+  });
+
   it('are copied to their repetitions, but for the measures left out', async () => {
     await markPart(1, 3, 'A');
     await markPart(5, 7, 'A');
