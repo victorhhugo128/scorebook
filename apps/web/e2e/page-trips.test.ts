@@ -217,12 +217,12 @@ describe('going to another page and back', () => {
     expect(inLab[2]).toContain('Rampa');
 
     await goTo('Praticar');
-    expect(await settings()).toEqual(inStudy);
+    await expect.poll(settings).toEqual(inStudy);
     await goTo('Toque Livre');
-    expect(await settings()).toEqual(inLab);
+    await expect.poll(settings).toEqual(inLab);
     await goTo('Biblioteca');
     await goTo('Toque Livre');
-    expect(await settings()).toEqual(inLab);
+    await expect.poll(settings).toEqual(inLab);
   });
 });
 

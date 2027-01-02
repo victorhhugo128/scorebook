@@ -225,7 +225,8 @@ describe('Toque Livre', () => {
 
       await button('Fechar a comparação').click();
       await expectChords(original);
-      expect(await guideBass().inputValue()).toBe('off');
+      // Given back right after the chords change
+      await expect.poll(() => guideBass().inputValue()).toBe('off');
       expect(await pauseButton(page).count()).toBe(1);
     });
 
