@@ -157,13 +157,21 @@ export const RecordingForm: React.FC<RecordingFormProps> = ({ onCreated }) => {
       <p className="page-summary">
         Use uma gravação só do baixo, tocada com metrônomo. Ela não sai do seu computador.
       </p>
-      <input
-        type="file"
-        accept=".wav,audio/wav"
-        aria-label="Gravação em WAV"
-        disabled={busy}
-        onChange={(e) => void chooseFile(e.target.files?.[0])}
-      />
+      {/* The browser's own button is in its language and looks like no other here */}
+      <label className={`file-picker${busy ? ' is-disabled' : ''}`}>
+        <input
+          type="file"
+          accept=".wav,audio/wav"
+          aria-label="Gravação em WAV"
+          disabled={busy}
+          onChange={(e) => void chooseFile(e.target.files?.[0])}
+        />
+        <span className="btn" aria-hidden="true">
+          <Icon name="document" />
+          {take ? 'Trocar arquivo' : 'Escolher gravação'}
+        </span>
+        <span className="file-picker-name">{take?.file.name ?? 'Um arquivo WAV'}</span>
+      </label>
       {take && (
         <>
           <div className="recording-fields">

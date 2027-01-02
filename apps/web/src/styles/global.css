@@ -1084,6 +1084,45 @@ kbd {
   background: var(--epart-ui-surface);
 }
 
+/* A button over the field of the browser, which still takes the clicks, the keys and the focus */
+.file-picker {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 10px;
+  max-width: 100%;
+  cursor: pointer;
+}
+
+.file-picker input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.file-picker:hover .btn {
+  background: var(--epart-ui-surface-hover);
+}
+
+.file-picker input:focus-visible + .btn {
+  outline: 2px solid var(--epart-ui-accent);
+  outline-offset: 2px;
+}
+
+.file-picker.is-disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.file-picker-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--epart-ui-text-secondary);
+}
+
 .study-generator-actions {
   display: flex;
   align-items: center;

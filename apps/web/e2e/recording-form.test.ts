@@ -76,6 +76,7 @@ describe('choosing a recording', () => {
     await page.waitForTimeout(300);
     expect(await clock().textContent()).toContain('0:04,0');
     expect(await title().inputValue()).toBe('certa');
+    await page.getByText('certa.wav', { exact: true }).waitFor();
   });
 
   it('names the song after it, unless the player wrote a name', async () => {
