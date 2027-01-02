@@ -2828,13 +2828,6 @@ kbd {
   color: var(--epart-ui-accent-text);
 }
 
-.song-info {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-}
-
 .recording-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));

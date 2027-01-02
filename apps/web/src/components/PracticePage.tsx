@@ -110,12 +110,18 @@ export const PracticePage: React.FC<PracticePageProps> = ({
               favorite={favorite}
               onToggleFavorite={() => onToggleFavorite(entry.id)}
               details={
-                document &&
-                entry.validation.warnings.length > 0 && (
-                  <StudyWarnings
-                    warnings={entry.validation.warnings}
-                    onGoToMeasure={scrollToMeasure}
-                  />
+                document && (
+                  <>
+                    {isSong(entry) && canEdit && (
+                      <SongInfo song={entry} document={document} onUpdate={onUpdate} />
+                    )}
+                    {entry.validation.warnings.length > 0 && (
+                      <StudyWarnings
+                        warnings={entry.validation.warnings}
+                        onGoToMeasure={scrollToMeasure}
+                      />
+                    )}
+                  </>
                 )
               }
               onOpenList={() => setDrawerOpen(true)}
@@ -130,14 +136,6 @@ export const PracticePage: React.FC<PracticePageProps> = ({
               deleting={deleting}
             />
             <DiagnosticsPanel filename={entry.relativePath} errors={entry.validation.errors} />
-            {isSong(entry) && document && canEdit && (
-              <SongInfo
-                key={`info-${entry.id}`}
-                song={entry}
-                document={document}
-                onUpdate={onUpdate}
-              />
-            )}
             {isReviewing && document && (
               <NoteReviewPanel
                 document={document}

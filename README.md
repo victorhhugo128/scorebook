@@ -50,7 +50,7 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
 - **Sete páginas**, cada uma com endereço próprio (o botão voltar do navegador funciona e cada estudo tem seu link):
   - **Hoje** (`#/hoje`): o plano do dia, de 20 ou 30 minutos. Cada item diz por que está ali, quantos minutos pede e abre no lugar certo.
   - **Biblioteca** (`#/biblioteca`): todos os estudos, com busca, favoritos e filtros por tipo, instrumento, tom e nível. **Continuar** abre o último estudo praticado, e a lista pode ser ordenada pelos mais recentes.
-  - **Repertório** (`#/repertorio`): as músicas que você já toca ou está aprendendo, separadas dos estudos, com artista, situação (`Aprendendo`, `Pronta`, `Revisar`) e data em que aprendeu. Abrem no mesmo player, com loop, PDF e progresso.
+  - **Repertório** (`#/repertorio`): as músicas que você já toca ou está aprendendo, separadas dos estudos, com artista, situação (`Aprendendo`, `Pronta`, `Revisar`) e data em que aprendeu. Abrem no mesmo player, com loop, PDF e progresso. Na música aberta, o botão com a situação guarda esses dados.
   - **Praticar** (`#/praticar/<estudo>`): a partitura e os controles de reprodução. O app abre aqui, no último estudo. Troque de estudo pelas setas ou pela lista `☰`.
   - **Toque Livre** (`#/toque-livre`): o laboratório de progressões.
   - **Ouvido** (`#/ouvido`): o treino de ouvido.
