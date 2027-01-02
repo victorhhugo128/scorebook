@@ -1,4 +1,5 @@
-import { findPositionsForPitch, getInstrument, midiToPitch } from '../instruments.js';
+import { estimateKey, midiToKeyPitch } from '../harmony.js';
+import { findPositionsForPitch, getInstrument } from '../instruments.js';
 import {
   measureTicks,
   SIXTEENTH,
@@ -415,12 +416,13 @@ export function songFromRecording(
     const slides = drafts[index].glided && from.fret > 0 && to.fret > 0;
     return [linkTechnique(slides ? 'slide' : 'legato', to.fret > from.fret ? 1 : -1)];
   };
+  const key = estimateKey(drafts.map((n) => ({ midi: n.midi, length: n.endSlot - n.slot })));
   const tonesOf = ({ midi, second }: Draft, index: number): LineNote['tones'] => {
     const position = places[index];
     const beside = second !== undefined && position && placeBeside(instrument, position, second);
     return [
-      { midi, pitch: midiToPitch(midi), position },
-      ...(beside ? [{ midi: second, pitch: midiToPitch(second), position: beside }] : []),
+      { midi, pitch: midiToKeyPitch(midi, key), position },
+      ...(beside ? [{ midi: second, pitch: midiToKeyPitch(second, key), position: beside }] : []),
     ];
   };
   const line = drafts.map(

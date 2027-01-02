@@ -187,6 +187,12 @@ describe('song from a recording', () => {
     expect(far.review).toBe(1);
   });
 
+  it('names the notes as the key they seem to be in', () => {
+    const rowsOf = (...pitches: number[]) => write(pitches.map((midi, i) => heard(i * 4, 4, midi))).rows;
+    expect(rowsOf(36, 39, 43, 46)).toEqual(['C2/4 Eb2 G2 Bb2']);
+    expect(rowsOf(33, 37, 40, 42)).toEqual(['A1/4 C#2 E2 F#2']);
+  });
+
   it('counts the notes the instrument does not have, but not the noise before the first beat', () => {
     // B0, D1 and C5 around an E1 and an A1
     const notes = [heard(-4, 2, 23), heard(0, 4, 28), heard(4, 4, 26), heard(8, 4, 23)];

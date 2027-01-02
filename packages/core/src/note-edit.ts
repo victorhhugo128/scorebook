@@ -1,5 +1,6 @@
 import { midiToKeyPitch, resolveScale } from './harmony.js';
 import {
+  eventTones,
   findPositionsForPitch,
   fretToMidi,
   getInstrument,
@@ -330,12 +331,20 @@ function hasMinorThird(doc: EpartDocument, tick: number, midi: number): boolean 
   return has(midi + 3) && !has(midi + 4);
 }
 
+/** In the key or, while the song has none, with the accidentals that are already in it. */
+function nameNote(midi: number, doc: EpartDocument): string {
+  if (doc.key) return midiToKeyPitch(midi, doc.key);
+  const pitches = doc.measures.flatMap((m) => m.events.flatMap(eventTones)).map((t) => t.pitch ?? '');
+  const count = (accidental: string) => pitches.filter((p) => p.includes(accidental)).length;
+  return midiToPitch(midi, count('b') > count('#'));
+}
+
 /** The notes with another one, on a free string within reach of the hand. */
 function withTone(note: LineNote, midi: number, doc: EpartDocument): LineNote['tones'] {
   if (note.tones.some((tone) => tone.midi === midi)) {
     throw new NoteEditError('Esta altura já está tocando.');
   }
-  const added = { midi, pitch: midiToKeyPitch(midi, doc.key), position: undefined };
+  const added = { midi, pitch: nameNote(midi, doc), position: undefined };
   const tones: LineNote['tones'] = [...note.tones, added];
   const anchor = note.tones[0].position?.fret ?? 0;
   const isWithinReach = (places: Array<{ fret: number }>) => {
@@ -539,7 +548,7 @@ function applyEdit(line: LineNote[], index: number, edit: NoteEdit, doc: EpartDo
       }
       const changed = {
         midi,
-        pitch: midiToKeyPitch(midi, doc.key),
+        pitch: nameNote(midi, doc),
         position: { string: place.string, fret: place.fret },
       };
       note.tones = note.tones.map((t) => (t === tone ? changed : t));
@@ -614,7 +623,7 @@ function applyEdit(line: LineNote[], index: number, edit: NoteEdit, doc: EpartDo
         const place = position ?? soundNear(line, note.start)?.tones[0].position ?? lowestPlace(doc);
         const midi = fretToMidi(doc.instrument, place.string, place.fret);
         note.kind = 'note';
-        note.tones = [{ midi, pitch: midiToKeyPitch(midi, doc.key), position: place, finger }];
+        note.tones = [{ midi, pitch: nameNote(midi, doc), position: place, finger }];
       }
       return note.start;
     }
@@ -638,7 +647,7 @@ function applyEdit(line: LineNote[], index: number, edit: NoteEdit, doc: EpartDo
           throw new NoteEditError(`A corda ${string} já está em uso por outra nota.`);
         }
         const midi = fretToMidi(doc.instrument, string, fret);
-        const pitch = midiToKeyPitch(midi, doc.key);
+        const pitch = nameNote(midi, doc);
         note.tones = [...note.tones, { midi, pitch, position: { string, fret } }];
       }
       note.tones.sort((a, b) => (a.midi ?? 0) - (b.midi ?? 0));

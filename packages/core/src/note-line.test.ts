@@ -751,6 +751,14 @@ describe('note edits', () => {
     for (const key of ['C', 'Em', 'Bm', 'F#m']) expect(raised(key), key).toBe('D#2/2@A6 F#2@A9');
   });
 
+  it('follows the accidentals already written in a song without a key', () => {
+    const raised = (notes: string) =>
+      notesOf(editAll(song([`  - { notes: "${notes}" }`]), [0], { type: 'pitch', semitones: 1 }).yaml)[0];
+    expect(raised('D2/2@A5 Bb2@G3')).toBe('Eb2/2@A6 Bb2@G3');
+    expect(raised('D2/2@A5 F#2@A9')).toBe('D#2/2@A6 F#2@A9');
+    expect(raised('D2/2@A5 F2@A8')).toBe('D#2/2@A6 F2@A8');
+  });
+
   it('makes a dead note and gives it back the pitch of its fret', () => {
     const line = song([
       '  - { notes: "D2/8@A5:1[S] E2@A7[h][.] F#2@A9[h] r D2/4@A5_ D2/16@A5 r/8.", review: [0.5] }',
