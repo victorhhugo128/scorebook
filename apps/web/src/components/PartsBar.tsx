@@ -76,6 +76,10 @@ function useInView<T extends HTMLElement>(): React.RefObject<T> {
   useEffect(() => {
     // What it returns, a promise in newer browsers, must not become the cleanup of the effect
     ref.current?.scrollIntoView({ block: 'nearest' });
+    // The choice of the menu that led here is gone, and the focus with it
+    if (document.activeElement === document.body) {
+      ref.current?.querySelector<HTMLElement>('button:enabled, input:enabled')?.focus();
+    }
   }, []);
   return ref;
 }
@@ -240,6 +244,123 @@ const CopyForm: React.FC<{
   );
 };
 
+type PartView = 'menu' | 'name' | 'copy';
+
+interface PartActionsProps {
+  document: EpartDocument;
+  part: Part;
+  parts: readonly Part[];
+  /** The ones with the same name. */
+  others: readonly Part[];
+  locked: boolean;
+  busy: boolean;
+  notes?: PartNotes;
+  /** Null when it is closed. */
+  view: PartView | null;
+  onViewChange: (view: PartView | null) => void;
+  onMark: PartsEditing['onMark'];
+}
+
+/** What can be done with the chosen part, the same as in its menu on the map. */
+const PartActions: React.FC<PartActionsProps> = ({
+  document: doc,
+  part,
+  parts,
+  others,
+  locked,
+  busy,
+  notes,
+  view,
+  onViewChange,
+  onMark,
+}) => {
+  const close = () => onViewChange(null);
+  const isReviewed = notes?.reviewed === part;
+  const action = (
+    label: string,
+    onSelect: () => void,
+    { title, disabled = false }: { title?: string; disabled?: boolean } = {},
+  ) => (
+    <button type="button" className="menu-item" title={title} disabled={disabled} onClick={onSelect}>
+      {label}
+    </button>
+  );
+  const andClose = (run: () => void) => () => {
+    close();
+    run();
+  };
+
+  return (
+    <Popover
+      label={view === 'copy' ? 'Aplicar às outras partes de mesmo nome' : 'Ações da parte'}
+      align="start"
+      open={view !== null}
+      onOpenChange={(open) => onViewChange(open ? 'menu' : null)}
+      trigger={
+        <>
+          Ações da parte
+          <Icon name="down" size={14} />
+        </>
+      }
+    >
+      {view === 'name' ? (
+        <NameForm
+          parts={parts}
+          current={part.name}
+          disabled={busy}
+          onName={(name) => andClose(() => onMark(part, name))()}
+        />
+      ) : view === 'copy' && notes ? (
+        <CopyForm
+          document={doc}
+          part={part}
+          others={others}
+          disabled={busy}
+          onCopy={(copies) => andClose(() => notes.onApply(copies))()}
+        />
+      ) : (
+        <div className="menu-list">
+          {notes && (
+            <>
+              <button
+                type="button"
+                className="menu-item"
+                aria-pressed={isReviewed}
+                disabled={locked}
+                title="Passar pelas dúvidas desta parte, sem ir para o resto da música"
+                onClick={andClose(() => notes.onReview(part))}
+              >
+                Revisar só esta parte
+                {isReviewed && <Icon name="check" />}
+              </button>
+              {action('Selecionar notas', andClose(() => notes.onSelect(part)), {
+                title: 'Selecionar todas as notas da parte em Revisar notas',
+                disabled: locked,
+              })}
+              {action('Copiar parte', andClose(() => notes.onCopy(part)), {
+                title: 'Copiar as notas e o nome, para colar em outro lugar da música',
+              })}
+              {others.length > 0 &&
+                action(
+                  others.length === 1
+                    ? `Aplicar à outra parte ${part.name}…`
+                    : `Aplicar às outras ${others.length} partes ${part.name}…`,
+                  () => onViewChange('copy'),
+                  { title: 'Ver o que muda nas repetições antes de copiar as notas' },
+                )}
+            </>
+          )}
+          {action('Renomear…', () => onViewChange('name'), { disabled: busy })}
+          {action('Desmarcar', andClose(() => onMark(part, null)), {
+            title: 'Tirar o nome da parte; as notas ficam',
+            disabled: busy,
+          })}
+        </div>
+      )}
+    </Popover>
+  );
+};
+
 /** Map of the parts of the piece: a click repeats one, and the tools below name and update them. */
 export const PartsBar: React.FC<PartsBarProps> = ({
   document: doc,
@@ -259,9 +380,9 @@ export const PartsBar: React.FC<PartsBarProps> = ({
   const { range = null, busy = false, notes } = editing ?? {};
   const [menu, setMenu] = useState<PartPlace | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
-  /** First measure of the part being applied to the others, whatever the tools are about. */
-  const [applied, setApplied] = useState<number | null>(null);
-  const part = parts.find(({ start }) => start === applied) ?? editing?.part ?? null;
+  /** What is open about a part, by its first measure, whatever the tools are about. */
+  const [panel, setPanel] = useState<{ start: number; view: PartView } | null>(null);
+  const part = parts.find(({ start }) => start === panel?.start) ?? editing?.part ?? null;
   const copied = notes?.copied;
   const hasParts = parts.length > 0;
 
@@ -357,7 +478,7 @@ export const PartsBar: React.FC<PartsBarProps> = ({
           editing={editing}
           onPick={onPick}
           onPlayFrom={onPlayFrom}
-          onApply={(chosen) => setApplied(chosen.start)}
+          onApply={(chosen) => setPanel({ start: chosen.start, view: 'copy' })}
           onClose={closeMenu}
         />
       )}
@@ -373,100 +494,19 @@ export const PartsBar: React.FC<PartsBarProps> = ({
               <strong>
                 {part.name} · {part.start === part.end ? 'compasso' : 'compassos'} {rangeLabel(part)}
               </strong>
-              <Popover
-                key={`rename-${part.start}`}
-                label="Renomear a parte"
-                align="start"
-                trigger={
-                  <>
-                    Renomear
-                    <Icon name="down" size={14} />
-                  </>
-                }
-              >
-                {(close) => (
-                  <NameForm
-                    parts={parts}
-                    current={part.name}
-                    disabled={busy}
-                    onName={(name) => {
-                      close();
-                      editing.onMark(part, name);
-                    }}
-                  />
-                )}
-              </Popover>
-              {notes && (
-                <>
-                  <button
-                    type="button"
-                    className={`btn${notes.reviewed === part ? ' is-on' : ''}`}
-                    aria-pressed={notes.reviewed === part}
-                    disabled={locked}
-                    title="Passar pelas dúvidas desta parte, sem ir para o resto da música"
-                    onClick={() => notes.onReview(part)}
-                  >
-                    Revisar só esta parte
-                  </button>
-                  <button
-                    type="button"
-                    className="btn"
-                    disabled={locked}
-                    title="Selecionar todas as notas da parte em Revisar notas"
-                    onClick={() => notes.onSelect(part)}
-                  >
-                    Selecionar notas
-                  </button>
-                  <button
-                    type="button"
-                    className="btn"
-                    title="Copiar as notas e o nome, para colar em outro lugar da música"
-                    onClick={() => notes.onCopy(part)}
-                  >
-                    Copiar parte
-                  </button>
-                </>
-              )}
-              {notes && others.length > 0 && (
-                <Popover
-                  key={`copy-${part.start}`}
-                  label="Aplicar às outras partes de mesmo nome"
-                  title="Copiar as notas desta parte para as repetições dela"
-                  align="start"
-                  open={applied === part.start}
-                  onOpenChange={(open) => setApplied(open ? part.start : null)}
-                  trigger={
-                    <>
-                      {others.length === 1
-                        ? `Aplicar à outra parte ${part.name}`
-                        : `Aplicar às outras ${others.length} partes ${part.name}`}
-                      <Icon name="down" size={14} />
-                    </>
-                  }
-                >
-                  {(close) => (
-                    <CopyForm
-                      document={doc}
-                      part={part}
-                      others={others}
-                      disabled={busy}
-                      onCopy={(copies) => {
-                        close();
-                        notes.onApply(copies);
-                      }}
-                    />
-                  )}
-                </Popover>
-              )}
-              <button
-                type="button"
-                className="btn btn-quiet"
-                disabled={busy}
-                title="Tirar o nome da parte; as notas ficam"
-                onClick={() => editing.onMark(part, null)}
-              >
-                Desmarcar
-              </button>
+              <PartActions
+                key={part.start}
+                document={doc}
+                part={part}
+                parts={parts}
+                others={others}
+                locked={locked}
+                busy={busy}
+                notes={notes}
+                view={panel?.start === part.start ? panel.view : null}
+                onViewChange={(view) => setPanel(view && { start: part.start, view })}
+                onMark={editing.onMark}
+              />
             </>
           )}
           {range && (

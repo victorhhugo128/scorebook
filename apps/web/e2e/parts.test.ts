@@ -51,6 +51,12 @@ async function markPart(from: number, to: number, name: string): Promise<void> {
   await button(`Parte ${name}, compassos ${from} a ${to}`).waitFor();
 }
 
+/** Picks something from the menu of the chosen part. */
+async function partAction(name: string): Promise<void> {
+  await button('Ações da parte').click();
+  await page.getByRole('dialog').getByRole('button', { name, exact: true }).click();
+}
+
 beforeEach(async () => {
   fs.writeFileSync(file(), STUDY);
   crashes = [];
@@ -79,11 +85,11 @@ describe('parts of a song', () => {
     await part.click();
     await button('Repetindo 1 a 2').waitFor();
 
-    await button('Renomear').click();
+    await partAction('Renomear…');
     await page.getByLabel('Outro nome').fill('Riff');
     await page.keyboard.press('Enter');
     await expectSaved([`Riff| ${first}`, second, `| ${third}`, ...rest]);
-    await button('Desmarcar').click();
+    await partAction('Desmarcar');
     await expectSaved(NOTES);
     await button('Desfazer').click();
     await expectSaved([`Riff| ${first}`, second, `| ${third}`, ...rest]);
@@ -95,7 +101,7 @@ describe('parts of a song', () => {
     const before = saved();
     await button('Parte A, compassos 1 a 3').click();
 
-    await button('Aplicar à outra parte A').click();
+    await partAction('Aplicar à outra parte A…');
     // The first measure is the same in both
     expect(await button('Compasso 5').count()).toBe(0);
     await button('Compasso 7').click();
@@ -181,7 +187,7 @@ describe('parts of a song', () => {
   it('are pasted elsewhere as the same part', async () => {
     await markPart(1, 2, 'A');
     const before = saved() as string[];
-    await button('Copiar parte').click();
+    await partAction('Copiar parte');
     await page.getByText('Clique no compasso onde ela deve começar').waitFor();
     await measure(5).click();
     await button('Colar em 5 a 6').click();
@@ -193,7 +199,9 @@ describe('parts of a song', () => {
     // Ready for the next place
     await page.getByText('Clique no compasso onde ela deve começar').waitFor();
     // They are the same part from then on
-    await button('Aplicar à outra parte A').waitFor();
+    await button('Ações da parte').click();
+    await button('Aplicar à outra parte A…').waitFor();
+    await page.keyboard.press('Escape');
     // Notes and name are undone together
     await button('Desfazer').click();
     await expectSaved(before);
@@ -220,7 +228,7 @@ describe('parts of a song', () => {
     );
     await page.reload();
     await button('Parte A, compassos 1 a 2').click();
-    await button('Revisar só esta parte').click();
+    await partAction('Revisar só esta parte');
     const panel = page.getByRole('region', { name: 'Revisar notas' });
     await panel.getByText('Mi · compasso 2').waitFor();
     await panel.getByText('2 dúvidas na parte A').waitFor();
@@ -230,7 +238,7 @@ describe('parts of a song', () => {
     await panel.getByText('Nenhuma dúvida na parte A').waitFor();
     // The next one is out of the part, so it stays here
     await panel.getByText('Sol · compasso 2').waitFor();
-    await button('Selecionar notas').click();
+    await partAction('Selecionar notas');
     await panel.getByText('3 notas · compassos 1 a 2').waitFor();
 
     await button('Só a parte A').click();
@@ -255,9 +263,9 @@ describe('parts of a song', () => {
       expect.poll(loop, { timeout: 8000 }).toEqual([`${first - 1}`, `${last - 1}`]);
 
     await button('Parte B, compassos 5 a 7').click();
-    await button('Copiar parte').click();
+    await partAction('Copiar parte');
     await page.getByText('Parte B copiada').waitFor();
-    await button('Revisar só esta parte').click();
+    await partAction('Revisar só esta parte');
     await panel.getByText('Ré · compasso 5').waitFor();
     await expectLoop(5, 7);
 
@@ -310,7 +318,7 @@ describe('parts of a song', () => {
     // A single note is enough to say which part
     await measure(2).scrollIntoViewIfNeeded();
     await click(2);
-    await button('Aplicar à outra parte A').click();
+    await partAction('Aplicar à outra parte A…');
     await button('Atualizar 1 compasso').click();
     await expect.poll(() => saved()[5], { timeout: 10_000 }).toBe('E2/1@A7');
   });

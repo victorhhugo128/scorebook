@@ -96,6 +96,7 @@ describe('going to another page and back', () => {
     );
     const part = button('Parte A, compassos 1');
     await part.click();
+    await button('Ações da parte').click();
     await button('Copiar parte').click();
     await page.getByText('Clique no compasso onde ela deve começar').waitFor();
     await goTo('Toque Livre');
