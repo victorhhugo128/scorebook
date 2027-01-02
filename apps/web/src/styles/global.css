@@ -737,6 +737,15 @@ kbd {
   color: var(--epart-ui-text-secondary);
 }
 
+/* The score needs the second line more */
+@media (min-width: 641px) {
+  .page-summary.is-single-line {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
 .workspace-main,
 .lab-main {
   display: flex;
@@ -748,6 +757,11 @@ kbd {
   padding: 16px 20px 24px;
   /* The score measures this width: a scrollbar coming and going would redraw it forever */
   scrollbar-gutter: stable;
+}
+
+.workspace-main {
+  gap: 10px;
+  padding-top: 10px;
 }
 
 /* Library */
@@ -1531,8 +1545,8 @@ kbd {
   align-items: center;
   justify-content: space-between;
   gap: 24px;
-  min-height: 48px;
-  padding: 8px 18px 0;
+  min-height: 36px;
+  padding: 4px 18px 0;
 }
 
 .score-tip strong {
@@ -1794,7 +1808,7 @@ kbd {
 
 /* With the page this low, every pixel of the instrument is taken from the score */
 .workspace-main > .instrument-panel {
-  --neck-height: clamp(130px, 18.4vh, 230px);
+  --neck-height: clamp(130px, 18vh, 230px);
 }
 
 .instrument-panel-header {
@@ -3077,17 +3091,23 @@ kbd {
 }
 
 /* Parts of the piece */
+/* The tools go beside the map when they fit, for the score not to move when a stretch is chosen */
 .parts-bar {
   display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 12px 16px;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  padding: 6px 12px;
+}
+
+.parts-bar > .inline-error {
+  flex-basis: 100%;
 }
 
 /* Follows the page, right below the review panel */
 [data-pins-parts] > .parts-bar.is-following {
   position: sticky;
-  top: calc(var(--pinned-panel, 0px) - 16px);
+  top: calc(var(--pinned-panel, 0px) - 10px);
   z-index: 5;
   flex-shrink: 0;
 }
@@ -3104,6 +3124,8 @@ kbd {
 
 .parts-map {
   display: flex;
+  flex: 1 1 480px;
+  min-width: 0;
   gap: 2px;
   overflow-x: auto;
   /* Room for the outlines, which the scroll would cut */
@@ -3232,7 +3254,7 @@ kbd {
 /* Note review */
 .review-panel {
   position: sticky;
-  top: -16px;
+  top: -10px;
   z-index: 6;
   display: flex;
   flex-direction: column;

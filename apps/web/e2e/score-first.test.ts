@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import type { Locator, Page } from 'playwright-core';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { openPage, startApp, type TestApp } from './app';
@@ -122,5 +124,33 @@ describe('the warnings of a study', () => {
     await open('curto', 1366, 768);
     await button('Mais ações').waitFor();
     expect(await button(/avisos?$/).count()).toBe(0);
+  });
+});
+
+describe('opening a song', () => {
+  it('shows its first measure whole on a laptop, also with a stretch chosen', async () => {
+    const parts = LONG.map((notes, i) => {
+      const section = i % 4 === 0 && i < 12 ? 'section: "Intro", ' : i === 12 ? 'section: "", ' : '';
+      return `  - { ${section}notes: "${i === 29 ? HARD : notes}" }\n`;
+    });
+    const head = bassStudy('Canção', 100, []);
+    fs.writeFileSync(
+      path.join(app.dataDir, 'repertoire', 'cancao.epart.yaml'),
+      `${head}${parts.join('')}`,
+    );
+    for (const [width, height] of [[1366, 768], [1440, 900]]) {
+      await open('repertorio%2Fcancao', width, height);
+      await page.getByRole('button', { name: /avisos?$/ }).waitFor();
+      const isWhole = async () =>
+        (await topOf(measure(1))) >= (await topOf(main())) &&
+        (await bottomOf(measure(1))) <= (await topOf(neck()));
+      await expect.poll(isWhole, { message: `${width}` }).toBe(true);
+      const top = await topOf(measure(1));
+      await measure(2).click();
+      await page.getByRole('button', { name: 'Marcar 2 como parte' }).waitFor();
+      expect(await isWhole(), `${width}, with a stretch`).toBe(true);
+      expect(await topOf(measure(1))).toBe(top);
+      await page.getByTitle('Voltar a repetir a música toda').click();
+    }
   });
 });

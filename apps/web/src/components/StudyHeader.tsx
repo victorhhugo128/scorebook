@@ -90,11 +90,12 @@ export const StudyHeader: React.FC<StudyHeaderProps> = ({
         ...(doc.key ? [formatKey(doc.key)] : []),
         doc.time.raw,
         measureCountLabel(doc),
-        styleLabel(doc),
-        compLabel(doc),
+        // A song is played over its recording, or by itself
+        ...(isSong(entry) && doc.backing.comp === 'none' ? [] : [styleLabel(doc), compLabel(doc)]),
         ...(doc.level ? [LEVEL_LABELS[doc.level]] : []),
       ].join(' · ')
     : filePath(entry.relativePath);
+  const played = progress && progressSummary(progress, Date.now());
   const kind = isSong(entry) ? 'música' : 'estudo';
 
   return (
@@ -114,10 +115,15 @@ export const StudyHeader: React.FC<StudyHeaderProps> = ({
 
       <div className="page-header-text">
         <h1 className="page-title">{studyTitle(entry)}</h1>
-        <p className="page-summary">{summary}</p>
-        {progress && (
-          <p className="page-summary">{progressSummary(progress, Date.now())}</p>
-        )}
+        <p className="page-summary is-single-line" title={played && `${summary} · ${played}`}>
+          {summary}
+          {played && (
+            <>
+              {' · '}
+              <span>{played}</span>
+            </>
+          )}
+        </p>
       </div>
 
       <div className="page-header-actions">
