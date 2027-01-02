@@ -1,5 +1,6 @@
 import React from 'react';
 import type { ChordSegment } from '@epart/core';
+import { formatScale } from '../library';
 import { getHarmonicFunctionColor, useTheme } from '../theme';
 
 export interface ChordHeadlineProps {
@@ -34,7 +35,7 @@ export const ChordHeadline: React.FC<ChordHeadlineProps> = ({
         </span>
       )}
       <span className="chord-headline-text" title={fn?.description}>
-        {[chord.scale, fn?.label, fn?.description].filter(Boolean).join(' · ')}
+        {[chord.scale && formatScale(chord.scale), fn?.label, fn?.description].filter(Boolean).join(' · ')}
       </span>
       {nextChord && (
         <span className={`chord-headline-next${isApproaching ? ' is-approaching' : ''}`}>

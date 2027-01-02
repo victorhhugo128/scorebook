@@ -3,6 +3,7 @@ import type { EpartDocument } from '@epart/core';
 import { usePlaybackValue } from '../hooks/usePlaybackValue';
 import type { PlaybackStore } from '../playback-store';
 import { chordIndexAt } from '../score-layout';
+import { formatScale } from '../library';
 import { getHarmonicFunctionColor, type ThemeTokens } from '../theme';
 import type { ScaffoldingSettings } from '../types/studies';
 import { positionLabel, voicingNotes } from '../voicing-text';
@@ -95,7 +96,7 @@ export const ChordChart: React.FC<ChordChartProps> = ({
                         <div className="backing-scale-label">{fn.label}</div>
                       )}
                       {scaffolding.showChordsAndTips && seg.scale && (
-                        <div className="backing-scale-label">{seg.scale}</div>
+                        <div className="backing-scale-label">{formatScale(seg.scale)}</div>
                       )}
                       {showPositions && seg.voicing.length > 0 && (
                         <div
