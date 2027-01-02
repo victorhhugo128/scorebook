@@ -6,35 +6,22 @@ import type {
   IntervalRole,
   ResolvedNoteEvent,
 } from '@epart/core';
+import type { NeckLayer, NeckSettings } from '../hooks/useDisplay';
 import { usePlaybackValue } from '../hooks/usePlaybackValue';
-import { useStored } from '../hooks/useStored';
 import { ROLE_LABELS, rolesInPiece } from '../instrument-legend';
 import { activeChordIn, type PlaybackStore } from '../playback-store';
 import { getIntervalColor, useTheme } from '../theme';
 import type { ScaffoldingSettings } from '../types/studies';
 import { ChordHeadline } from './ChordHeadline';
-import { Icon } from './Icon';
 import { InstrumentPanel, type LegendItem } from './InstrumentPanel';
 import { MAX_DISPLAY_FRET, NeckSvg, useNeckGeometry } from './Neck';
-import { Popover } from './Popover';
 
 export interface FretboardViewProps {
   document: EpartDocument;
   playback: PlaybackStore;
   scaffolding: ScaffoldingSettings;
+  settings: NeckSettings;
 }
-
-type RegionPreset = 'all' | 'auto' | '0-5' | '4-9' | '7-12' | '12-17';
-type LabelMode = 'auto' | 'degree' | 'note';
-type TargetLayerFilter = 'all' | 'tetrad' | 'triad' | 'guide_tones' | 'roots_only';
-
-interface FretboardSettings {
-  region: RegionPreset;
-  labels: LabelMode;
-  layer: TargetLayerFilter;
-}
-
-const DEFAULT_SETTINGS: FretboardSettings = { region: 'all', labels: 'auto', layer: 'all' };
 
 function noteClassOnly(pitch?: string): string {
   if (!pitch) return '';
@@ -50,7 +37,7 @@ function describeNote({ pitch, position, degree, finger }: ResolvedNoteEvent): s
   return `${note}, ${finger ? `dedo ${finger}, ` : ''}${where}`;
 }
 
-function matchesLayerFilter(role: IntervalRole, filter: TargetLayerFilter): boolean {
+function matchesLayerFilter(role: IntervalRole, filter: NeckLayer): boolean {
   switch (filter) {
     case 'all':
       return role !== 'outside';
@@ -69,6 +56,7 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
   document,
   playback,
   scaffolding,
+  settings,
 }) => {
   const instrument = document.instrumentProfile;
   const activeChord = usePlaybackValue(playback, activeChordIn(document));
@@ -77,15 +65,11 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
   const activeEvent = usePlaybackValue(playback, (now) => now.activeEvent);
   const nextEvent = usePlaybackValue(playback, (now) => now.nextEvent);
   const { theme } = useTheme();
-  const [settings, changeSettings] = useStored('epart-fretboard-v1', DEFAULT_SETTINGS);
   const { region: regionPreset, labels: labelMode, layer: layerFilter } = settings;
   // Only the region that follows the music looks at the whole measure
   const activeMeasure = usePlaybackValue(playback, (now) =>
     regionPreset === 'auto' ? document.measures[now.currentMeasureIndex] : undefined,
   );
-  const patch = (next: Partial<FretboardSettings>) =>
-    changeSettings((prev) => ({ ...prev, ...next }));
-
   const effectiveLabelMode: 'degree' | 'note' = useMemo(() => {
     if (labelMode !== 'auto') return labelMode;
     if (scaffolding.showDegrees) return 'degree';
@@ -231,68 +215,6 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
       }
       legend={legend}
       status={status}
-      actions={
-        <Popover
-          label="Ajustes do braço"
-          title="Escolher notas, região e rótulos do braço"
-          buttonClassName="btn btn-quiet"
-          trigger={
-            <>
-              <Icon name="settings" />
-              Ajustar braço
-            </>
-          }
-        >
-          <div className="settings-list">
-          <label className="settings-stack">
-            Notas
-            <select
-              className="field"
-              value={layerFilter}
-              onChange={(e) => patch({ layer: e.target.value as TargetLayerFilter })}
-              aria-label="Filtrar notas-alvo no braço"
-            >
-              <option value="all">Escala completa</option>
-              <option value="tetrad">Tétrade (R-3-5-7)</option>
-              <option value="triad">Tríade (R-3-5)</option>
-              <option value="guide_tones">Notas-Guia (3ª e 7ª)</option>
-              <option value="roots_only">Só Tônicas (R)</option>
-            </select>
-          </label>
-
-          <label className="settings-stack">
-            Região
-            <select
-              className="field"
-              value={regionPreset}
-              onChange={(e) => patch({ region: e.target.value as RegionPreset })}
-            >
-              <option value="all">Braço todo (0–20)</option>
-              <option value="auto">Região ativa</option>
-              <option value="0-5">Casas 0–5</option>
-              <option value="4-9">Casas 4–9 (5ª)</option>
-              <option value="7-12">Casas 7–12</option>
-              <option value="12-17">Casas 12–17</option>
-            </select>
-          </label>
-
-          <label className="settings-stack">
-            Rótulos
-            <select
-              className="field"
-              value={labelMode}
-              onChange={(e) => patch({ labels: e.target.value as LabelMode })}
-            >
-              <option value="auto">
-                Auto ({effectiveLabelMode === 'degree' ? 'Graus' : 'Notas'})
-              </option>
-              <option value="degree">Graus (R, 3, 5, 7)</option>
-              <option value="note">Notas (C, E, G, B)</option>
-            </select>
-          </label>
-          </div>
-        </Popover>
-      }
     >
       <NeckSvg
         geometry={geometry}

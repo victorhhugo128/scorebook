@@ -33,6 +33,17 @@ export async function chooseAction(page: Page, name: string): Promise<void> {
     .click();
 }
 
+/** The switches of the "Exibir" menu, which has to be open. */
+export const displaySwitch = (page: Page, name: string): Locator =>
+  page.getByRole('dialog', { name: 'Exibir' }).getByRole('switch', { name, exact: true });
+
+/** Turns something on or off in the "Exibir" menu, and closes it. */
+export async function toggleDisplay(page: Page, name: string): Promise<void> {
+  await page.getByRole('button', { name: 'Exibir', exact: true }).click();
+  await displaySwitch(page, name).click();
+  await page.keyboard.press('Escape');
+}
+
 export const expectPosition = (page: Page, text: string | RegExp) => {
   const shown = expect.poll(() => position(page).textContent(), { timeout: 10_000 });
   return typeof text === 'string' ? shown.toBe(text) : shown.toMatch(text);

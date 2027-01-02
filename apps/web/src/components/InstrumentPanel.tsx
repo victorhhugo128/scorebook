@@ -12,7 +12,6 @@ export interface InstrumentPanelProps {
   label: string;
   /** The current chord; left out in a piece without chords, for the rest to take a single line. */
   headline?: React.ReactNode;
-  actions?: React.ReactNode;
   legend: readonly LegendItem[];
   /** In words, what is being played. */
   status?: React.ReactNode;
@@ -24,7 +23,6 @@ export interface InstrumentPanelProps {
 export const InstrumentPanel: React.FC<InstrumentPanelProps> = ({
   label,
   headline,
-  actions,
   legend,
   status,
   children,
@@ -50,7 +48,6 @@ export const InstrumentPanel: React.FC<InstrumentPanelProps> = ({
     <section className="panel-card instrument-panel" aria-label={label}>
       <div className="instrument-panel-header">
         {headline ?? captions}
-        {actions}
       </div>
       <div className="fretboard-svg-wrap">{children}</div>
       {headline && captions}

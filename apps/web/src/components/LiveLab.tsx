@@ -55,6 +55,8 @@ export interface LiveLabProps {
   yaml: string;
   /** Saves what is playing; undefined when there is no local server to write files. */
   onSave?: (title: string) => Promise<StudyResult>;
+  /** The menu of what is on screen. */
+  view: React.ReactNode;
   /** Score and fretboard of the current progression. */
   children: React.ReactNode;
 }
@@ -167,6 +169,7 @@ export const LiveLab: React.FC<LiveLabProps> = ({
   onFillsChange,
   yaml,
   onSave,
+  view,
   children,
 }) => {
   // null = the field mirrors the current progression
@@ -271,6 +274,7 @@ export const LiveLab: React.FC<LiveLabProps> = ({
             </p>
           </div>
           <div className="page-header-actions">
+            {view}
             {onSave && (
               <Popover
                 label="Salvar progressão"

@@ -22,7 +22,7 @@ import { usePlayback } from './hooks/usePlayback';
 import { usePractice } from './hooks/usePractice';
 import { useProgress } from './hooks/useProgress';
 import { useRoute } from './hooks/useRoute';
-import { useScaffolding } from './hooks/useScaffolding';
+import { useDisplay } from './hooks/useDisplay';
 import { useStudies, type DeletedStudy } from './hooks/useStudies';
 import { useStretch } from './hooks/useStretch';
 import { useStudyTools } from './hooks/useStudyTools';
@@ -63,7 +63,7 @@ export function App() {
   const lab = useLiveLab();
   const [chatOpen, setChatOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
-  const [scaffolding, toggleScaffolding] = useScaffolding();
+  const display = useDisplay();
   const [aiEffort, setAiEffort] = useAiEffort();
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
@@ -228,7 +228,7 @@ export function App() {
   const handleExportPdf = (document: EpartDocument) => {
     // The print dialog freezes the page, and the music with it
     pause();
-    setPrintJob({ id: Date.now(), document, scaffolding });
+    setPrintJob({ id: Date.now(), document, scaffolding: display.scaffolding });
   };
 
   const handleToggleFavorite = (studyId: string) =>
@@ -242,13 +242,7 @@ export function App() {
         measureBeats={activeDocument?.time.quarterBeats ?? 4}
         playback={playback.store}
       />
-      <TopBar
-        page={route.page}
-        studyId={selectedId}
-        instrument={hasPlayer ? (activeDocument?.instrumentProfile ?? null) : null}
-        scaffolding={scaffolding}
-        onToggleScaffolding={toggleScaffolding}
-      />
+      <TopBar page={route.page} studyId={selectedId} />
       <div className="toast-region" role="status">
         {deletedStudy ? (
           <UndoToast
@@ -337,7 +331,7 @@ export function App() {
             <LiveLabPage
               lab={lab}
               playback={playback}
-              scaffolding={scaffolding}
+              display={display}
               onSave={hasLocalServer ? saveAs : undefined}
             />
           )}
@@ -370,7 +364,7 @@ export function App() {
               }
               tools={tools}
               playback={playback}
-              scaffolding={scaffolding}
+              display={display}
               progress={selectedId === null ? undefined : progress[selectedId]}
               favorite={selectedId !== null && favorites.includes(selectedId)}
               onToggleFavorite={handleToggleFavorite}

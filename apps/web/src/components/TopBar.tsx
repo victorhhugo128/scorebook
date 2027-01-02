@@ -1,9 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import type { InstrumentProfile } from '@epart/core';
 import type { DeletedStudy } from '../hooks/useStudies';
 import { routeHref, type Route } from '../routes';
 import { useTheme } from '../theme';
-import type { ScaffoldingSettings } from '../types/studies';
 import { Icon } from './Icon';
 import { Popover } from './Popover';
 
@@ -11,38 +9,9 @@ export interface TopBarProps {
   page: Route['page'];
   /** Study the "Praticar" link goes back to. */
   studyId: string | null;
-  /** Instrument on screen; null when there is no score to show. */
-  instrument: InstrumentProfile | null;
-  scaffolding: ScaffoldingSettings;
-  onToggleScaffolding: (key: keyof ScaffoldingSettings) => void;
 }
 
-type Toggle = { key: keyof ScaffoldingSettings; label: string };
-
-const OVERLAY_TOGGLES: Toggle[] = [
-  { key: 'showChordsAndTips', label: 'Cifras e dicas' },
-  { key: 'showHarmonicFunction', label: 'Funções harmônicas' },
-  { key: 'showNoteNames', label: 'Nomes das notas' },
-  { key: 'showDegrees', label: 'Graus' },
-  { key: 'showFingering', label: 'Dedilhado' },
-];
-
-function panelToggles(instrument: InstrumentProfile): Toggle[] {
-  const hasStrings = instrument.strings.length > 0;
-  return [
-    { key: 'showScore', label: 'Partitura' },
-    ...(hasStrings ? [{ key: 'showTab', label: 'Tablatura' } as const] : []),
-    { key: 'showFretboard', label: hasStrings ? 'Braço' : 'Teclado' },
-  ];
-}
-
-export const TopBar: React.FC<TopBarProps> = ({
-  page,
-  studyId,
-  instrument,
-  scaffolding,
-  onToggleScaffolding,
-}) => {
+export const TopBar: React.FC<TopBarProps> = ({ page, studyId }) => {
   const { themeId, setThemeId, themes } = useTheme();
   const navRef = useRef<HTMLElement | null>(null);
 
@@ -90,49 +59,6 @@ export const TopBar: React.FC<TopBarProps> = ({
       </nav>
 
       <div className="topbar-actions">
-        {instrument && (
-          <>
-            <div className="segmented-control" role="group" aria-label="Painéis">
-              {panelToggles(instrument).map(({ key, label }) => (
-                <button
-                  key={key}
-                  type="button"
-                  className={`segmented-btn${scaffolding[key] ? ' active' : ''}`}
-                  aria-pressed={scaffolding[key]}
-                  onClick={() => onToggleScaffolding(key)}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-
-            <Popover
-              label="O que mostrar"
-              title="Escolher o que aparece nas notas e nos compassos"
-              buttonClassName="btn btn-quiet"
-              trigger={
-                <>
-                  <Icon name="eye" />
-                  Exibir
-                </>
-              }
-            >
-              <div className="menu-list">
-                {OVERLAY_TOGGLES.map(({ key, label }) => (
-                  <label key={key} className="menu-item">
-                    <input
-                      type="checkbox"
-                      checked={scaffolding[key]}
-                      onChange={() => onToggleScaffolding(key)}
-                    />
-                    {label}
-                  </label>
-                ))}
-              </div>
-            </Popover>
-          </>
-        )}
-
         <Popover
           label="Tema de cores"
           title="Tema de cores"

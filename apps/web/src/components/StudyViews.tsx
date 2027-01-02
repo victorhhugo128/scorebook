@@ -1,9 +1,9 @@
 import React from 'react';
 import type { EpartDocument } from '@epart/core';
 import type { ScoreVerdicts } from '../hooks/useAssessment';
+import type { Display } from '../hooks/useDisplay';
 import type { UsePlaybackReturn } from '../hooks/usePlayback';
 import type { MeasureActions } from '../measure-actions';
-import type { ScaffoldingSettings } from '../types/studies';
 import { FretboardView } from './FretboardView';
 import { KeyboardView } from './KeyboardView';
 import { ScoreView, type ScorePlace, type ScoreReview } from './ScoreView';
@@ -12,7 +12,7 @@ export interface StudyViewsProps {
   document: EpartDocument;
   playback: UsePlaybackReturn;
   measures: MeasureActions;
-  scaffolding: ScaffoldingSettings;
+  display: Display;
   onMenu: (place: ScorePlace) => void;
   showPositions?: boolean;
   chartHint?: string;
@@ -29,7 +29,7 @@ export const StudyViews: React.FC<StudyViewsProps> = ({
   document,
   playback,
   measures,
-  scaffolding,
+  display,
   onMenu,
   showPositions,
   chartHint,
@@ -39,10 +39,15 @@ export const StudyViews: React.FC<StudyViewsProps> = ({
   children,
 }) => {
   const { store, loop } = playback;
-  const Instrument = document.instrumentProfile.family === 'piano' ? KeyboardView : FretboardView;
-  const instrument = scaffolding.showFretboard && (
-    <Instrument document={document} playback={store} scaffolding={scaffolding} />
-  );
+  const { scaffolding, neck } = display;
+  const shared = { document, playback: store, scaffolding };
+  const instrument =
+    scaffolding.showFretboard &&
+    (document.instrumentProfile.family === 'piano' ? (
+      <KeyboardView {...shared} />
+    ) : (
+      <FretboardView {...shared} settings={neck} />
+    ));
   return (
     <>
       {!scoreFirst && instrument}

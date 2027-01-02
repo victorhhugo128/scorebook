@@ -26,6 +26,8 @@ export interface StudyHeaderProps {
   onToggleFavorite: () => void;
   /** Buttons that tell something about the study, before its actions. */
   details?: React.ReactNode;
+  /** The menu of what is on screen. */
+  view?: React.ReactNode;
   onOpenList: () => void;
   /** Undefined when there is no local server to talk to the AI. */
   onToggleChat?: () => void;
@@ -70,6 +72,7 @@ export const StudyHeader: React.FC<StudyHeaderProps> = ({
   favorite,
   onToggleFavorite,
   details,
+  view,
   onOpenList,
   onToggleChat,
   chatOpen,
@@ -156,6 +159,7 @@ export const StudyHeader: React.FC<StudyHeaderProps> = ({
             Revisar notas
           </button>
         )}
+        {view}
         {(onExportPdf || onToggleChat || onDelete) && (
           <Popover
             label="Mais ações"

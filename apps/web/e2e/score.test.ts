@@ -1,7 +1,7 @@
 import type { Page } from 'playwright-core';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { openPage, startApp, type TestApp } from './app';
-import { chooseAction, expectPosition } from './player';
+import { chooseAction, expectPosition, toggleDisplay } from './player';
 
 interface Written {
   key?: string;
@@ -218,7 +218,7 @@ describe('without the staff', () => {
     const written = () => measure(1).locator('.vf-annotation').allTextContents();
     const before = await written();
     expect(before).toEqual(expect.arrayContaining(['S', 'Pop']));
-    await page.getByRole('button', { name: 'Partitura', exact: true }).click();
+    await toggleDisplay(page, 'Partitura');
     await measure(1).locator('.vf-stavenote').first().waitFor({ state: 'detached' });
     expect(await written()).toEqual(before);
     const dots = (note: number) => measure(1).locator('.vf-tabnote').nth(note).locator('> path');

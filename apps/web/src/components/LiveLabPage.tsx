@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo } from 'react';
+import type { Display } from '../hooks/useDisplay';
 import type { UseLiveLabReturn } from '../hooks/useLiveLab';
 import type { UsePlaybackReturn } from '../hooks/usePlayback';
 import { usePlayerShortcuts } from '../hooks/usePlayerShortcuts';
@@ -14,8 +15,8 @@ import {
 } from '../live-lab';
 import { measureActions } from '../measure-actions';
 import type { StudyResult } from '../studies-api';
-import type { ScaffoldingSettings } from '../types/studies';
 import { ChordCompare } from './ChordCompare';
+import { DisplayMenu } from './DisplayMenu';
 import { LiveLab } from './LiveLab';
 import { ScoreMenu } from './ScoreMenu';
 import { StudyViews } from './StudyViews';
@@ -23,7 +24,7 @@ import { StudyViews } from './StudyViews';
 export interface LiveLabPageProps {
   lab: UseLiveLabReturn;
   playback: UsePlaybackReturn;
-  scaffolding: ScaffoldingSettings;
+  display: Display;
   /**
    * Saves a study under a name, which may have to change if it is taken: the text is written for
    * the final one. Undefined when there is no local server to write files.
@@ -32,7 +33,7 @@ export interface LiveLabPageProps {
 }
 
 /** Page of the Toque Livre: the controls of the progression around the instrument and the score. */
-export const LiveLabPage: React.FC<LiveLabPageProps> = ({ lab, playback, scaffolding, onSave }) => {
+export const LiveLabPage: React.FC<LiveLabPageProps> = ({ lab, playback, display, onSave }) => {
   const { state, document, original, compared, leave, change } = lab;
   useEffect(() => leave, [leave]);
   const { current, sound, comparison } = state;
@@ -76,6 +77,7 @@ export const LiveLabPage: React.FC<LiveLabPageProps> = ({ lab, playback, scaffol
         fillsEnabled={fillsEnabled}
         onFillsChange={playback.setFillsEnabled}
         yaml={yaml}
+        view={document && <DisplayMenu document={document} display={display} />}
         onSave={onSave && ((name) => onSave(name, write))}
       >
         {document && (
@@ -83,7 +85,7 @@ export const LiveLabPage: React.FC<LiveLabPageProps> = ({ lab, playback, scaffol
             document={document}
             playback={playback}
             measures={measures}
-            scaffolding={scaffolding}
+            display={display}
             onMenu={menu.open}
             showPositions={document.backing.comp !== 'none'}
             chartHint="Botão direito em um compasso para comparar um acorde"

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { EpartDocument } from '@epart/core';
+import type { Display } from '../hooks/useDisplay';
 import { usePinnedPanels } from '../hooks/usePinnedPanels';
 import type { UsePlaybackReturn } from '../hooks/usePlayback';
 import { usePlayerShortcuts } from '../hooks/usePlayerShortcuts';
@@ -12,9 +13,10 @@ import type { StudyProgress } from '../progress';
 import { isSong } from '../repertoire';
 import { reviewActions } from '../review-actions';
 import type { StudyResult } from '../studies-api';
-import type { ScaffoldingSettings, StudyEntry } from '../types/studies';
+import type { StudyEntry } from '../types/studies';
 import { AssessmentPanel } from './AssessmentPanel';
 import { DiagnosticsPanel } from './DiagnosticsPanel';
+import { DisplayMenu } from './DisplayMenu';
 import { NoteReviewPanel } from './NoteReviewPanel';
 import { PartsBar } from './PartsBar';
 import { ScoreMenu } from './ScoreMenu';
@@ -36,7 +38,7 @@ export interface PracticePageProps {
   planStrip?: React.ReactNode;
   tools: StudyTools;
   playback: UsePlaybackReturn;
-  scaffolding: ScaffoldingSettings;
+  display: Display;
   /** Undefined when the study was never played. */
   progress?: StudyProgress;
   favorite: boolean;
@@ -61,7 +63,7 @@ export const PracticePage: React.FC<PracticePageProps> = ({
   planStrip,
   tools,
   playback,
-  scaffolding,
+  display,
   progress,
   favorite,
   onToggleFavorite,
@@ -124,6 +126,7 @@ export const PracticePage: React.FC<PracticePageProps> = ({
                   </>
                 )
               }
+              view={document && <DisplayMenu document={document} display={display} />}
               onOpenList={() => setDrawerOpen(true)}
               chatOpen={chatOpen}
               onToggleChat={onToggleChat}
@@ -168,7 +171,7 @@ export const PracticePage: React.FC<PracticePageProps> = ({
                 document={document}
                 playback={playback}
                 measures={measures}
-                scaffolding={scaffolding}
+                display={display}
                 onMenu={menu.open}
                 review={
                   isReviewing

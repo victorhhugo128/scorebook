@@ -447,6 +447,39 @@ textarea.field {
   gap: 16px;
 }
 
+/* The menu of what is on screen: long, so its rows are closer together */
+.display-menu,
+.display-section {
+  gap: 4px;
+}
+
+.display-menu {
+  width: 320px;
+}
+
+.display-section {
+  display: flex;
+  flex-direction: column;
+}
+
+.display-section + .display-section {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--epart-ui-border);
+}
+
+.display-section .menu-heading {
+  padding: 0;
+}
+
+.display-section .settings-row {
+  min-height: 30px;
+}
+
+.display-section .field {
+  width: 176px;
+}
+
 .settings-row .segmented-control {
   flex-shrink: 0;
 }
@@ -1794,18 +1827,6 @@ kbd {
   box-shadow: var(--epart-ui-shadow);
 }
 
-[data-pins-instrument] > .instrument-panel:has(.popover-panel) {
-  z-index: 7;
-}
-
-/* There is no room under it */
-@media (min-width: 641px) {
-  .workspace-main > .instrument-panel .popover-panel {
-    top: auto;
-    bottom: calc(100% + 6px);
-  }
-}
-
 /* With the page this low, every pixel of the instrument is taken from the score */
 .workspace-main > .instrument-panel {
   --neck-height: clamp(130px, 18vh, 230px);
@@ -2685,7 +2706,13 @@ kbd {
     display: none;
   }
 
+  .topbar {
+    padding-top: 8px;
+  }
+
+  /* Under the brand and the theme, with the whole line for itself */
   .topbar-nav {
+    order: 1;
     gap: 0;
     max-width: 100%;
     overflow-x: auto;
@@ -2694,10 +2721,6 @@ kbd {
   .nav-link {
     padding-inline: 5px;
     white-space: nowrap;
-  }
-
-  .topbar-actions {
-    margin-left: 0;
   }
 
   .plan-card-progress,

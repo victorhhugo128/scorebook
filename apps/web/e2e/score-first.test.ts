@@ -91,11 +91,13 @@ describe('the neck under the score', () => {
     }
   });
 
-  it('opens its settings over the score', async () => {
+  it('is adjusted in the menu of the page', async () => {
     await open('longo', 1366, 768);
-    await page.getByRole('button', { name: 'Ajustar braço' }).click();
-    const panel = page.getByRole('dialog', { name: 'Ajustes do braço' });
-    expect(await topOf(panel)).toBeGreaterThanOrEqual(await topOf(main()));
+    await page.getByRole('button', { name: 'Exibir' }).click();
+    const panel = page.getByRole('dialog', { name: 'Exibir' });
+    // All of it over the neck, without scrolling
+    expect(await panel.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+    expect(await bottomOf(panel)).toBeLessThan(768);
     await panel.getByLabel('Região').selectOption('Casas 0–5');
     expect(await panel.getByLabel('Região').inputValue()).toBe('0-5');
   });

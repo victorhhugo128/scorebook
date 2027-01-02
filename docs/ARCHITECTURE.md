@@ -294,7 +294,7 @@ Componentes em `src/components/`:
 | --- | --- |
 | `App.tsx` | Escolhe a página pela rota e guarda a lista de estudos, o último aberto, os avisos e o único `usePlayback`, que o estudo e o Toque Livre dividem. |
 | `PracticePage.tsx` | Página Praticar: cabeçalho, revisão, avaliação, partes e partitura do estudo aberto. Guarda só o que vale enquanto está na tela: a lista de troca e o menu da partitura. |
-| `TopBar.tsx` | Navegação entre as páginas, painéis visíveis (`Partitura`, `Tablatura`, `Braço`), menu `Exibir` com as camadas didáticas, menu de temas e aviso temporário (`ChangeToast`) quando um arquivo de estudo ou música muda. |
+| `TopBar.tsx` | Navegação entre as páginas, menu de temas e aviso temporário (`ChangeToast`) quando um arquivo de estudo ou música muda. |
 | `TodayPage.tsx` | Página Hoje: itens do plano do dia, com motivo, minutos e quanto já foi feito. `src/hooks/useDayPlan.ts` junta a prática, o ouvido e as escolhas (duração, partes ligadas e sugestões trocadas), que ficam só no navegador. |
 | `PlanStrip.tsx` | Faixa no topo de Praticar, só para o estudo aberto pelo plano do dia: tempo feito, `Próximo` e `Fechar`. Acompanha o que o `PracticeLogger` salva a cada poucos segundos, e não a música. |
 | `LibraryPage.tsx` | Página Biblioteca: cards com busca e filtros (lógica pura em `src/library.ts`), exclusão e gerador com IA. Fica montada ao trocar de página, para não cancelar uma geração em andamento. |
@@ -309,6 +309,7 @@ Componentes em `src/components/`:
 | `LiveLabPage.tsx` / `LiveLab.tsx` | Toque Livre. A página liga os controles (`LiveLab`) ao som, ao salvamento e aos atalhos. As progressões ficam em `src/hooks/useLiveLab.ts`, chamado pelo `App`, porque esperam o usuário voltar e porque a reprodução precisa do documento delas. É um laboratório ao vivo, em memória, com presets, cifra livre, salvamento sob demanda em `data/studies/`, fila da próxima progressão e evolução automática por volta (lógica pura em `src/live-lab.ts`). |
 | `ChordCompare.tsx` | Painel que compara um acorde da progressão com outro, ou com ele mesmo em outra posição. A versão A é a progressão atual e a B é um segundo documento em memória, montado por `buildComparison` (`src/live-lab.ts`) com `swapChord` e `compareWith` do core, que mantêm iguais os outros acordes. A alternância acontece no fim da volta, em `advanceOnLoop`, e `src/hooks/useChordComparison.ts` prepara o loop e o baixo-guia e os devolve no fim. |
 | `StudyViews.tsx` | O instrumento (braço ou teclado) e a partitura, iguais no estudo e no Toque Livre. Em Praticar, a partitura vem primeiro (`scoreFirst`). |
+| `DisplayMenu.tsx` | Menu `Exibir` do cabeçalho de Praticar e do Toque Livre: painéis, camadas das notas e ajustes do braço. `src/display-options.ts` diz o que oferecer em cada música, e `src/hooks/useDisplay.ts` guarda as escolhas, que valem nas duas páginas. |
 | `InstrumentPanel.tsx` | Moldura comum do braço e do teclado: acorde atual, legenda e o que soa em palavras. `src/instrument-legend.ts` escolhe as cores da legenda pela música inteira, para ela não mudar a cada acorde. |
 | `KeyboardView.tsx` | Teclado de 88 teclas com o acorde/escala atual e as notas de cada mão; substitui o braço no piano. |
 | `StudyChat.tsx` | Painel lateral "Editar com IA": conversa sobre o estudo aberto, com alteração de compassos selecionados e desfazer. |

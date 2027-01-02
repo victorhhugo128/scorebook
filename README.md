@@ -86,8 +86,10 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
 - **Deletar com volta:** depois de deletar um estudo, o aviso oferece **Desfazer** por 10 segundos, e o arquivo volta idêntico.
 - **Memória de cada estudo:** BPM, loop, rampa e mixer voltam como você deixou. O app também registra cada sessão de prática, com data, duração e o maior BPM mantido por 4 compassos seguidos. Tudo fica em `data/progress.json`, igual em qualquer navegador deste computador; sem o servidor local, fica no navegador até ele voltar. Um estudo criado pelo app com o nome de um apagado começa sem os ajustes e o favorito dele, mas mantém o histórico de prática.
 - **Scaffolding Progressivo (camadas ligáveis/desligáveis com persistência):**
-  - Painéis: `Partitura` (Clave de Fá `8vb`), `Tablatura` e `Braço` interativo (teclado, no piano).
-  - Menu `Exibir`: cifras e dicas por compasso, funções harmônicas, nomes das notas, graus / intervalos (`R`, `b3`, `3`, `5`, `b7`, `7`) e dedilhado (`1–4`).
+  - Tudo fica no menu `Exibir`, no cabeçalho de Praticar e do Toque Livre. Ele só oferece o que muda alguma coisa na música aberta: sem acordes, por exemplo, não há cifras nem graus para ligar.
+  - **Painéis:** `Partitura` (Clave de Fá `8vb`), `Tablatura` e `Braço` interativo (teclado, no piano).
+  - **Notas:** cifras e dicas por compasso, funções harmônicas, nomes das notas, graus / intervalos (`R`, `b3`, `3`, `5`, `b7`, `7`) e dedilhado (`1–4`).
+  - **Braço:** quais notas do acorde aparecem, em que região e com que rótulos.
 - **Partitura & Tablatura (VexFlow SVG):**
   - Transposição visual automática `+1 oitava` (`8vb`) para contrabaixo.
   - Rolagem automática: a página acompanha a música e mostra a próxima linha no último compasso da atual.

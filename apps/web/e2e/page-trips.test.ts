@@ -8,11 +8,13 @@ import {
   bassStudy,
   bpm,
   chooseAction,
+  displaySwitch,
   expectPosition,
   expectStopped,
   pauseButton,
   playButton,
   position,
+  toggleDisplay,
 } from './player';
 
 const NOTES = ['D2/4@A5 E2@A7 D2@A5 A1@E5', 'A1/1@E5', 'G2/1@D5', 'D2/1@A5'];
@@ -258,9 +260,11 @@ describe('what the browser keeps', () => {
     await page.goto(`${app.url}#/praticar`);
     await heading('Segundo').waitFor();
     expect(new URL(page.url()).hash).toBe('#/praticar/b');
-    const isOn = (name: string) => button(name).getAttribute('aria-pressed');
-    expect([await isOn('Partitura'), await isOn('Tablatura')]).toEqual(['true', 'false']);
-    await button('Partitura').click();
+    await button('Exibir').click();
+    const isOn = (name: string) => displaySwitch(page, name).isChecked();
+    expect([await isOn('Partitura'), await isOn('Tablatura')]).toEqual([true, false]);
+    await page.keyboard.press('Escape');
+    await toggleDisplay(page, 'Partitura');
     await page.getByTitle('Estudo anterior: Primeiro').click();
     await heading('Primeiro').waitFor();
     const kept = await page.evaluate(() => ({
