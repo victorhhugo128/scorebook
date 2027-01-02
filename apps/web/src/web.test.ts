@@ -288,7 +288,7 @@ describe('Toque Livre (live lab)', () => {
 
   it('exports what is playing as valid YAML at any tempo the transport allows', () => {
     const lab = createInitialLiveLabState();
-    for (const tempo of [30, 137, 280]) {
+    for (const tempo of [20, 137, 300]) {
       const { yaml, validation } = buildLabDocument(
         lab.current,
         { ...lab.sound, tempo, voicing: 'first' },

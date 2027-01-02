@@ -8,6 +8,6 @@ describe('BPM of the player', () => {
   });
 
   it('stays within the limits', () => {
-    expect([10, 25, 280, 999].map(clampBpm)).toEqual([25, 25, 280, 280]);
+    expect([10, 20, 300, 999].map(clampBpm)).toEqual([20, 20, 300, 300]);
   });
 });

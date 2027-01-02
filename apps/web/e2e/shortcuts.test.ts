@@ -143,18 +143,18 @@ describe('keyboard shortcuts', () => {
 
   it('keep the tempo within its limits', async () => {
     const leaveField = () => page.getByRole('heading', { name: 'Teste' }).click();
-    await bpm(page).fill('28');
+    await bpm(page).fill('23');
     await leaveField();
     await press('[');
-    await expectSettings({ bpm: '25' });
+    await expectSettings({ bpm: '20' });
     await press('[');
-    await expectSettings({ bpm: '25' });
-    await bpm(page).fill('277');
+    await expectSettings({ bpm: '20' });
+    await bpm(page).fill('297');
     await leaveField();
     await press(']');
-    await expectSettings({ bpm: '280' });
+    await expectSettings({ bpm: '300' });
     await press(']');
-    await expectSettings({ bpm: '280' });
+    await expectSettings({ bpm: '300' });
   });
 
   it('are not heard while typing, in lists or with Ctrl and Alt', async () => {
