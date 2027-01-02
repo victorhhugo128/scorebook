@@ -55,6 +55,8 @@ export interface LiveLabProps {
   yaml: string;
   /** Saves what is playing; undefined when there is no local server to write files. */
   onSave?: (title: string) => Promise<StudyResult>;
+  /** The menu of what is on screen. */
+  view: React.ReactNode;
   /** Score and fretboard of the current progression. */
   children: React.ReactNode;
 }
@@ -86,7 +88,7 @@ const PRESET_CATEGORIES = Object.entries(PRESET_CATEGORY_LABELS) as ReadonlyArra
 
 const SOURCE_OPTIONS: ReadonlyArray<['generator' | 'presets', string]> = [
   ['generator', 'Gerador'],
-  ['presets', `Presets (${PROGRESSION_PRESETS.length})`],
+  ['presets', `Prontas (${PROGRESSION_PRESETS.length})`],
 ];
 
 const MODE_OPTIONS: ReadonlyArray<[GeneratorMode, string]> = [
@@ -97,11 +99,11 @@ const MODE_OPTIONS: ReadonlyArray<[GeneratorMode, string]> = [
 ];
 
 const BAR_OPTIONS: ReadonlyArray<[GeneratorBarCount, string]> = [
-  [4, '4c'],
-  [8, '8c'],
-  [12, '12c'],
-  [16, '16c'],
-  [24, '24c'],
+  [4, '4 compassos'],
+  [8, '8 compassos'],
+  [12, '12 compassos'],
+  [16, '16 compassos'],
+  [24, '24 compassos'],
 ];
 
 const COMPLEXITY_OPTIONS: ReadonlyArray<[GeneratorComplexity, string]> = [
@@ -123,7 +125,8 @@ const EVERY_OPTIONS: ReadonlyArray<[LabEvery, string]> = [
   [4, '4 voltas'],
 ];
 
-function Segmented<T extends string | number>({
+/** A choice that is made once in a while: one line, with what is chosen in sight. */
+function Choice<T extends string | number>({
   label,
   options,
   value,
@@ -135,22 +138,23 @@ function Segmented<T extends string | number>({
   onSelect: (value: T) => void;
 }) {
   return (
-    <div className="builder-field">
+    <label className="lab-choice">
       <span className="builder-label">{label}</span>
-      <div className="segmented-control" role="group" aria-label={label}>
-        {options.map(([val, text]) => (
-          <button
-            key={val}
-            type="button"
-            aria-pressed={value === val}
-            className={`segmented-btn${value === val ? ' active' : ''}`}
-            onClick={() => onSelect(val)}
-          >
+      <select
+        className="field"
+        value={value}
+        onChange={(e) => {
+          const chosen = options.find(([option]) => String(option) === e.target.value);
+          if (chosen) onSelect(chosen[0]);
+        }}
+      >
+        {options.map(([option, text]) => (
+          <option key={option} value={option}>
             {text}
-          </button>
+          </option>
         ))}
-      </div>
-    </div>
+      </select>
+    </label>
   );
 }
 
@@ -167,6 +171,7 @@ export const LiveLab: React.FC<LiveLabProps> = ({
   onFillsChange,
   yaml,
   onSave,
+  view,
   children,
 }) => {
   // null = the field mirrors the current progression
@@ -271,6 +276,7 @@ export const LiveLab: React.FC<LiveLabProps> = ({
             </p>
           </div>
           <div className="page-header-actions">
+            {view}
             {onSave && (
               <Popover
                 label="Salvar progressão"
@@ -307,9 +313,10 @@ export const LiveLab: React.FC<LiveLabProps> = ({
                 )}
               </Popover>
             )}
+            {/* Where the panel is under the chart, and its button out of sight */}
             <button
               type="button"
-              className="btn"
+              className="btn is-stacked-only"
               onClick={onGenerate}
               title="Gerar outra progressão (tecla G)"
             >
@@ -363,6 +370,20 @@ export const LiveLab: React.FC<LiveLabProps> = ({
       </div>
 
       <aside className="side-panel lab-panel" aria-label="Ajustes do Toque Livre">
+        <div className="segmented-control" role="group" aria-label="Origem da progressão">
+          {SOURCE_OPTIONS.map(([option, text]) => (
+            <button
+              key={option}
+              type="button"
+              aria-pressed={source === option}
+              className={`segmented-btn${source === option ? ' active' : ''}`}
+              onClick={() => setSource(option)}
+            >
+              {text}
+            </button>
+          ))}
+        </div>
+
         <div className="builder-field">
           <span className="builder-label">Tom</span>
           <div className="key-selector-grid" role="group" aria-label="Selecionar tonalidade">
@@ -382,22 +403,14 @@ export const LiveLab: React.FC<LiveLabProps> = ({
           </div>
         </div>
 
-        <div className="lab-section">
-          <Segmented
-            label="Origem"
-            options={SOURCE_OPTIONS}
-            value={source}
-            onSelect={setSource}
+        {source === 'presets' && (
+          <Choice
+            label="Categoria"
+            options={PRESET_CATEGORIES}
+            value={category}
+            onSelect={setCategory}
           />
-          {source === 'presets' && (
-            <Segmented
-              label="Categoria"
-              options={PRESET_CATEGORIES}
-              value={category}
-              onSelect={setCategory}
-            />
-          )}
-        </div>
+        )}
 
         {source === 'presets' && (
           <div className="preset-grid">
@@ -421,37 +434,46 @@ export const LiveLab: React.FC<LiveLabProps> = ({
         )}
 
         {source === 'generator' && (
-        <div className="lab-section">
-          <Segmented
-            label="Harmonia"
-            options={MODE_OPTIONS}
-            value={state.mode}
-            onSelect={(mode) => onChange(updateLabSettings(state, { mode }))}
-          />
-          <Segmented
-            label="Tamanho"
-            options={BAR_OPTIONS}
-            value={state.bars}
-            onSelect={(bars) => onChange(updateLabSettings(state, { bars }))}
-          />
-          <Segmented
-            label="Complexidade"
-            options={COMPLEXITY_OPTIONS}
-            value={state.complexity}
-            onSelect={(complexity) => onChange(updateLabSettings(state, { complexity }))}
-          />
-        </div>
+          <div className="lab-section">
+            <Choice
+              label="Harmonia"
+              options={MODE_OPTIONS}
+              value={state.mode}
+              onSelect={(mode) => onChange(updateLabSettings(state, { mode }))}
+            />
+            <Choice
+              label="Tamanho"
+              options={BAR_OPTIONS}
+              value={state.bars}
+              onSelect={(bars) => onChange(updateLabSettings(state, { bars }))}
+            />
+            <Choice
+              label="Complexidade"
+              options={COMPLEXITY_OPTIONS}
+              value={state.complexity}
+              onSelect={(complexity) => onChange(updateLabSettings(state, { complexity }))}
+            />
+            <button
+              type="button"
+              className="btn btn-primary lab-generate"
+              onClick={onGenerate}
+              title="Gerar outra progressão (tecla G)"
+            >
+              <Icon name="refresh" />
+              Gerar progressão
+            </button>
+          </div>
         )}
 
-        <div className="lab-section">
-          <Segmented
-            label="Ao fechar o loop"
+        <div className="lab-section is-apart">
+          <Choice
+            label="No fim do loop"
             options={EVOLUTION_OPTIONS}
             value={state.evolution}
             onSelect={(evolution) => onChange(updateLabSettings(state, { evolution }))}
           />
           {state.evolution !== 'repeat' && (
-            <Segmented
+            <Choice
               label="Mudar a cada"
               options={EVERY_OPTIONS}
               value={state.every}
@@ -574,6 +596,7 @@ export const LiveLab: React.FC<LiveLabProps> = ({
             <label className="settings-inline">
               <input
                 type="checkbox"
+                role="switch"
                 checked={fillsEnabled}
                 onChange={(e) => onFillsChange(e.target.checked)}
               />
@@ -589,29 +612,13 @@ export const LiveLab: React.FC<LiveLabProps> = ({
           )}
         </details>
 
-        <div className="builder-field">
-          <div className="builder-label-row">
-            <label className="builder-label" htmlFor="lab-chords">
-              Cifras
-            </label>
-            {draft !== null && (
-              <div className="generator-actions">
-                <button type="button" className="btn btn-quiet" onClick={discardDraft}>
-                  Descartar
-                </button>
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={applyDraft}
-                  title="Aplicar (Ctrl+Enter)"
-                >
-                  {isPlaying ? 'Tocar na próxima volta' : 'Aplicar'}
-                </button>
-              </div>
-            )}
-          </div>
+        <details className="lab-details">
+          <summary>
+            Editar cifras
+            <small className="lab-details-value">{current.text}</small>
+          </summary>
           <textarea
-            id="lab-chords"
+            aria-label="Cifras"
             className="field is-code"
             rows={Math.min(6, Math.max(2, (draft ?? current.text).split('\n').length))}
             value={draft ?? current.text}
@@ -633,11 +640,26 @@ export const LiveLab: React.FC<LiveLabProps> = ({
               {draftError}
             </div>
           )}
-        </div>
+          {draft !== null && (
+            <div className="generator-actions">
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={applyDraft}
+                title="Aplicar (Ctrl+Enter)"
+              >
+                {isPlaying ? 'Tocar na próxima volta' : 'Aplicar'}
+              </button>
+              <button type="button" className="btn btn-quiet" onClick={discardDraft}>
+                Descartar
+              </button>
+            </div>
+          )}
+        </details>
 
         {state.history.length > 0 && (
-          <div className="builder-field">
-            <span className="builder-label">Tocadas nesta sessão</span>
+          <details className="lab-details">
+            <summary>Tocadas nesta sessão ({state.history.length})</summary>
             <div className="preset-grid">
               {state.history.map((h) => (
                 <button
@@ -652,7 +674,7 @@ export const LiveLab: React.FC<LiveLabProps> = ({
                 </button>
               ))}
             </div>
-          </div>
+          </details>
         )}
 
         <details className="lab-details">

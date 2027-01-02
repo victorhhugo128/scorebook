@@ -4,7 +4,6 @@ const STAR = 'm12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6
 
 /** Every icon of the interface, on the same 24×24 grid and stroke. */
 const ICONS = {
-  menu: <path d="M4 6h16M4 12h16M4 18h16" />,
   previous: <path d="m15 6-6 6 6 6" />,
   next: <path d="m9 6 6 6-6 6" />,
   down: <path d="m6 9 6 6 6-6" />,
@@ -77,7 +76,9 @@ const ICONS = {
       <path d="M5 11a7 7 0 0 0 14 0M12 18v4" />
     </>
   ),
+  warning: <path d="M12 4 2.5 20h19zM12 10v4M12 17h.01" />,
   check: <path d="m4 12 5 5L20 6" />,
+  help: <path d="M8.5 8.5a3.5 3.5 0 1 1 5.2 3c-1 .6-1.7 1.3-1.7 2.5M12 18.5h.01" />,
   search: (
     <>
       <circle cx="11" cy="11" r="7" />
@@ -85,6 +86,7 @@ const ICONS = {
     </>
   ),
   save: <path d="M12 3v12M7 10l5 5 5-5M4 20h16" />,
+  document: <path d="M6 3h8l4 4v14H6zM14 3v4h4M9 12h6M9 16h6" />,
   refresh: (
     <>
       <path d="M20 11a8 8 0 0 0-14.5-4L3 9.5M3 4v5.5h5.5" />

@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { useEarData } from '../hooks/useEar';
 import { useStored } from '../hooks/useStored';
 import { studyTitle } from '../library';
 import { discardTake, type PracticeData, type PracticeTake } from '../practice-data';
@@ -8,6 +9,7 @@ import {
   formatPracticeTime,
   formatPrecision,
   idleStudies,
+  practicedDays,
   practiceStreak,
   practiceTimeline,
   precisionHistory,
@@ -23,7 +25,6 @@ import {
 } from '../progress';
 import { routeHref } from '../routes';
 import type { StudyEntry } from '../types/studies';
-import { Icon } from './Icon';
 
 export interface ProgressPageProps {
   studies: StudyEntry[];
@@ -368,6 +369,7 @@ export const ProgressPage: React.FC<ProgressPageProps> = ({
   progress,
 }) => {
   const [unit, changeUnit] = useStored<TimelineUnit>('epart-progress-unit-v1', 'day');
+  const { rounds } = useEarData();
   const now = Date.now();
 
   const history = useMemo(() => tempoHistory(sessions), [sessions]);
@@ -386,7 +388,7 @@ export const ProgressPage: React.FC<ProgressPageProps> = ({
   const assessed = sortByRecent(studies, progress).filter((entry) => takesOf[entry.id]);
   const all = Object.values(sessions);
 
-  if (all.length === 0) {
+  if (all.length === 0 && Object.keys(rounds).length === 0) {
     return (
       <main className="library-page">
         <h1 className="page-title">Progresso</h1>
@@ -401,8 +403,8 @@ export const ProgressPage: React.FC<ProgressPageProps> = ({
   }
 
   const [lastWeek, thisWeek] = practiceTimeline(sessions, 'week', 2, now);
-  const streak = practiceStreak(sessions, now);
-  const practicedToday = practiceTimeline(sessions, 'day', 1, now)[0].seconds > 0;
+  const practiced = practicedDays(sessions, rounds, now);
+  const streak = practiceStreak(practiced);
   const total = all.reduce((sum, s) => sum + s.seconds, 0);
   const practicedCount = new Set(all.map((s) => s.studyId)).size;
   const precisionIn = ({ start, end }: TimelineSlot) =>
@@ -417,7 +419,7 @@ export const ProgressPage: React.FC<ProgressPageProps> = ({
 
       <div className="stat-grid">
         <Stat
-          label="Esta semana"
+          label="No instrumento esta semana"
           value={timeOrNone(thisWeek.seconds)}
           note={`Semana passada: ${timeOrNone(lastWeek.seconds).toLowerCase()}`}
         />
@@ -425,7 +427,7 @@ export const ProgressPage: React.FC<ProgressPageProps> = ({
           label="Dias seguidos"
           value={String(streak)}
           note={
-            practicedToday
+            practiced.has(0)
               ? 'Hoje já conta'
               : streak > 0
                 ? 'Pratique hoje para manter'
@@ -433,8 +435,8 @@ export const ProgressPage: React.FC<ProgressPageProps> = ({
           }
         />
         <Stat
-          label="Tempo total"
-          value={formatPracticeTime(total)}
+          label="Tempo total no instrumento"
+          value={timeOrNone(total)}
           note={`Em ${practicedCount} ${practicedCount === 1 ? 'estudo' : 'estudos'}`}
         />
         <Stat
@@ -489,20 +491,15 @@ export const ProgressPage: React.FC<ProgressPageProps> = ({
           <ul className="panel-card idle-list">
             {idle.map((entry) => (
               <li key={entry.id}>
-                <span className="continue-card-text">
-                  <span className="study-card-title">{studyTitle(entry)}</span>
-                  <span className="study-card-meta">
-                    Praticado {formatLastPracticed(progress[entry.id].lastAt, now)}
-                  </span>
-                </span>
                 <a
-                  className="btn"
+                  className="study-card-title"
                   href={routeHref({ page: 'practice', studyId: entry.id })}
-                  aria-label={`Retomar ${studyTitle(entry)}`}
                 >
-                  <Icon name="play" />
-                  Retomar
+                  {studyTitle(entry)}
                 </a>
+                <span className="study-card-meta">
+                  Praticado {formatLastPracticed(progress[entry.id].lastAt, now)}
+                </span>
               </li>
             ))}
           </ul>

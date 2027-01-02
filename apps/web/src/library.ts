@@ -8,6 +8,9 @@ import type { StudyEntry } from './types/studies';
 
 export type StudyModeFilter = 'all' | 'study' | 'backing';
 
+/** As they are in the folder, or the ones practiced last first. */
+export type StudyOrder = 'folder' | 'recent';
+
 export interface StudyFilters {
   query: string;
   mode: StudyModeFilter;
@@ -45,14 +48,51 @@ const NOTE_NAMES: Record<string, string> = {
   B: 'Si',
 };
 
+/** As they are written in the studies, which is in English. */
+const SCALE_NAMES: Record<string, string> = {
+  major: 'maior',
+  minor: 'menor',
+  ionian: 'jônio',
+  dorian: 'dórico',
+  phrygian: 'frígio',
+  lydian: 'lídio',
+  mixolydian: 'mixolídio',
+  aeolian: 'eólio',
+  locrian: 'lócrio',
+  'mixolydian b6': 'mixolídio b6',
+  'mixolydian b9': 'mixolídio b9',
+  'lydian dominant': 'lídio dominante',
+  'lydian augmented': 'lídio aumentado',
+  'phrygian dominant': 'frígio dominante',
+  'harmonic minor': 'menor harmônica',
+  'melodic minor': 'menor melódica',
+  'major pentatonic': 'pentatônica maior',
+  'minor pentatonic': 'pentatônica menor',
+  altered: 'alterada',
+  'whole tone': 'tons inteiros',
+  diminished: 'diminuta',
+  'half-whole diminished': 'diminuta semitom-tom',
+};
+
+/** "G mixolydian" → "G mixolídio". A name that is not known is returned untouched. */
+export function formatScale(scale: string): string {
+  const [, root, name] = /^([A-G][#b]?)\s+(.+)$/.exec(scale.trim()) ?? [];
+  const known = name && SCALE_NAMES[name.toLowerCase()];
+  return known ? `${root} ${known}` : scale;
+}
+
 /** "Am" → "Lá menor". Anything that is not a plain key is returned untouched. */
 export function formatKey(key: string): string {
-  const match = /^([A-G])([#b]?)\s*(maj|major|min|minor|m)?$/.exec(key.trim());
+  const match = /^([A-G])([#b]?)\s*(.*)$/.exec(key.trim());
   if (!match) return key;
-  const [, letter, accidental, quality = ''] = match;
+  const [, letter, accidental, quality] = match;
   const sign = accidental === '#' ? '♯' : accidental === 'b' ? '♭' : '';
-  const isMinor = ['m', 'min', 'minor'].includes(quality);
-  return `${NOTE_NAMES[letter]}${sign} ${isMinor ? 'menor' : 'maior'}`;
+  const name = ['', 'maj'].includes(quality)
+    ? 'maior'
+    : ['m', 'min'].includes(quality)
+      ? 'menor'
+      : SCALE_NAMES[quality.toLowerCase()];
+  return name ? `${NOTE_NAMES[letter]}${sign} ${name}` : key;
 }
 
 /** Name of a pitch, without its octave: "C#2" → "Dó♯". */

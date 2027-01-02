@@ -49,7 +49,7 @@ async function rightClick(number: number, index: number): Promise<void> {
   await menu().waitFor();
 }
 
-const openReview = () => page.getByRole('button', { name: 'Revisar notas', exact: true }).click();
+const openReview = () => page.getByRole('button', { name: 'Corrigir notas', exact: true }).click();
 
 beforeEach(async () => {
   fs.writeFileSync(file(), STUDY);
@@ -64,6 +64,9 @@ afterEach(async () => {
   await page.context().close();
   expect(crashes).toEqual([]);
 });
+
+/** The top of a measure, away from the menu opened over another one. */
+const besideNumber = (number: number) => measure(number).locator('.score-measure-header');
 
 describe('menu of the score', () => {
   it('repeats a measure and names the stretch being repeated', async () => {
@@ -88,12 +91,12 @@ describe('menu of the score', () => {
     await expect.poll(() => menu().count()).toBe(0);
 
     await measure(2).click({ button: 'right' });
-    await measure(1).locator('.score-measure-num').click();
+    await besideNumber(1).click({ position: { x: 90, y: 12 } });
     await expect.poll(() => menu().count()).toBe(0);
     // That click was only to close it, and the next one works again
     const loop = page.getByRole('button', { name: /^Repetindo/ });
     expect(await loop.count()).toBe(0);
-    await measure(1).locator('.score-measure-num').click();
+    await besideNumber(1).click({ position: { x: 90, y: 12 } });
     await loop.waitFor();
   });
 

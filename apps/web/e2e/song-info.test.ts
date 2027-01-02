@@ -20,6 +20,11 @@ afterAll(() => app?.stop());
 const file = () => path.join(app.dataDir, 'repertoire', 'x.epart.yaml');
 const learned = () => /^learned: "(.*)"$/m.exec(fs.readFileSync(file(), 'utf-8'))?.[1];
 const field = () => page.getByLabel('Aprendida em');
+/** The button tells the status of the song. */
+const openInfo = async () => {
+  await page.getByRole('button', { name: /^(Aprendendo|Pronta|Relembrar)$/ }).click();
+  await field().waitFor();
+};
 const expectLearned = (day: string | undefined) =>
   expect.poll(learned, { timeout: 8000 }).toBe(day);
 
@@ -53,7 +58,7 @@ beforeEach(async () => {
   page = await openPage(app, crashes);
   page.setDefaultTimeout(8000);
   await page.goto(`${app.url}#/praticar/repertorio%2Fx`);
-  await field().waitFor();
+  await openInfo();
 });
 
 afterEach(async () => {
@@ -75,7 +80,9 @@ describe('the day a song was learned', () => {
     await field().focus();
     if (!dayFirst) await page.keyboard.press('ArrowRight');
     await page.keyboard.type('27', { delay: 60 });
+    // Also when the click outside closes the panel
     await page.getByRole('heading', { name: 'Canção', level: 1 }).click();
+    await field().waitFor({ state: 'detached' });
     await expectLearned('2025-06-27');
   });
 
@@ -90,6 +97,14 @@ describe('the day a song was learned', () => {
       expect(await field().inputValue()).toBe('2025-06-15');
       expect(learned()).toBe('2025-06-15');
     }
+    // The panel stays to tell it, even after a click outside
+    await page.keyboard.press('Escape');
+    await field().waitFor({ state: 'detached' });
+    await openInfo();
+    await type('2999-01-01');
+    await page.getByRole('heading', { name: 'Canção', level: 1 }).click();
+    await alert.waitFor();
+
     // A day left half typed is not a day taken out
     await field().focus();
     await page.keyboard.press('Backspace');
@@ -101,5 +116,24 @@ describe('the day a song was learned', () => {
     await page.keyboard.press('Enter');
     await expectLearned(undefined);
     await alert.waitFor({ state: 'detached' });
+  });
+});
+
+describe('the status of a song', () => {
+  it('shows in the button, and being ready is the day it was learned', async () => {
+    const info = page.getByRole('dialog', { name: 'Dados da música' });
+    await info.getByRole('button', { name: 'Pronta' }).click();
+    await expect.poll(learned, { timeout: 8000 }).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Pronta', exact: true }).waitFor();
+    expect(await info.count()).toBe(0);
+  });
+
+  it('keeps the artist that was typed', async () => {
+    await page.getByLabel('Artista').fill('O Cinza');
+    await page.getByRole('heading', { name: 'Canção', level: 1 }).click();
+    await expect
+      .poll(() => fs.readFileSync(file(), 'utf-8'), { timeout: 8000 })
+      .toMatch(/^artist: "?O Cinza"?$/m);
   });
 });

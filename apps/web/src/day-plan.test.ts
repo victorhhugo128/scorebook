@@ -210,7 +210,7 @@ describe('the plan of the day', () => {
         part: 'song',
         studyId: 'repertorio/velha',
         title: 'repertorio/velha',
-        reason: 'Para revisar · Praticado há 3 dias',
+        reason: 'Para relembrar · Praticado há 3 dias',
         canSwap: true,
         minutes: 6,
       },
@@ -399,10 +399,13 @@ describe('progress of an item', () => {
   it('counts the questions of the ear training', () => {
     const answered = (minutes: number, ...rounds: EarRound[]) =>
       itemProgress({ studyId: null, minutes }, {}, byId(rounds), today);
-    expect(answered(5, earRound(at(1), 5))).toMatchObject({ minutes: 0, isDone: false });
+    expect(answered(5, earRound(at(1), 5))).toMatchObject({ minutes: 0, isDone: false, answered: 0 });
     // A mixed round is kept in one part for each exercise
     expect(answered(5, earRound(at(0), 2, 4))).toMatchObject({ minutes: 2, isDone: false });
-    expect(answered(5, earRound(at(0), 2, 4), earRound(at(0), 0, 6))).toMatchObject({ isDone: true });
+    expect(answered(5, earRound(at(0), 2, 4), earRound(at(0), 0, 6))).toMatchObject({
+      isDone: true,
+      answered: 10,
+    });
     expect(answered(20, earRound(at(0), 5))).toMatchObject({ minutes: 5, isDone: false });
   });
 });

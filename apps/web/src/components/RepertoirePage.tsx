@@ -1,11 +1,18 @@
 import React, { useMemo, useState } from 'react';
 import { SONG_STATUSES, type SongStatus } from '@epart/core';
-import { filterStudies, measureCountLabel, NO_FILTERS, studySummary, studyTitle } from '../library';
-import { progressSummary, type ProgressLog } from '../progress';
+import { useStored } from '../hooks/useStored';
+import {
+  filterStudies,
+  measureCountLabel,
+  NO_FILTERS,
+  studySummary,
+  type StudyOrder,
+} from '../library';
+import { progressSummary, sortByRecent, type ProgressLog } from '../progress';
 import { countByStatus, formatDay, songStatus, STATUS_LABELS } from '../repertoire';
-import { routeHref } from '../routes';
 import type { StudyEntry } from '../types/studies';
 import { Icon } from './Icon';
+import { StudyCard } from './StudyCard';
 
 export interface RepertoirePageProps {
   /** False hides the page but keeps its state. */
@@ -14,6 +21,12 @@ export interface RepertoirePageProps {
   /** Song open in the practice page. */
   selectedId: string | null;
   progress: ProgressLog;
+  /** Ids of the favorite studies and songs. */
+  favorites: readonly string[];
+  onToggleFavorite: (songId: string) => void;
+  /** Undefined when there is no local server to delete files. */
+  onDelete?: (song: StudyEntry) => Promise<void>;
+  deletingId: string | null;
   /** Form that transcribes a recording; undefined when there is no local server. */
   recorder?: React.ReactNode;
 }
@@ -22,40 +35,34 @@ function songsLabel(count: number): string {
   return `${count} ${count === 1 ? 'música' : 'músicas'}`;
 }
 
-const SongCard: React.FC<{ song: StudyEntry; selected: boolean; practice?: string }> = ({
-  song,
-  selected,
-  practice,
-}) => {
+/** What tells a song from the others, for its card. */
+const SongDetails: React.FC<{ song: StudyEntry; practice?: string }> = ({ song, practice }) => {
   const doc = song.validation.document;
   const status = songStatus(doc);
   const doubts = doc?.measures.reduce((sum, m) => sum + (m.review?.length ?? 0), 0) ?? 0;
   return (
-    <article className={`study-card${selected ? ' is-selected' : ''}`}>
-      <a className="study-card-link" href={routeHref({ page: 'practice', studyId: song.id })}>
-        <span className="study-card-title">{studyTitle(song)}</span>
-        {doc?.artist && <span>{doc.artist}</span>}
-        {doc && (
-          <span className="study-card-meta">
-            {studySummary(doc)} · {measureCountLabel(doc)}
+    <>
+      {doc?.artist && <span>{doc.artist}</span>}
+      {doc && (
+        <span className="study-card-meta">
+          {studySummary(doc)} · {measureCountLabel(doc)}
+        </span>
+      )}
+      {practice && <span className="study-card-meta">{practice}</span>}
+      <span className="study-card-badges">
+        {doc ? (
+          <span className={`badge is-${status}`}>{STATUS_LABELS[status]}</span>
+        ) : (
+          <span className="badge badge-error">Arquivo com erros</span>
+        )}
+        {doc?.learned && <span className="badge">Aprendida em {formatDay(doc.learned)}</span>}
+        {doubts > 0 && (
+          <span className="badge badge-warning">
+            {doubts} {doubts === 1 ? 'nota' : 'notas'} para conferir
           </span>
         )}
-        {practice && <span className="study-card-meta">{practice}</span>}
-        <span className="study-card-badges">
-          {doc ? (
-            <span className={`badge is-${status}`}>{STATUS_LABELS[status]}</span>
-          ) : (
-            <span className="badge badge-error">Arquivo com erros</span>
-          )}
-          {doc?.learned && <span className="badge">Aprendida em {formatDay(doc.learned)}</span>}
-          {doubts > 0 && (
-            <span className="badge badge-warning">
-              {doubts} {doubts === 1 ? 'nota' : 'notas'} para conferir
-            </span>
-          )}
-        </span>
-      </a>
-    </article>
+      </span>
+    </>
   );
 };
 
@@ -65,20 +72,26 @@ export const RepertoirePage: React.FC<RepertoirePageProps> = ({
   songs,
   selectedId,
   progress,
+  favorites,
+  onToggleFavorite,
+  onDelete,
+  deletingId,
   recorder,
 }) => {
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState<SongStatus | null>(null);
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [order, changeOrder] = useStored<StudyOrder>('epart-repertoire-order-v1', 'folder');
   const [recording, setRecording] = useState(false);
 
   const counts = useMemo(() => countByStatus(songs), [songs]);
-  const visible = useMemo(
-    () =>
-      filterStudies(songs, { ...NO_FILTERS, query }).filter(
-        (song) => !status || songStatus(song.validation.document) === status,
-      ),
-    [songs, query, status],
-  );
+  const visible = useMemo(() => {
+    const filtered = filterStudies(songs, { ...NO_FILTERS, query, favoritesOnly }, favorites).filter(
+      (song) => !status || songStatus(song.validation.document) === status,
+    );
+    return order === 'recent' ? sortByRecent(filtered, progress) : filtered;
+  }, [songs, query, favoritesOnly, favorites, status, order, progress]);
+  const isFiltered = visible.length < songs.length;
   const now = Date.now();
 
   return (
@@ -86,7 +99,11 @@ export const RepertoirePage: React.FC<RepertoirePageProps> = ({
       <header className="page-header">
         <div className="page-header-text">
           <h1 className="page-title">Repertório</h1>
-          <p className="page-summary">{songsLabel(songs.length)}</p>
+          <p className="page-summary">
+            {isFiltered
+              ? `${visible.length} de ${songsLabel(songs.length)}`
+              : songsLabel(songs.length)}
+          </p>
         </div>
         {recorder && (
           <div className="page-header-actions">
@@ -131,6 +148,27 @@ export const RepertoirePage: React.FC<RepertoirePageProps> = ({
               </button>
             ))}
           </div>
+          <button
+            type="button"
+            className={`btn${favoritesOnly ? ' is-on' : ''}`}
+            aria-pressed={favoritesOnly}
+            onClick={() => setFavoritesOnly((v) => !v)}
+          >
+            <Icon name={favoritesOnly ? 'starFilled' : 'star'} />
+            Favoritas
+          </button>
+          <select
+            className="field"
+            aria-label="Ordem"
+            value={order}
+            onChange={(e) => {
+              const next = e.target.value as StudyOrder;
+              changeOrder(() => next);
+            }}
+          >
+            <option value="folder">Ordem da pasta</option>
+            <option value="recent">Praticadas recentemente</option>
+          </select>
         </div>
       )}
 
@@ -142,18 +180,26 @@ export const RepertoirePage: React.FC<RepertoirePageProps> = ({
               <code>.epart.yaml</code> na pasta <code>data/repertoire/</code>.
             </>
           ) : (
-            'Nenhuma música combina com esta busca.'
+            'Nenhuma música combina com estes filtros.'
           )}
         </p>
       ) : (
         <div className="library-grid">
           {visible.map((song) => (
-            <SongCard
+            <StudyCard
               key={song.id}
-              song={song}
+              entry={song}
               selected={song.id === selectedId}
-              practice={progress[song.id] && progressSummary(progress[song.id], now)}
-            />
+              favorite={favorites.includes(song.id)}
+              onToggleFavorite={onToggleFavorite}
+              onDelete={onDelete}
+              deleting={deletingId === song.id}
+            >
+              <SongDetails
+                song={song}
+                practice={progress[song.id] && progressSummary(progress[song.id], now)}
+              />
+            </StudyCard>
           ))}
         </div>
       )}

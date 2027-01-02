@@ -3,15 +3,17 @@ import type { EpartDocument } from '@epart/core';
 import { usePlaybackValue } from '../hooks/usePlaybackValue';
 import type { PlaybackStore } from '../playback-store';
 import { chordIndexAt } from '../score-layout';
+import { formatScale } from '../library';
 import { getHarmonicFunctionColor, type ThemeTokens } from '../theme';
 import type { ScaffoldingSettings } from '../types/studies';
 import { positionLabel, voicingNotes } from '../voicing-text';
+import { MeasureNumber } from './MeasureNumber';
 
 export interface ChordChartProps {
   document: EpartDocument;
   scaffolding: ScaffoldingSettings;
   theme: ThemeTokens;
-  /** Tells in which position the comping plays each chord, and its notes. */
+  /** Tells the notes the comping plays in each chord and, with the details on, their position. */
   showPositions?: boolean;
   /** The props below only matter on screen; on paper nothing is playing. */
   activeMeasureIndex?: number;
@@ -20,6 +22,7 @@ export interface ChordChartProps {
   activeBeatIndex?: number;
   inSelection?: (measureIndex: number) => boolean;
   onMeasureClick?: (measureIndex: number, shiftKey: boolean) => void;
+  onPlayFrom?: (measureIndex: number) => void;
 }
 
 /** Real Book style grid with the chords of each measure. */
@@ -33,6 +36,7 @@ export const ChordChart: React.FC<ChordChartProps> = ({
   activeBeatIndex = -1,
   inSelection,
   onMeasureClick,
+  onPlayFrom,
 }) => (
   <div
     className={`backing-chart-grid${
@@ -58,9 +62,7 @@ export const ChordChart: React.FC<ChordChartProps> = ({
             }`}
             onClick={(e) => onMeasureClick?.(measure.index, e.shiftKey)}
           >
-            <div className="score-measure-num" title={`Compasso ${measure.number}`}>
-              {measure.number}
-            </div>
+            <MeasureNumber index={measure.index} number={measure.number} onPlayFrom={onPlayFrom} />
 
             <div className="backing-chord-row">
               {measure.chords.length > 0 ? (
@@ -90,18 +92,18 @@ export const ChordChart: React.FC<ChordChartProps> = ({
                           </span>
                         )}
                       </div>
-                      {scaffolding.showHarmonicFunction && fn && (
+                      {scaffolding.showChordDetails && fn && (
                         <div className="backing-scale-label">{fn.label}</div>
                       )}
-                      {scaffolding.showChordsAndTips && seg.scale && (
-                        <div className="backing-scale-label">{seg.scale}</div>
+                      {scaffolding.showChordDetails && seg.scale && (
+                        <div className="backing-scale-label">{formatScale(seg.scale)}</div>
                       )}
                       {showPositions && seg.voicing.length > 0 && (
                         <div
                           className="backing-voicing"
                           title="Posição e notas da cama harmônica, do grave para o agudo"
                         >
-                          <span>{positionLabel(seg)}</span>
+                          {scaffolding.showChordDetails && <span>{positionLabel(seg)}</span>}
                           <span>{voicingNotes(seg)}</span>
                         </div>
                       )}

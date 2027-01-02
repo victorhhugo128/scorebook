@@ -12,6 +12,7 @@ import { RecordingForm } from './components/RecordingForm';
 import { RepertoirePage } from './components/RepertoirePage';
 import { StudyChat } from './components/StudyChat';
 import { StudyGenerator } from './components/StudyGenerator';
+import { StudyNotFound } from './components/StudyNotFound';
 import { TodayPage } from './components/TodayPage';
 import { ChangeToast, TopBar, UndoToast } from './components/TopBar';
 import { TransportBar } from './components/TransportBar';
@@ -22,17 +23,19 @@ import { usePlayback } from './hooks/usePlayback';
 import { usePractice } from './hooks/usePractice';
 import { useProgress } from './hooks/useProgress';
 import { useRoute } from './hooks/useRoute';
-import { useScaffolding } from './hooks/useScaffolding';
+import { useDisplay } from './hooks/useDisplay';
 import { useStudies, type DeletedStudy } from './hooks/useStudies';
 import { useStretch } from './hooks/useStretch';
 import { useStudyTools } from './hooks/useStudyTools';
 import type { PlanItem } from './day-plan';
+import { studyTitle } from './library';
 import { uniqueTitle } from './live-lab';
 import { shortcutLabels } from './player-shortcuts';
 import { clearChoices, favoriteIds, toggleFavorite } from './practice-data';
 import { practiceStore } from './practice-store';
 import { isSong } from './repertoire';
 import { REVIEW_SHORTCUTS } from './review-shortcuts';
+import { PAGE_NAMES } from './routes';
 import type { StudyEntry } from './types/studies';
 
 const LAST_STUDY_STORAGE_KEY = 'epart-last-study-v1';
@@ -63,7 +66,7 @@ export function App() {
   const lab = useLiveLab();
   const [chatOpen, setChatOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
-  const [scaffolding, toggleScaffolding] = useScaffolding();
+  const display = useDisplay();
   const [aiEffort, setAiEffort] = useAiEffort();
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
@@ -79,16 +82,15 @@ export function App() {
   const closePrint = useCallback(() => setPrintJob(null), []);
 
   const isLabMode = route.page === 'live-lab';
-  const isPractice = route.page === 'practice';
   const isLibrary = route.page === 'library';
-  const hasPlayer = isLabMode || isPractice;
   const isRepertoire = route.page === 'repertoire';
   const pageRef = useRef(route.page);
   pageRef.current = route.page;
 
   // The address names the study; other pages, and addresses that lead nowhere, keep the last one
+  const namedId = route.page === 'practice' ? route.studyId : null;
   const indexOfStudy = (id: string | null) => studies.findIndex((s) => s.id === id);
-  const routeIndex = route.page === 'practice' ? indexOfStudy(route.studyId) : -1;
+  const routeIndex = namedId === null ? -1 : indexOfStudy(namedId);
   const selectedIndex = routeIndex >= 0 ? routeIndex : Math.max(0, indexOfStudy(lastStudyId));
   const selectedEntry: StudyEntry | null = studies[selectedIndex] ?? null;
   const selectedId = selectedEntry?.id ?? null;
@@ -98,10 +100,14 @@ export function App() {
   /** The list the open study belongs to, to go through with the arrows. */
   const siblings = selectedIsSong ? songs : ownStudies;
   const siblingIndex = siblings.findIndex((s) => s.id === selectedId);
+  /** One being deleted gives way to the next by itself. */
+  const isMissing =
+    namedId !== null && routeIndex < 0 && studies.length > 0 && namedId !== deletingId;
+  const isPractice = route.page === 'practice' && !isMissing;
+  const hasPlayer = isLabMode || isPractice;
 
-  // Fixes addresses with no study, or with one that is gone
   useEffect(() => {
-    if (route.page === 'practice' && selectedId && route.studyId !== selectedId) {
+    if (route.page === 'practice' && selectedId && route.studyId === null) {
       navigate({ page: 'practice', studyId: selectedId }, { replace: true });
     }
   }, [route, selectedId, navigate]);
@@ -117,6 +123,15 @@ export function App() {
   }, [route.page, selectedId]);
 
   useEffect(() => setFileError(null), [route.page, selectedId]);
+
+  const pageName = isMissing
+    ? 'Não encontrado'
+    : isPractice && selectedEntry
+      ? studyTitle(selectedEntry)
+      : PAGE_NAMES[route.page];
+  useEffect(() => {
+    document.title = `${pageName} · e-partitura`;
+  }, [pageName]);
 
   useEffect(() => {
     setPlannedId((planned) => (planned === selectedId ? planned : null));
@@ -228,7 +243,7 @@ export function App() {
   const handleExportPdf = (document: EpartDocument) => {
     // The print dialog freezes the page, and the music with it
     pause();
-    setPrintJob({ id: Date.now(), document, scaffolding });
+    setPrintJob({ id: Date.now(), document, scaffolding: display.scaffolding });
   };
 
   const handleToggleFavorite = (studyId: string) =>
@@ -242,13 +257,7 @@ export function App() {
         measureBeats={activeDocument?.time.quarterBeats ?? 4}
         playback={playback.store}
       />
-      <TopBar
-        page={route.page}
-        studyId={selectedId}
-        instrument={hasPlayer ? (activeDocument?.instrumentProfile ?? null) : null}
-        scaffolding={scaffolding}
-        onToggleScaffolding={toggleScaffolding}
-      />
+      <TopBar page={route.page} studyId={selectedId} />
       <div className="toast-region" role="status">
         {deletedStudy ? (
           <UndoToast
@@ -317,6 +326,10 @@ export function App() {
             songs={songs}
             selectedId={selectedId}
             progress={progress}
+            favorites={favorites}
+            onToggleFavorite={handleToggleFavorite}
+            onDelete={hasLocalServer ? handleDeleteStudy : undefined}
+            deletingId={deletingId}
             recorder={
               hasLocalServer && (
                 <RecordingForm
@@ -337,7 +350,7 @@ export function App() {
             <LiveLabPage
               lab={lab}
               playback={playback}
-              scaffolding={scaffolding}
+              display={display}
               onSave={hasLocalServer ? saveAs : undefined}
             />
           )}
@@ -353,10 +366,13 @@ export function App() {
             />
           )}
 
+          {isMissing && <StudyNotFound studyId={namedId} />}
+
           {isPractice && (
             <PracticePage
               entry={selectedEntry}
               siblings={siblings}
+              studies={studies}
               planStrip={
                 plannedId !== null &&
                 plannedId === selectedId && (
@@ -370,7 +386,7 @@ export function App() {
               }
               tools={tools}
               playback={playback}
-              scaffolding={scaffolding}
+              display={display}
               progress={selectedId === null ? undefined : progress[selectedId]}
               favorite={selectedId !== null && favorites.includes(selectedId)}
               onToggleFavorite={handleToggleFavorite}

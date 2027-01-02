@@ -69,6 +69,44 @@ input[type='checkbox'] {
   margin: 0;
 }
 
+/* Turns something on or off, apart from the checkboxes, which pick items of a list */
+input[role='switch'] {
+  appearance: none;
+  display: inline-grid;
+  align-items: center;
+  width: 34px;
+  height: 20px;
+  border: 1px solid var(--epart-ui-control-border);
+  border-radius: var(--radius-full);
+  background: transparent;
+  transition: background var(--ease), border-color var(--ease);
+}
+
+input[role='switch']::before {
+  content: '';
+  width: 12px;
+  height: 12px;
+  margin-left: 3px;
+  border-radius: 50%;
+  background: var(--epart-ui-control-border);
+  transition: translate var(--ease), background var(--ease);
+}
+
+input[role='switch']:checked {
+  border-color: var(--epart-ui-accent);
+  background: var(--epart-ui-accent);
+}
+
+input[role='switch']:checked::before {
+  background: var(--epart-ui-accent-text);
+  translate: 14px;
+}
+
+input[role='switch']:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 :focus-visible {
   outline: 2px solid var(--epart-ui-accent);
   outline-offset: 2px;
@@ -94,6 +132,17 @@ input[type='checkbox'] {
 
 .icon {
   flex-shrink: 0;
+}
+
+/* What is reached for while playing is larger than what is inside the panels */
+.page-header-nav,
+.page-header-actions,
+.transport-bar {
+  --control-height: 36px;
+}
+
+.popover-panel {
+  --control-height: 32px;
 }
 
 /* Buttons */
@@ -128,10 +177,38 @@ input[type='checkbox'] {
   background: var(--epart-ui-surface-active);
 }
 
-/* Beside others that are off, it has to stand out */
-.review-group .btn.is-on {
+/* The background alone is too close to the one of what is off */
+.btn.is-on:not(.toggle-btn),
+.segmented-btn.active,
+.compare-chip.active {
   border-color: var(--epart-ui-accent);
   box-shadow: inset 0 0 0 1px var(--epart-ui-accent);
+}
+
+/* Several can be on at the same time, each with its mark; where only one can, the control is segmented */
+.toggle-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.toggle-btn:not(.is-on) {
+  color: var(--epart-ui-text-secondary);
+}
+
+.toggle-mark {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--epart-ui-control-border);
+  border-radius: 4px;
+}
+
+.toggle-btn.is-on .toggle-mark {
+  border-color: var(--epart-ui-accent);
+  background: var(--epart-ui-accent);
+  color: var(--epart-ui-accent-text);
 }
 
 .btn-primary {
@@ -144,6 +221,23 @@ input[type='checkbox'] {
 .btn-primary:hover:not(:disabled) {
   background: var(--epart-ui-accent-hover);
   border-color: var(--epart-ui-accent-hover);
+}
+
+/* The main action of its group, without competing with the one that plays */
+.btn-accent {
+  border-color: var(--epart-ui-accent);
+}
+
+.btn-accent .icon {
+  color: var(--epart-ui-accent);
+}
+
+.btn-warning {
+  border-color: var(--epart-ui-warning);
+}
+
+.btn-warning .icon {
+  color: var(--epart-ui-warning);
 }
 
 .btn-quiet {
@@ -193,7 +287,7 @@ input[type='checkbox'] {
 }
 
 .segmented-btn {
-  height: 26px;
+  height: 28px;
   padding: 0 10px;
   border: none;
   border-radius: var(--radius-s);
@@ -220,7 +314,7 @@ input[type='checkbox'] {
   height: var(--control-height);
   padding: 0 8px;
   border-radius: var(--radius-s);
-  border: 1px solid var(--epart-ui-border-strong);
+  border: 1px solid var(--epart-ui-control-border);
   background: var(--epart-ui-surface);
   color: var(--epart-ui-text-primary);
 }
@@ -430,6 +524,39 @@ textarea.field {
   gap: 16px;
 }
 
+/* The menu of what is on screen: long, so its rows are closer together */
+.display-menu,
+.display-section {
+  gap: 4px;
+}
+
+.display-menu {
+  width: 320px;
+}
+
+.display-section {
+  display: flex;
+  flex-direction: column;
+}
+
+.display-section + .display-section {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--epart-ui-border);
+}
+
+.display-section .menu-heading {
+  padding: 0;
+}
+
+.display-section .settings-row {
+  min-height: 30px;
+}
+
+.display-section .field {
+  width: 176px;
+}
+
 .settings-row .segmented-control {
   flex-shrink: 0;
 }
@@ -632,6 +759,20 @@ kbd {
   gap: 4px;
 }
 
+.nav-group {
+  display: flex;
+  gap: 4px;
+}
+
+.nav-group + .nav-group::before {
+  content: '';
+  align-self: center;
+  width: 1px;
+  height: 18px;
+  margin-inline: 4px;
+  background: var(--epart-ui-border-strong);
+}
+
 .nav-link {
   display: flex;
   align-items: center;
@@ -687,6 +828,11 @@ kbd {
   gap: 8px 16px;
 }
 
+/* Its menus go over everything that stays in sight in the page */
+.page-header:has(.popover-panel) {
+  z-index: 8;
+}
+
 .page-header-nav,
 .page-header-actions {
   display: flex;
@@ -711,8 +857,47 @@ kbd {
   letter-spacing: -0.02em;
 }
 
+/* The title of the practice page, which opens the list of studies and songs */
+.title-button {
+  max-width: 100%;
+  margin: 0 -6px;
+  padding: 0 6px;
+  border: none;
+  border-radius: var(--radius-s);
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.title-button:hover {
+  background: var(--epart-ui-surface-hover);
+}
+
+.title-button::after {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin: 0 3px 4px 10px;
+  border: solid var(--epart-ui-text-secondary);
+  border-width: 0 2px 2px 0;
+  rotate: 45deg;
+}
+
 .page-summary {
   color: var(--epart-ui-text-secondary);
+}
+
+/* The score needs the second line more */
+@media (min-width: 641px) {
+  .page-summary.is-single-line {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 
 .workspace-main,
@@ -726,6 +911,11 @@ kbd {
   padding: 16px 20px 24px;
   /* The score measures this width: a scrollbar coming and going would redraw it forever */
   scrollbar-gutter: stable;
+}
+
+.workspace-main {
+  gap: 10px;
+  padding-top: 10px;
 }
 
 /* Library */
@@ -894,6 +1084,45 @@ kbd {
   background: var(--epart-ui-surface);
 }
 
+/* A button over the field of the browser, which still takes the clicks, the keys and the focus */
+.file-picker {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 10px;
+  max-width: 100%;
+  cursor: pointer;
+}
+
+.file-picker input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: inherit;
+}
+
+.file-picker:hover .btn {
+  background: var(--epart-ui-surface-hover);
+}
+
+.file-picker input:focus-visible + .btn {
+  outline: 2px solid var(--epart-ui-accent);
+  outline-offset: 2px;
+}
+
+.file-picker.is-disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.file-picker-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--epart-ui-text-secondary);
+}
+
 .study-generator-actions {
   display: flex;
   align-items: center;
@@ -913,7 +1142,22 @@ kbd {
   color: var(--epart-ui-text-secondary);
 }
 
-/* Plan of the day */
+/* Plan of the day, in a column, so the buttons are near what they start */
+.today-page {
+  padding-inline: max(20px, calc((100% - 880px) / 2));
+}
+
+/* A bar for each item, as long as the time it asks for */
+.plan-total {
+  display: flex;
+  flex-shrink: 0;
+  gap: 4px;
+}
+
+.plan-total .meter {
+  flex-basis: 0;
+}
+
 .plan-list,
 .plan-missing {
   display: flex;
@@ -949,10 +1193,30 @@ kbd {
 }
 
 .plan-card-progress {
-  display: flex;
-  flex: 0 1 200px;
-  flex-direction: column;
-  gap: 6px;
+  color: var(--epart-ui-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.plan-card.is-next {
+  padding: 24px;
+  border-color: var(--epart-ui-accent);
+}
+
+.plan-card.is-next h2 {
+  font-size: var(--text-xl);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.plan-card.is-next .btn {
+  height: 44px;
+  padding-inline: 20px;
+}
+
+.plan-card.is-done {
+  padding-block: 10px;
+  border-color: transparent;
+  background: none;
 }
 
 .plan-done {
@@ -962,12 +1226,10 @@ kbd {
   font-weight: 600;
 }
 
-/* As wide as both buttons, so the bars line up */
 .plan-card-actions {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-  min-width: 216px;
 }
 
 .plan-strip,
@@ -1187,6 +1449,7 @@ kbd {
   padding: 14px 16px;
 }
 
+.idle-list .study-card-title:hover,
 .tempo-card .study-card-title:hover {
   text-decoration: underline;
 }
@@ -1270,6 +1533,16 @@ kbd {
   gap: 2px;
   overflow-y: auto;
   padding: 0 8px 14px;
+}
+
+.drawer-list .menu-heading {
+  margin: 0;
+  padding-inline: 10px;
+  font-weight: 600;
+}
+
+.drawer-item + .menu-heading {
+  margin-top: 12px;
 }
 
 .drawer-list .empty-note {
@@ -1396,11 +1669,6 @@ kbd {
   background: var(--epart-ui-danger-bg);
 }
 
-.diagnostics-panel.warnings-only {
-  border-color: var(--epart-ui-warning);
-  background: var(--epart-ui-warning-bg);
-}
-
 .diagnostics-title {
   font-weight: 600;
 }
@@ -1422,33 +1690,36 @@ kbd {
   color: var(--epart-ui-danger);
 }
 
-.diagnostic-tips {
-  display: grid;
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.diagnostic-tips li {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-}
-
-.diagnostic-tips strong {
-  flex: 0 0 96px;
-  color: var(--epart-ui-warning);
-}
-
-.diagnostic-tips small {
-  color: var(--epart-ui-text-secondary);
-}
-
 .diagnostic-suggestion {
   margin-top: 4px;
   font-size: var(--text-s);
   color: var(--epart-ui-text-secondary);
+}
+
+.warning-list {
+  display: grid;
+  gap: 10px;
+  width: 440px;
+  max-width: 100%;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+}
+
+.warning-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+/* As wide as with three digits, so the texts line up */
+.warning-list .btn {
+  flex-shrink: 0;
+  min-width: 118px;
+}
+
+.warning-list small {
+  display: block;
 }
 
 /* Score and fretboard cards */
@@ -1502,8 +1773,12 @@ kbd {
   white-space: nowrap;
 }
 
+/* The score is the surface that stands out: what is around it has no frame of its own */
 .score-card {
+  border-color: transparent;
   background: var(--epart-score-bg);
+  /* The sheet may be lighter than the app */
+  color: var(--epart-ui-text-primary);
 }
 
 .score-toolbar {
@@ -1511,8 +1786,8 @@ kbd {
   align-items: center;
   justify-content: space-between;
   gap: 24px;
-  min-height: 48px;
-  padding: 8px 18px 0;
+  min-height: 36px;
+  padding: 4px 18px 0;
 }
 
 .score-tip strong {
@@ -1582,6 +1857,49 @@ kbd {
   flex-shrink: 0;
   font-size: var(--text-s);
   color: var(--epart-ui-text-secondary);
+}
+
+button.score-measure-num {
+  display: inline-grid;
+  place-items: center;
+  justify-self: start;
+  align-self: start;
+  min-width: 24px;
+  height: 24px;
+  margin: -3px -4px -3px -7px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-s);
+  background: transparent;
+  cursor: pointer;
+}
+
+button.score-measure-num > * {
+  grid-area: 1 / 1;
+}
+
+button.score-measure-num .icon {
+  opacity: 0;
+}
+
+button.score-measure-num:hover {
+  background: var(--epart-ui-accent);
+  color: var(--epart-ui-accent-text);
+}
+
+button.score-measure-num:hover .icon {
+  opacity: 1;
+}
+
+button.score-measure-num:hover span {
+  opacity: 0;
+}
+
+/* Without a pointer to show what it does, a touch there picks the measure, as around it */
+@media (hover: none) {
+  button.score-measure-num {
+    pointer-events: none;
+  }
 }
 
 .score-measure-section,
@@ -1738,11 +2056,42 @@ kbd {
 }
 
 /* Fretboard and keyboard */
-.fretboard-body {
+.instrument-panel {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 8px 16px 12px;
+  gap: 4px;
+  padding: 6px 16px;
+}
+
+/* Always right above the transport bar; over the score, but under the menus of what is above it */
+[data-pins-instrument] {
+  padding-bottom: 0;
+}
+
+[data-pins-instrument] > .instrument-panel {
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+  margin-top: auto;
+  border-bottom: none;
+  border-radius: var(--radius-m) var(--radius-m) 0 0;
+  box-shadow: var(--epart-ui-shadow);
+}
+
+/* With the page this low, every pixel of the instrument is taken from the score */
+.workspace-main > .instrument-panel {
+  --neck-height: clamp(130px, 18vh, 230px);
+}
+
+.instrument-panel-header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: var(--control-height);
+}
+
+.instrument-panel-header .fretboard-legend {
+  flex: 1;
 }
 
 .fretboard-svg-wrap {
@@ -1821,6 +2170,12 @@ kbd {
   gap: 8px;
 }
 
+.transport-loop {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .transport-label {
   color: var(--epart-ui-text-secondary);
 }
@@ -1842,6 +2197,8 @@ kbd {
 
 .range-slider {
   width: 120px;
+  /* More than the line that is drawn, to be easy to catch */
+  height: 24px;
 }
 
 /* Toque Livre */
@@ -1874,21 +2231,39 @@ kbd {
   gap: 14px;
 }
 
-.builder-field .segmented-control {
+.lab-panel > .segmented-control {
   align-self: flex-start;
+}
+
+/* One line for each choice, with the lists lined up */
+.lab-choice {
+  display: grid;
+  grid-template-columns: 116px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+
+.lab-section:has(> .lab-choice) {
+  gap: 8px;
+}
+
+.lab-section.is-apart {
+  padding-block: 16px;
+  border-block: 1px solid var(--epart-ui-border);
+}
+
+.lab-generate {
+  height: 40px;
+  margin-top: 6px;
+}
+
+.btn.is-stacked-only {
+  display: none;
 }
 
 .builder-label {
   font-weight: 500;
   color: var(--epart-ui-text-secondary);
-}
-
-.builder-label-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: var(--control-height);
 }
 
 .key-selector-grid {
@@ -1978,6 +2353,24 @@ kbd {
 
 .lab-details[open] summary {
   margin-bottom: 12px;
+}
+
+.lab-details-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lab-details[open] .lab-details-value {
+  display: none;
+}
+
+.lab-details > .field {
+  width: 100%;
+}
+
+.lab-details > .generator-actions {
+  margin-top: 8px;
 }
 
 .lab-sound-grid {
@@ -2106,8 +2499,13 @@ kbd {
   gap: 8px;
 }
 
+.compare-groups .segmented-control {
+  align-self: flex-start;
+  flex-wrap: wrap;
+}
+
 .compare-group .builder-label {
-  flex: 0 0 110px;
+  margin-right: 6px;
 }
 
 .compare-group .field {
@@ -2543,9 +2941,23 @@ kbd {
     max-width: 120px;
   }
 
-  /* What is muted always shows, or the silence would look like a fault */
+  /* There is only room for how many are on. What is muted always shows, or the silence would look like a fault */
   .transport-bar .btn-summary:not(.is-muted) {
-    display: none;
+    flex-shrink: 0;
+    font-size: 0;
+  }
+
+  .transport-bar .btn-summary[data-count]::after {
+    content: attr(data-count);
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--epart-ui-accent);
+    color: var(--epart-ui-accent-text);
+    font-size: var(--text-s);
+    font-weight: 600;
   }
 }
 
@@ -2596,6 +3008,14 @@ kbd {
     border-left: none;
     border-top: 1px solid var(--epart-ui-border);
   }
+
+  .btn.is-stacked-only {
+    display: inline-flex;
+  }
+
+  .lab-generate {
+    display: none;
+  }
 }
 
 @media (max-width: 640px) {
@@ -2608,10 +3028,20 @@ kbd {
     display: none;
   }
 
+  .topbar {
+    padding-top: 8px;
+  }
+
+  /* Under the brand and the theme, with the whole line for itself */
   .topbar-nav {
+    order: 1;
     gap: 0;
     max-width: 100%;
     overflow-x: auto;
+  }
+
+  .nav-group {
+    gap: 0;
   }
 
   .nav-link {
@@ -2619,23 +3049,39 @@ kbd {
     white-space: nowrap;
   }
 
-  .topbar-actions {
-    margin-left: 0;
-  }
-
-  .plan-card-progress,
-  .plan-card-actions {
-    flex: 1 1 100%;
-  }
-
-  .page-header-text {
-    order: 3;
+  .plan-card-text {
     flex-basis: 100%;
   }
 
-  .page-header-actions {
-    flex-wrap: wrap;
+  .plan-card-actions {
     margin-left: auto;
+  }
+
+  /* Beside the arrows, with the actions in a line under it */
+  .page-header-text {
+    flex-basis: 200px;
+  }
+
+  .page-header-actions {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+    gap: 6px 4px;
+  }
+
+  .page-header-actions > .btn,
+  .page-header-actions > .popover > .btn {
+    padding-inline: 9px;
+  }
+
+  /* The words say enough, and without the icons all the buttons fit in the line */
+  .page-header-actions > .btn:not(.btn-icon) > .icon,
+  .page-header-actions > .popover > .btn.is-bare-on-phones > .icon {
+    display: none;
+  }
+
+  /* There is no keyboard to tell about */
+  .transport-bar .popover:has(> .is-for-keyboard) {
+    display: none;
   }
 
   .transport-section.is-center {
@@ -2753,9 +3199,100 @@ kbd {
   }
 }
 
+/* Small answers to what was just done. All of them are off for who asks for less motion */
+@property --count {
+  syntax: '<integer>';
+  inherits: false;
+  initial-value: 0;
+}
+
+@keyframes count {
+  from {
+    --count: 0;
+    visibility: visible;
+  }
+  to {
+    --count: var(--counted);
+    visibility: visible;
+  }
+}
+
+@keyframes wait-for-count {
+  from,
+  to {
+    color: transparent;
+  }
+}
+
+/* The result is written from the start; only what is seen counts up to it */
+.is-counted {
+  position: relative;
+  animation: wait-for-count 0.8s;
+}
+
+.is-counted::after {
+  content: counter(count) '%';
+  counter-reset: count var(--count);
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  color: var(--epart-ui-text-primary);
+  animation: count 0.8s ease-out;
+}
+
+@keyframes fill {
+  from {
+    width: 0;
+  }
+}
+
+.plan-total .meter > span {
+  animation: fill 0.7s ease-out;
+}
+
+@keyframes pop {
+  from {
+    scale: 0;
+  }
+  60% {
+    scale: 1.35;
+  }
+}
+
+.plan-strip .plan-done .icon {
+  animation: pop 0.45s ease-out;
+}
+
+@keyframes turn {
+  to {
+    rotate: 360deg;
+  }
+}
+
+.loop-icon {
+  display: inline-flex;
+}
+
+.loop-icon.is-turning {
+  animation: turn 0.5s ease-in-out;
+}
+
+@keyframes light-up {
+  from {
+    color: var(--epart-ui-accent);
+  }
+}
+
+.pass-count {
+  animation: light-up 0.9s ease-in;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  * {
+  *,
+  *::before,
+  *::after {
     transition: none !important;
+    animation: none !important;
   }
 }
 
@@ -2763,13 +3300,6 @@ kbd {
 .badge.is-ready {
   background: var(--epart-ui-accent);
   color: var(--epart-ui-accent-text);
-}
-
-.song-info {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 16px;
 }
 
 .recording-fields {
@@ -3021,17 +3551,25 @@ kbd {
 }
 
 /* Parts of the piece */
+/* The tools go beside the map when they fit, for the score not to move when a stretch is chosen */
 .parts-bar {
   display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 12px 16px;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  padding: 6px 0;
+  border: none;
+  background: var(--epart-ui-bg);
+}
+
+.parts-bar > .inline-error {
+  flex-basis: 100%;
 }
 
 /* Follows the page, right below the review panel */
 [data-pins-parts] > .parts-bar.is-following {
   position: sticky;
-  top: calc(var(--pinned-panel, 0px) - 16px);
+  top: calc(var(--pinned-panel, 0px) - 10px);
   z-index: 5;
   flex-shrink: 0;
 }
@@ -3043,11 +3581,13 @@ kbd {
 
 /* A measure that is scrolled to does not stop behind what follows the page */
 .workspace-main [data-measure] {
-  scroll-margin-top: var(--pinned, 0px);
+  scroll-margin-block: var(--pinned, 0px) var(--docked, 0px);
 }
 
 .parts-map {
   display: flex;
+  flex: 1 1 480px;
+  min-width: 0;
   gap: 2px;
   overflow-x: auto;
   /* Room for the outlines, which the scroll would cut */
@@ -3161,12 +3701,6 @@ kbd {
   color: var(--epart-ui-text-secondary);
 }
 
-/* As in the review, what is on has to stand out */
-.part-options .btn.is-on {
-  border-color: var(--epart-ui-accent);
-  box-shadow: inset 0 0 0 1px var(--epart-ui-accent);
-}
-
 .part-copy-title {
   display: flex;
   align-items: center;
@@ -3176,7 +3710,7 @@ kbd {
 /* Note review */
 .review-panel {
   position: sticky;
-  top: -16px;
+  top: -10px;
   z-index: 6;
   display: flex;
   flex-direction: column;
@@ -3450,6 +3984,14 @@ kbd {
 
 .assessment-hint p {
   flex: 1 1 260px;
+}
+
+.assessment-tips {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
 }
 
 .mistake-list {

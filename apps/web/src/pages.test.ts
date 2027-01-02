@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { validateEpartYaml } from '@epart/core';
+import { inferScaleForChord, validateEpartYaml } from '@epart/core';
 import {
   availableFilters,
   filterOptions,
   filterStudies,
   formatKey,
+  formatScale,
   NO_FILTERS,
   studySummary,
 } from './library';
@@ -28,8 +29,14 @@ describe('routes', () => {
     for (const route of routes) expect(parseRoute(routeHref(route))).toEqual(route);
   });
 
-  it('opens the practice page for empty, unknown or malformed addresses', () => {
-    for (const hash of ['', '#', '#/', '#/nada', '#/praticar/', '#/praticar/%E0%A4%A']) {
+  it('opens in Hoje, and for unknown addresses too', () => {
+    for (const hash of ['', '#', '#/', '#/nada']) {
+      expect(parseRoute(hash)).toEqual({ page: 'today' });
+    }
+  });
+
+  it('names no study when the address of the practice page is empty or malformed', () => {
+    for (const hash of ['#/praticar', '#/praticar/', '#/praticar/%E0%A4%A']) {
       expect(parseRoute(hash)).toEqual({ page: 'practice', studyId: null });
     }
   });
@@ -105,7 +112,22 @@ describe('library', () => {
     expect(formatKey('C')).toBe('Dó maior');
     expect(formatKey('F#m')).toBe('Fá♯ menor');
     expect(formatKey('Bb major')).toBe('Si♭ maior');
-    expect(formatKey('D dorian')).toBe('D dorian');
+    expect(formatKey('D dorian')).toBe('Ré dórico');
+    expect(formatKey('Livre')).toBe('Livre');
+  });
+
+  it('writes scales in Portuguese, all the ones the app suggests included', () => {
+    expect(formatScale('G mixolydian')).toBe('G mixolídio');
+    expect(formatScale('Bb lydian dominant')).toBe('Bb lídio dominante');
+    expect(formatScale('C prometheus')).toBe('C prometheus');
+    const chords = ['C', 'Cm', 'Cmaj7', 'Cm7', 'C7', 'Cdim7', 'Cm7b5', 'Cmaj7#5', 'C+', 'Cm(maj7)'];
+    const altered = ['C7(b9)', 'C7(#9)', 'C7(#11)', 'C7(b13)', 'C7(#5)', 'C7(b9/13)', 'C7alt', 'C7(9/b13)'];
+    for (const key of ['C', 'Cm', 'F', 'Gm', 'Bb', 'Am', 'Eb']) {
+      for (const chord of [...chords, ...altered]) {
+        const scale = inferScaleForChord(chord, key);
+        if (scale) expect(formatScale(scale), scale).not.toBe(scale);
+      }
+    }
   });
 
   it('searches without caring about accents, case or word order', () => {

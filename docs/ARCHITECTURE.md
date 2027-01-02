@@ -215,7 +215,7 @@ Endpoints expostos durante `npm run dev`:
   - `fretboard` (madeira, pestana, trastes, marcações, cordas, sombreamento de região)
   - `intervals` (cores semânticas por grau harmônico: `root`, `third`, `fifth`, `seventh`, `scale`, `outside`, `active`).
   - `VERDICT_COLORS` (certo, tempo, errado) depende só do modo claro ou escuro, para ter o mesmo sentido em todos os temas.
-- **`themes.ts`**: define os 8 temas; `vaporwave-dark` (paleta neon de alto contraste) é o padrão.
+- **`themes.ts`**: define os 9 temas; `vaporwave-dark` (paleta neon de alto contraste) é o padrão (`DEFAULT_THEME`, em `ThemeProvider.tsx`). Um tema escuro com a partitura clara, como a `estante`, traz em `sheet` todas as cores do que fica sobre a folha; `sheetTheme()` as escolhe, e o `ScoreView` as aplica só no cartão da partitura. `contrast.test.ts` confere em todos que os textos, as bordas dos campos e a cor do que está ligado se destacam do fundo.
 - **`ThemeProvider.tsx`**:
   - Persiste a escolha em `localStorage`.
   - Injeta todos os tokens como CSS Custom Properties (`--epart-ui-*`, `--epart-score-*`, `--epart-fret-*`, `--epart-interval-*`) no elemento `:root`.
@@ -294,21 +294,24 @@ Componentes em `src/components/`:
 | --- | --- |
 | `App.tsx` | Escolhe a página pela rota e guarda a lista de estudos, o último aberto, os avisos e o único `usePlayback`, que o estudo e o Toque Livre dividem. |
 | `PracticePage.tsx` | Página Praticar: cabeçalho, revisão, avaliação, partes e partitura do estudo aberto. Guarda só o que vale enquanto está na tela: a lista de troca e o menu da partitura. |
-| `TopBar.tsx` | Navegação entre as páginas, painéis visíveis (`Partitura`, `Tablatura`, `Braço`), menu `Exibir` com as camadas didáticas, menu de temas e aviso temporário (`ChangeToast`) quando um arquivo de estudo ou música muda. |
+| `TopBar.tsx` | Navegação entre as páginas, menu de temas e aviso temporário (`ChangeToast`) quando um arquivo de estudo ou música muda. |
 | `TodayPage.tsx` | Página Hoje: itens do plano do dia, com motivo, minutos e quanto já foi feito. `src/hooks/useDayPlan.ts` junta a prática, o ouvido e as escolhas (duração, partes ligadas e sugestões trocadas), que ficam só no navegador. |
 | `PlanStrip.tsx` | Faixa no topo de Praticar, só para o estudo aberto pelo plano do dia: tempo feito, `Próximo` e `Fechar`. Acompanha o que o `PracticeLogger` salva a cada poucos segundos, e não a música. |
+| `StudyCard.tsx` | Cartão de um estudo ou de uma música, com favorito e exclusão, usado na Biblioteca e no Repertório. |
 | `LibraryPage.tsx` | Página Biblioteca: cards com busca e filtros (lógica pura em `src/library.ts`), exclusão e gerador com IA. Fica montada ao trocar de página, para não cancelar uma geração em andamento. |
 | `RepertoirePage.tsx` / `RecordingForm.tsx` | Página Repertório: cards com situação e busca; formulário que envia a gravação, com BPM detectado e o `RecordingPlayer.tsx`, player próprio para conferir e corrigir o BPM e o início enquanto a música toca. Fica montada ao trocar de página, como a Biblioteca. |
-| `SongInfo.tsx` | Artista, situação e data da música aberta, gravados no arquivo com `setSongField`. |
+| `SongInfo.tsx` | Botão do cabeçalho com a situação da música aberta; o painel dele grava artista, situação e data no arquivo, com `setSongField`. |
 | `NoteReviewPanel.tsx` | Revisão nota a nota; seleção, gravação e desfazer ficam em `src/hooks/useNoteReview.ts`, e as mudanças, em `note-edit.ts` do core. Arrastar uma nota começa em `ScoreView.tsx`. |
 | `ContextMenu.tsx` / `ScoreMenu.tsx` / `PartMenu.tsx` | Menu do botão direito: o primeiro cuida do lugar, do foco e do teclado; o segundo, das opções da nota, da pausa ou do compasso; o terceiro, das opções de uma parte no mapa. O `ScoreView` só diz onde foi o clique (`ScorePlace`), e `src/hooks/useScoreMenu.ts` guarda onde o menu da partitura está aberto e o abre também pelo teclado. |
-| `PartsBar.tsx` | Mapa das partes, com loop por clique, e as ferramentas para marcar, renomear e aplicar uma parte às repetições. A lógica fica em `src/parts.ts`; o que a barra e o menu da partitura fazem com as partes, em `src/part-actions.ts`; a parte em revisão e a copiada, em `useParts`; a gravação e o desfazer, em `useNoteReview` (`change`). `usePinnedPanels.ts` a mantém no topo, abaixo da revisão, e informa a altura coberta (`--pinned`) a quem rola até um compasso. |
+| `PartsBar.tsx` | Mapa das partes, com loop por clique, e as ferramentas para marcar, renomear e aplicar uma parte às repetições. A lógica fica em `src/parts.ts`; o que a barra e o menu da partitura fazem com as partes, em `src/part-actions.ts`; a parte em revisão e a copiada, em `useParts`; a gravação e o desfazer, em `useNoteReview` (`change`). `usePinnedPanels.ts` a mantém no topo, abaixo da revisão, e o braço embaixo, e informa as alturas cobertas (`--pinned` e `--docked`) a quem rola até um compasso. Com pouco espaço, `src/pinned-panels.ts` solta primeiro as partes e depois o braço. |
 | `AssessmentPanel.tsx` | Modo Avaliação: entrada, calibração, contagem ao vivo, resultado e treino. A lógica fica em `src/hooks/useAssessment.ts` (seção 5.6). |
-| `StudyHeader.tsx` / `StudyDrawer.tsx` | Título e ações do estudo na página Praticar; lista rápida para trocar de estudo sem sair dela. |
+| `StudyHeader.tsx` / `StudyDrawer.tsx` | Título e ações do estudo na página Praticar; lista rápida, aberta pelo título, com os estudos e as músicas. |
 | `Popover.tsx` / `Icon.tsx` | Botão com painel flutuante e conjunto único de ícones SVG, usados em toda a interface. |
 | `LiveLabPage.tsx` / `LiveLab.tsx` | Toque Livre. A página liga os controles (`LiveLab`) ao som, ao salvamento e aos atalhos. As progressões ficam em `src/hooks/useLiveLab.ts`, chamado pelo `App`, porque esperam o usuário voltar e porque a reprodução precisa do documento delas. É um laboratório ao vivo, em memória, com presets, cifra livre, salvamento sob demanda em `data/studies/`, fila da próxima progressão e evolução automática por volta (lógica pura em `src/live-lab.ts`). |
 | `ChordCompare.tsx` | Painel que compara um acorde da progressão com outro, ou com ele mesmo em outra posição. A versão A é a progressão atual e a B é um segundo documento em memória, montado por `buildComparison` (`src/live-lab.ts`) com `swapChord` e `compareWith` do core, que mantêm iguais os outros acordes. A alternância acontece no fim da volta, em `advanceOnLoop`, e `src/hooks/useChordComparison.ts` prepara o loop e o baixo-guia e os devolve no fim. |
-| `StudyViews.tsx` | O instrumento (braço ou teclado) e a partitura, iguais no estudo e no Toque Livre. |
+| `StudyViews.tsx` | O instrumento (braço ou teclado) e a partitura, iguais no estudo e no Toque Livre. Em Praticar, a partitura vem primeiro (`scoreFirst`). |
+| `DisplayMenu.tsx` | Menu `Exibir` do cabeçalho de Praticar e do Toque Livre: painéis, camadas das notas e ajustes do braço. `src/display-options.ts` diz o que oferecer em cada música, e `src/hooks/useDisplay.ts` guarda as escolhas, que valem nas duas páginas. |
+| `InstrumentPanel.tsx` | Moldura comum do braço e do teclado: acorde atual, legenda e o que soa em palavras. `src/instrument-legend.ts` escolhe as cores da legenda pela música inteira, para ela não mudar a cada acorde. |
 | `KeyboardView.tsx` | Teclado de 88 teclas com o acorde/escala atual e as notas de cada mão; substitui o braço no piano. |
 | `StudyChat.tsx` | Painel lateral "Editar com IA": conversa sobre o estudo aberto, com alteração de compassos selecionados e desfazer. |
 | `Neck.tsx` | Desenho do braço vazio (madeira, trastes, cordas) e a posição de cada casa; usado pelo `FretboardView` e pelas respostas do treino de ouvido. |
@@ -318,9 +321,10 @@ Componentes em `src/components/`:
 | `ChordChart.tsx` | Grade de acordes (*chord chart*) interativa, usada no modo `backing` ou com partitura e tablatura desligadas. |
 | `ProgressPage.tsx` | Página Progresso: resumo da semana, gráfico de tempo, estudos parados, precisão e BPM por estudo. Os gráficos são HTML e SVG com as cores do tema, têm leitura por mouse e setas do teclado e uma tabela com os mesmos valores. |
 | `PrintSheet.tsx` | Folha A4 do **Exportar PDF**: monta o estudo inteiro fora da tela, com `PRINT_THEME`, e chama `window.print()`. Reusa os compassos do `ScoreView` e o `ChordChart`; margens e numeração ficam em `@page`, no `global.css`. |
-| `TransportBar.tsx` | Play/Pause/Stop, posição, BPM e loop sempre visíveis; painéis `Treino` (*count-in*, subdivisão, rampa de BPM, ritmo), `Mixer` (canais com *Mute*; **Gravação** só aparece quando existe) e atalhos de teclado. |
+| `TransportBar.tsx` | Play/Pause/Stop, posição, BPM e loop sempre visíveis; painéis `Andamento` (*count-in*, velocidade, rampa de BPM, ritmo), `Mixer` (canais com *Mute*; **Gravação** só aparece quando existe) e atalhos de teclado. |
 | `NumberField.tsx` | Campo numérico que aceita digitação: guarda o texto, muda o valor assim que ele é válido e ajusta aos limites ao sair ou com `Enter`. |
-| `DiagnosticsPanel.tsx` | Exibe erros bloqueantes com código, linha, compasso, token e sugestão de correção; sem erros, os avisos ergonômicos em uma linha cada. |
+| `DiagnosticsPanel.tsx` | Exibe erros bloqueantes com código, linha, compasso, token e sugestão de correção. |
+| `StudyWarnings.tsx` | Botão do cabeçalho com os avisos ergonômicos do estudo; cada um leva ao seu compasso. |
 
 ### 5.5. Da Gravação à Tab
 

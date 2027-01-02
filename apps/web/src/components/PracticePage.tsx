@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { EpartDocument } from '@epart/core';
+import type { Display } from '../hooks/useDisplay';
 import { usePinnedPanels } from '../hooks/usePinnedPanels';
 import type { UsePlaybackReturn } from '../hooks/usePlayback';
 import { usePlayerShortcuts } from '../hooks/usePlayerShortcuts';
@@ -12,9 +13,10 @@ import type { StudyProgress } from '../progress';
 import { isSong } from '../repertoire';
 import { reviewActions } from '../review-actions';
 import type { StudyResult } from '../studies-api';
-import type { ScaffoldingSettings, StudyEntry } from '../types/studies';
+import type { StudyEntry } from '../types/studies';
 import { AssessmentPanel } from './AssessmentPanel';
 import { DiagnosticsPanel } from './DiagnosticsPanel';
+import { DisplayMenu } from './DisplayMenu';
 import { NoteReviewPanel } from './NoteReviewPanel';
 import { PartsBar } from './PartsBar';
 import { ScoreMenu } from './ScoreMenu';
@@ -22,6 +24,7 @@ import { SongInfo } from './SongInfo';
 import { StudyDrawer } from './StudyDrawer';
 import { StudyHeader } from './StudyHeader';
 import { StudyViews } from './StudyViews';
+import { StudyWarnings } from './StudyWarnings';
 
 /** In a shorter study there is no use for parts until a stretch is chosen. */
 const LONG_ENOUGH_FOR_PARTS = 8;
@@ -31,11 +34,13 @@ export interface PracticePageProps {
   entry: StudyEntry | null;
   /** The list it belongs to, to go through with the arrows. */
   siblings: StudyEntry[];
+  /** All there is to open: studies and songs. */
+  studies: StudyEntry[];
   /** Shown above everything when the study was opened from the plan of the day. */
   planStrip?: React.ReactNode;
   tools: StudyTools;
   playback: UsePlaybackReturn;
-  scaffolding: ScaffoldingSettings;
+  display: Display;
   /** Undefined when the study was never played. */
   progress?: StudyProgress;
   favorite: boolean;
@@ -57,10 +62,11 @@ export interface PracticePageProps {
 export const PracticePage: React.FC<PracticePageProps> = ({
   entry,
   siblings,
+  studies,
   planStrip,
   tools,
   playback,
-  scaffolding,
+  display,
   progress,
   favorite,
   onToggleFavorite,
@@ -93,6 +99,7 @@ export const PracticePage: React.FC<PracticePageProps> = ({
       (canEdit &&
         (partTools.target.range !== null || document.measures.length >= LONG_ENOUGH_FOR_PARTS)));
   const { loop } = playback;
+  const isLocked = assessment.locksTempo || assessment.isBusy;
 
   return (
     <>
@@ -108,6 +115,22 @@ export const PracticePage: React.FC<PracticePageProps> = ({
               progress={progress}
               favorite={favorite}
               onToggleFavorite={() => onToggleFavorite(entry.id)}
+              details={
+                document && (
+                  <>
+                    {isSong(entry) && canEdit && (
+                      <SongInfo song={entry} document={document} onUpdate={onUpdate} />
+                    )}
+                    {entry.validation.warnings.length > 0 && (
+                      <StudyWarnings
+                        warnings={entry.validation.warnings}
+                        onGoToMeasure={scrollToMeasure}
+                      />
+                    )}
+                  </>
+                )
+              }
+              view={document && <DisplayMenu document={document} display={display} />}
               onOpenList={() => setDrawerOpen(true)}
               chatOpen={chatOpen}
               onToggleChat={onToggleChat}
@@ -119,19 +142,7 @@ export const PracticePage: React.FC<PracticePageProps> = ({
               onDelete={onDelete && (() => onDelete(entry))}
               deleting={deleting}
             />
-            <DiagnosticsPanel
-              filename={entry.relativePath}
-              errors={entry.validation.errors}
-              warnings={entry.validation.warnings}
-            />
-            {isSong(entry) && document && canEdit && (
-              <SongInfo
-                key={`info-${entry.id}`}
-                song={entry}
-                document={document}
-                onUpdate={onUpdate}
-              />
-            )}
+            <DiagnosticsPanel filename={entry.relativePath} errors={entry.validation.errors} />
             {isReviewing && document && (
               <NoteReviewPanel
                 document={document}
@@ -164,8 +175,9 @@ export const PracticePage: React.FC<PracticePageProps> = ({
                 document={document}
                 playback={playback}
                 measures={measures}
-                scaffolding={scaffolding}
+                display={display}
                 onMenu={menu.open}
+                locked={isLocked}
                 review={
                   isReviewing
                     ? {
@@ -177,6 +189,7 @@ export const PracticePage: React.FC<PracticePageProps> = ({
                     : undefined
                 }
                 verdicts={isAssessing ? assessment.verdicts : undefined}
+                scoreFirst
               >
                 {showsParts && (
                   <PartsBar
@@ -231,7 +244,7 @@ export const PracticePage: React.FC<PracticePageProps> = ({
       </main>
 
       {drawerOpen && (
-        <StudyDrawer studies={siblings} selectedId={studyId} onClose={closeDrawer} />
+        <StudyDrawer studies={studies} selectedId={studyId} onClose={closeDrawer} />
       )}
 
       {menu.place && document && (
@@ -242,7 +255,7 @@ export const PracticePage: React.FC<PracticePageProps> = ({
           byKeyboard={menu.place.byKeyboard}
           review={isReviewing ? { notes: review, onListen: notes.listen } : undefined}
           loop={measures.repeated}
-          locked={assessment.locksTempo || assessment.isBusy}
+          locked={isLocked}
           parts={{
             all: parts.all,
             markable: canEdit ? partTools.target.range : null,

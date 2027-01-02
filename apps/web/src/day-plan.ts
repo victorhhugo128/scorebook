@@ -167,7 +167,7 @@ function songCandidates(
     .sort(byOldest(log))
     .map((entry) => {
       const isReview = songStatus(entry.validation.document) === 'review';
-      const status = isReview ? 'Para revisar' : 'Aprendendo';
+      const status = isReview ? 'Para relembrar' : 'Aprendendo';
       return { entry, reason: `${status} · ${practicedReason(entry, log, today)}` };
     });
 }
@@ -295,6 +295,8 @@ export interface ItemProgress {
   /** From 0 to 1. */
   share: number;
   isDone: boolean;
+  /** Questions of the ear training answered today. */
+  answered?: number;
 }
 
 /** How much of an item was practiced today. */
@@ -306,18 +308,23 @@ export function itemProgress(
 ): ItemProgress {
   const isOfToday = (session: PracticeSession) =>
     session.studyId === studyId && session.startedAt >= today && !session.imported;
+  const answered = Object.values(rounds)
+    .filter(({ at }) => at >= today)
+    .reduce((sum, { questions }) => sum + questions, 0);
   const done =
     studyId === null
-      ? Object.values(rounds)
-          .filter(({ at }) => at >= today)
-          .reduce((sum, { questions }) => sum + questions, 0) /
-        (earRoundsIn(minutes) * EAR_ROUND_LENGTH)
+      ? answered / (earRoundsIn(minutes) * EAR_ROUND_LENGTH)
       : Object.values(sessions)
           .filter(isOfToday)
           .reduce((sum, { seconds }) => sum + seconds, 0) /
         (minutes * 60);
   const share = Math.min(1, done);
-  return { minutes: Math.floor(share * minutes + 1e-9), share, isDone: done >= 1 };
+  return {
+    minutes: Math.floor(share * minutes + 1e-9),
+    share,
+    isDone: done >= 1,
+    ...(studyId === null ? { answered } : {}),
+  };
 }
 
 /** The item to go to after the given one: the next to be done or, at the end, one left behind. */

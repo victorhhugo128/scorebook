@@ -25,4 +25,6 @@ export interface ScaffoldingSettings {
   showFingering: boolean;
   showChordsAndTips: boolean;
   showHarmonicFunction: boolean;
+  /** Role, scale and position of each chord, spelled out in the chart. */
+  showChordDetails: boolean;
 }

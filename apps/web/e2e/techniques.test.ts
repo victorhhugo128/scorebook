@@ -55,7 +55,7 @@ beforeEach(async () => {
   page = await openPage(app, crashes);
   await page.goto(`${app.url}#/praticar/baixo`);
   await page.locator('.score-measure-wrapper').first().waitFor();
-  await button('Revisar notas').click();
+  await button('Corrigir notas').click();
 });
 
 afterEach(async () => {

@@ -4,6 +4,9 @@ import type { ThemeId, ThemeTokens } from './tokens';
 
 const STORAGE_KEY = 'epart-theme-id';
 
+/** For who never picked one. */
+const DEFAULT_THEME: ThemeId = 'vaporwave-dark';
+
 interface ThemeContextValue {
   theme: ThemeTokens;
   themeId: ThemeId;
@@ -23,12 +26,12 @@ function loadInitialThemeId(): ThemeId {
   } catch {
     // ignore storage errors
   }
-  return 'vaporwave-dark';
+  return DEFAULT_THEME;
 }
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [themeId, setThemeIdState] = useState<ThemeId>(loadInitialThemeId);
-  const theme = THEMES[themeId] ?? THEMES['vaporwave-dark'];
+  const theme = THEMES[themeId] ?? THEMES[DEFAULT_THEME];
 
   useEffect(() => {
     applyThemeToDocument(theme);
@@ -50,7 +53,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         setThemeIdState((curr) => {
           const idx = THEME_LIST.findIndex((t) => t.id === curr);
           const next = THEME_LIST[(idx + 1) % THEME_LIST.length];
-          return next ? next.id : 'vaporwave-dark';
+          return next ? next.id : DEFAULT_THEME;
         });
       },
       themes: THEME_LIST,

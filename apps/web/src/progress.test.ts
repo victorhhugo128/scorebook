@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { validateEpartYaml } from '@epart/core';
+import type { EarRounds } from './ear/ear-data';
 import {
   discardTake,
   EMPTY_PRACTICE,
@@ -12,6 +13,7 @@ import {
 } from './practice-data';
 import {
   idleStudies,
+  practicedDays,
   practiceStreak,
   practiceTimeline,
   precisionHistory,
@@ -73,8 +75,10 @@ describe('practice timeline', () => {
 });
 
 describe('practice streak', () => {
+  const streakOf = (sessions: PracticeData['sessions'], rounds: EarRounds = {}) =>
+    practiceStreak(practicedDays(sessions, rounds, now));
   const streak = (...daysAgo: number[]) =>
-    practiceStreak(byId(...daysAgo.map((d) => session('a', at(d), 60))), now);
+    streakOf(byId(...daysAgo.map((d) => session('a', at(d), 60))));
 
   it('counts days in a row, and waits for the end of today to break', () => {
     expect(streak()).toBe(0);
@@ -84,10 +88,20 @@ describe('practice streak', () => {
     expect(streak(2, 3)).toBe(0);
   });
 
+  it('counts the ear training too', () => {
+    const round = (daysAgo: number, questions = 10) => ({
+      ...{ skill: 'intervals', at: at(daysAgo), seconds: 60, level: 1 },
+      ...{ questions, right: 5, items: {}, mixups: {} },
+    });
+    expect(streakOf({}, { r: round(0) })).toBe(1);
+    expect(streakOf(byId(session('a', at(1), 60)), { r: round(0), s: round(2) })).toBe(3);
+    expect(streakOf({}, { r: round(0, 0) })).toBe(0);
+  });
+
   it('leaves out a day without any practice time, as the charts do', () => {
     const played = session('a', at(1), 60);
-    expect(practiceStreak(byId(session('a', at(0), 0, { maxBpm: 240 }), played), now)).toBe(1);
-    expect(practiceStreak(byId(session('a', at(0), 0, { maxBpm: 240 })), now)).toBe(0);
+    expect(streakOf(byId(session('a', at(0), 0, { maxBpm: 240 }), played))).toBe(1);
+    expect(streakOf(byId(session('a', at(0), 0, { maxBpm: 240 })))).toBe(0);
   });
 });
 

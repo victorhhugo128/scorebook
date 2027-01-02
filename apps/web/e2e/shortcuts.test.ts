@@ -7,8 +7,10 @@ import { fakeAudio } from './fake-audio';
 import {
   bassStudy,
   bpm,
+  chooseAction,
   expectPosition,
   expectStopped,
+  loopField,
   pauseButton,
   playButton,
   position,
@@ -37,10 +39,10 @@ const press = (key: string) => page.keyboard.press(key);
 const settings = async () => ({
   bpm: await bpm(page).inputValue(),
   loop: await button('Loop').getAttribute('aria-pressed'),
-  training: await page.getByTitle('Contagem, subdivisão, rampa de BPM e ritmo').textContent(),
+  training: await page.getByTitle('Contagem, metade ou dobro do tempo, rampa de BPM e ritmo').textContent(),
   mixer: await page.getByTitle('Volume de cada instrumento').textContent(),
 });
-const INITIAL = { bpm: '120', loop: 'true', training: 'TreinoContagem', mixer: 'Mixer' };
+const INITIAL = { bpm: '120', loop: 'true', training: 'AndamentoContagem', mixer: 'Mixer' };
 const expectSettings = (changed: Partial<typeof INITIAL>) =>
   expect.poll(settings, { timeout: 8000 }).toEqual({ ...INITIAL, ...changed });
 
@@ -113,16 +115,16 @@ describe('keyboard shortcuts', () => {
     await press('[');
 
     await press('h');
-    await expectSettings({ training: 'TreinoContagem · ½×' });
+    await expectSettings({ training: 'AndamentoContagem · ½×' });
     await page.getByText('soa a 60').waitFor();
     await press('H');
     await expectSettings({});
     await press('d');
-    await expectSettings({ training: 'TreinoContagem · 2×' });
+    await expectSettings({ training: 'AndamentoContagem · 2×' });
     await page.getByText('soa a 240').waitFor();
     // From one straight to the other
     await press('h');
-    await expectSettings({ training: 'TreinoContagem · ½×' });
+    await expectSettings({ training: 'AndamentoContagem · ½×' });
     await press('d');
     await press('D');
     await expectSettings({});
@@ -131,7 +133,7 @@ describe('keyboard shortcuts', () => {
     await expectSettings({ loop: 'false' });
     await press('L');
     await press('c');
-    await expectSettings({ training: 'Treino' });
+    await expectSettings({ training: 'Andamento' });
     await press('C');
     await press('m');
     await expectSettings({ mixer: 'MixerMudo: Baixo' });
@@ -159,23 +161,23 @@ describe('keyboard shortcuts', () => {
 
   it('are not heard while typing, in lists or with Ctrl and Alt', async () => {
     const typed = 'r h d c l m [ ] a g';
-    await button('Trocar de estudo').click();
-    const search = page.getByLabel('Buscar estudo', { exact: true });
+    await page.getByTitle('Trocar de estudo ou música').click();
+    const search = page.getByLabel('Buscar estudo ou música', { exact: true });
     await search.pressSequentially(typed);
     expect(await search.inputValue()).toBe(typed);
     await press('Escape');
     await search.waitFor({ state: 'detached' });
 
-    await button('Editar com IA').click();
+    await chooseAction(page, 'Editar com IA');
     const request = page.getByRole('complementary', { name: 'Editar com IA' }).getByRole('textbox');
     await request.pressSequentially(typed);
     expect(await request.inputValue()).toBe(typed);
-    await button('Editar com IA').click();
+    await chooseAction(page, 'Editar com IA');
     await request.waitFor({ state: 'hidden' });
 
     await bpm(page).focus();
     for (const key of ['m', 'l', 'Space']) await press(key);
-    await page.getByLabel('Compasso inicial do loop').focus();
+    await (await loopField(page, 'inicial')).focus();
     for (const key of ['m', 'l', 'c']) await press(key);
     await page.getByRole('heading', { name: 'Teste' }).click();
     for (const key of ['Control+m', 'Alt+m', 'Control+Space', 'Alt+Space']) await press(key);
@@ -185,6 +187,19 @@ describe('keyboard shortcuts', () => {
     // Out of the fields, the same key works again
     await press('m');
     await expectSettings({ mixer: 'MixerMudo: Baixo' });
+  });
+
+  it('leave a sign of what is on where there is no room for its name', async () => {
+    const sign = () =>
+      button(/^Andamento/)
+        .locator('.btn-summary')
+        .evaluate((el) => getComputedStyle(el, '::after').content);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    expect(await sign()).toBe('none');
+    await page.setViewportSize({ width: 1024, height: 768 });
+    expect(await sign()).toBe('"1"');
+    await press('h');
+    await expect.poll(sign).toBe('"2"');
   });
 
   it('leave Space to the button in focus, but not the letters', async () => {
@@ -258,7 +273,7 @@ describe('keyboard shortcuts', () => {
   }
 
   it('change the notes under review', async () => {
-    await button('Revisar notas').click();
+    await button('Corrigir notas').click();
     await pick(1, 'Mi · compasso 1');
 
     await pressAndExpect('ArrowUp', 'D2/4@A5 F2@A8 D2@A5 A1@E5');
@@ -276,7 +291,7 @@ describe('keyboard shortcuts', () => {
   });
 
   it('confirm, move, copy and take out the notes under review', async () => {
-    await button('Revisar notas').click();
+    await button('Corrigir notas').click();
     await pick(1, 'Mi · compasso 1');
     await pressAndExpect('ArrowRight', 'D2/4@A5 r/16 E2/8.@A7_ E2/16@A7 D2/8.@A5 A1/4@E5');
     await pressAndExpect('Control+z', NOTES[0]);
@@ -299,7 +314,7 @@ describe('keyboard shortcuts', () => {
   });
 
   it('work as soon as the buttons do, after a change is saved', async () => {
-    await button('Revisar notas').click();
+    await button('Corrigir notas').click();
     await pick(1, 'Mi · compasso 1');
     const answered = await page.evaluate(
       () =>
@@ -323,7 +338,7 @@ describe('keyboard shortcuts', () => {
   });
 
   it('keep the note picked while a change is being undone', async () => {
-    await button('Revisar notas').click();
+    await button('Corrigir notas').click();
     await pick(1, 'Mi · compasso 1');
     await pressAndExpect('ArrowUp', 'D2/4@A5 F2@A8 D2@A5 A1@E5');
     let answer = () => {};
@@ -344,7 +359,7 @@ describe('keyboard shortcuts', () => {
   it('confirm the notes to be checked, one after the other', async () => {
     fs.writeFileSync(file(), STUDY.replace(`"${NOTES[0]}"`, `"${NOTES[0]}", review: [0, 2]`));
     await page.reload();
-    await button('Revisar notas').click();
+    await button('Corrigir notas').click();
     await button('Ir para a dúvida').click();
     await page.getByText('Ré · compasso 1').waitFor();
     await page.getByRole('heading', { name: 'Teste' }).click();

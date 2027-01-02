@@ -1,3 +1,4 @@
+import type { EarRounds } from './ear/ear-data';
 import type { PracticeData, PracticeSession, PracticeTake } from './practice-data';
 import type { StudyEntry } from './types/studies';
 
@@ -100,13 +101,20 @@ export function practiceTimeline(
   return slots;
 }
 
+/** How many days ago there was practice, of the instrument or of the ear. Today is 0. */
+export function practicedDays(
+  sessions: PracticeData['sessions'],
+  earRounds: EarRounds,
+  now: number,
+): ReadonlySet<number> {
+  const played = Object.values(sessions).filter(({ seconds }) => seconds > 0);
+  const trained = Object.values(earRounds).filter(({ questions }) => questions > 0);
+  const times = [...played.map(({ startedAt }) => startedAt), ...trained.map(({ at }) => at)];
+  return new Set(times.map((time) => daysBetween(time, now)));
+}
+
 /** Days in a row with practice. Today only counts once practiced, but does not break it before. */
-export function practiceStreak(sessions: PracticeData['sessions'], now: number): number {
-  const practiced = new Set(
-    Object.values(sessions)
-      .filter(({ seconds }) => seconds > 0)
-      .map(({ startedAt }) => daysBetween(startedAt, now)),
-  );
+export function practiceStreak(practiced: ReadonlySet<number>): number {
   const first = practiced.has(0) ? 0 : 1;
   let day = first;
   while (practiced.has(day)) day += 1;

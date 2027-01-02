@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   MAX_BPM,
   MIN_BPM,
@@ -52,7 +52,6 @@ export interface TransportBarProps {
 const COMP_LABEL: Record<string, string> = {
   rhodes: 'Rhodes',
   acoustic_guitar: 'Violão',
-  none: 'Harmonia',
 };
 
 const TIME_SCALE_OPTIONS: Array<{ value: TimeScaleMultiplier; label: string; title: string }> = [
@@ -94,11 +93,89 @@ const Position: React.FC<{ playback: PlaybackStore; measureCount: number | null;
         measureCount !== null && (
           <>
             <strong>{measureIndex + 1}</strong> / {measureCount}
-            {isPlaying && loops && pass > 1 ? ` · volta ${pass}` : ''}
+            {isPlaying && loops && pass > 1 && (
+              <span key={pass} className="pass-count">{` · volta ${pass}`}</span>
+            )}
           </>
         )
       )}
     </span>
+  );
+};
+
+/** Goes around once each time the loop closes. */
+const LoopIcon: React.FC<{ playback: PlaybackStore }> = ({ playback }) => {
+  const pass = usePlaybackValue(playback, (now) =>
+    now.status === 'playing' ? now.loopIteration : 1,
+  );
+  return (
+    <span key={pass} className={`loop-icon${pass > 1 ? ' is-turning' : ''}`}>
+      <Icon name="loop" />
+    </span>
+  );
+};
+
+interface LoopRangeProps {
+  measures: EpartDocument['measures'];
+  loop: LoopConfig;
+  locked: boolean;
+  onChange: (loop: LoopConfig) => void;
+}
+
+/** What is repeated. With the whole music there is nothing to read in the numbers, so they wait for a click. */
+const LoopRange: React.FC<LoopRangeProps> = ({ measures, loop, locked, onChange }) => {
+  const { startMeasure: start, endMeasure: end } = loop;
+  const isWhole = start <= 0 && end >= measures.length - 1;
+  const [isPicking, setIsPicking] = useState(false);
+
+  if (isWhole && !isPicking) {
+    return (
+      <button
+        type="button"
+        className="btn btn-quiet"
+        disabled={locked}
+        title="Escolher os compassos do loop"
+        onClick={() => setIsPicking(true)}
+      >
+        música toda
+      </button>
+    );
+  }
+
+  const field = (label: string, value: number, pick: (index: number) => Partial<LoopConfig>) => (
+    <select
+      className="field"
+      // Takes the focus of the button that gave way to it
+      autoFocus={isPicking && label === 'Compasso inicial do loop'}
+      value={value}
+      disabled={locked}
+      onChange={(e) => onChange({ ...loop, ...pick(Number(e.target.value)) })}
+      aria-label={label}
+    >
+      {measures.map(({ index, number }) => (
+        <option key={index} value={index}>
+          {number}
+        </option>
+      ))}
+    </select>
+  );
+  return (
+    <div
+      className="transport-loop"
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) setIsPicking(false);
+      }}
+    >
+      {field('Compasso inicial do loop', start, (index) => ({
+        startMeasure: index,
+        endMeasure: Math.max(index, end),
+      }))}
+      <span className="transport-label">a</span>
+      {field('Compasso final do loop', end, (index) => ({
+        startMeasure: Math.min(start, index),
+        endMeasure: index,
+      }))}
+    </div>
   );
 };
 
@@ -143,6 +220,7 @@ export const TransportBar: React.FC<TransportBarProps> = ({
   const status = usePlaybackValue(playback, (now) => now.status);
   const isPlaying = status === 'playing';
 
+  /** Only what this music has. */
   const channels = [
     {
       name:
@@ -151,17 +229,19 @@ export const TransportBar: React.FC<TransportBarProps> = ({
           : (document?.instrumentProfile.label ?? 'Instrumento'),
       level: 'bass',
       mute: 'muteBass',
-      available: true,
     },
-    {
-      name: document ? (COMP_LABEL[document.backing.comp] ?? 'Harmonia') : 'Harmonia',
-      level: 'comp',
-      mute: 'muteComp',
-      available: document?.backing.comp !== 'none',
-    },
-    { name: 'Ritmo', level: 'drums', mute: 'muteDrums', available: true },
+    ...(document && document.backing.comp !== 'none'
+      ? [
+          {
+            name: COMP_LABEL[document.backing.comp] ?? 'Harmonia',
+            level: 'comp',
+            mute: 'muteComp',
+          } as const,
+        ]
+      : []),
+    { name: 'Ritmo', level: 'drums', mute: 'muteDrums' },
     ...(document?.recording
-      ? [{ name: 'Gravação', level: 'recording', mute: 'muteRecording', available: true } as const]
+      ? [{ name: 'Gravação', level: 'recording', mute: 'muteRecording' } as const]
       : []),
   ] as const;
 
@@ -171,19 +251,11 @@ export const TransportBar: React.FC<TransportBarProps> = ({
     timeScale !== 1 && TIME_SCALE_OPTIONS.find((o) => o.value === timeScale)?.label,
     ramp.enabled && `Rampa +${ramp.stepBpm}`,
     RHYTHM_OPTIONS.find((o) => o.value === rhythmMode)?.short,
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  ].filter(Boolean);
   const mutedSummary = channels
-    .filter((c) => c.available && mixer[c.mute])
+    .filter((c) => mixer[c.mute])
     .map((c) => c.name)
     .join(' · ');
-
-  const measureOptions = document?.measures.map((m) => (
-    <option key={m.index} value={m.index}>
-      {m.number}
-    </option>
-  ));
 
   return (
     <footer className="transport-bar" aria-label="Controles de reprodução">
@@ -260,45 +332,16 @@ export const TransportBar: React.FC<TransportBarProps> = ({
             onClick={() => onLoopChange({ ...loop, enabled: !loop.enabled })}
             title="Repetir (tecla L)"
           >
-            <Icon name="loop" />
+            <LoopIcon playback={playback} />
             Loop
           </button>
           {loop.enabled && document && (
-            <>
-              <select
-                className="field"
-                value={loop.startMeasure}
-                disabled={tempoLocked}
-                onChange={(e) => {
-                  const start = Number(e.target.value);
-                  onLoopChange({
-                    ...loop,
-                    startMeasure: start,
-                    endMeasure: Math.max(start, loop.endMeasure),
-                  });
-                }}
-                aria-label="Compasso inicial do loop"
-              >
-                {measureOptions}
-              </select>
-              <span className="transport-label">a</span>
-              <select
-                className="field"
-                value={loop.endMeasure}
-                disabled={tempoLocked}
-                onChange={(e) => {
-                  const end = Number(e.target.value);
-                  onLoopChange({
-                    ...loop,
-                    startMeasure: Math.min(loop.startMeasure, end),
-                    endMeasure: end,
-                  });
-                }}
-                aria-label="Compasso final do loop"
-              >
-                {measureOptions}
-              </select>
-            </>
+            <LoopRange
+              measures={document.measures}
+              loop={loop}
+              locked={tempoLocked}
+              onChange={onLoopChange}
+            />
           )}
         </div>
       </div>
@@ -306,13 +349,17 @@ export const TransportBar: React.FC<TransportBarProps> = ({
       <div className="transport-section is-end">
         <Popover
           side="top"
-          label="Ferramentas de treino"
-          title="Contagem, subdivisão, rampa de BPM e ritmo"
+          label="Andamento"
+          title="Contagem, metade ou dobro do tempo, rampa de BPM e ritmo"
           trigger={
             <>
               <Icon name="metronome" />
-              Treino
-              {trainingSummary && <span className="btn-summary">{trainingSummary}</span>}
+              Andamento
+              {trainingSummary.length > 0 && (
+                <span className="btn-summary" data-count={trainingSummary.length}>
+                  {trainingSummary.join(' · ')}
+                </span>
+              )}
             </>
           }
         >
@@ -324,6 +371,7 @@ export const TransportBar: React.FC<TransportBarProps> = ({
               </span>
               <input
                 type="checkbox"
+                role="switch"
                 checked={countIn}
                 disabled={disabled}
                 onChange={(e) => onCountInChange(e.target.checked)}
@@ -332,10 +380,10 @@ export const TransportBar: React.FC<TransportBarProps> = ({
 
             <div className="settings-row">
               <span>
-                Subdivisão
+                Velocidade
                 <small>Metade ou dobro do tempo</small>
               </span>
-              <div className="segmented-control" role="group" aria-label="Subdivisão">
+              <div className="segmented-control" role="group" aria-label="Velocidade">
                 {TIME_SCALE_OPTIONS.map((opt) => (
                   <button
                     key={opt.value}
@@ -359,6 +407,7 @@ export const TransportBar: React.FC<TransportBarProps> = ({
               </span>
               <input
                 type="checkbox"
+                role="switch"
                 checked={ramp.enabled}
                 disabled={disabled}
                 onChange={(e) => onRampChange({ ...ramp, enabled: e.target.checked })}
@@ -423,7 +472,7 @@ export const TransportBar: React.FC<TransportBarProps> = ({
           }
         >
           <div className="settings-list">
-            {channels.map(({ name, level, mute, available }) => (
+            {channels.map(({ name, level, mute }) => (
               <div key={level} className="mixer-channel">
                 <span>{name}</span>
                 <input
@@ -432,7 +481,6 @@ export const TransportBar: React.FC<TransportBarProps> = ({
                   min={0}
                   max={100}
                   value={Math.round(mixer[level] * 100)}
-                  disabled={!available}
                   onChange={(e) =>
                     onMixerChange({ ...mixer, [level]: Number(e.target.value) / 100, [mute]: false })
                   }
@@ -442,7 +490,6 @@ export const TransportBar: React.FC<TransportBarProps> = ({
                   type="button"
                   className={`btn${mixer[mute] ? ' is-on' : ''}`}
                   aria-pressed={mixer[mute]}
-                  disabled={!available}
                   onClick={() => onMixerChange({ ...mixer, [mute]: !mixer[mute] })}
                   title={level === 'bass' ? `Mutar ${name} (tecla M)` : `Mutar ${name}`}
                 >
@@ -450,9 +497,11 @@ export const TransportBar: React.FC<TransportBarProps> = ({
                 </button>
               </div>
             ))}
-            <button type="button" className="btn" disabled={!onMixerReset} onClick={onMixerReset}>
-              Voltar ao padrão
-            </button>
+            {onMixerReset && (
+              <button type="button" className="btn" onClick={onMixerReset}>
+                Voltar ao padrão
+              </button>
+            )}
             <SoundStatus playback={playback} />
           </div>
         </Popover>
@@ -461,7 +510,7 @@ export const TransportBar: React.FC<TransportBarProps> = ({
           side="top"
           label="Atalhos de teclado"
           title="Atalhos de teclado"
-          buttonClassName="btn btn-quiet btn-icon"
+          buttonClassName="btn btn-quiet btn-icon is-for-keyboard"
           trigger={<Icon name="keyboard" />}
         >
           <dl className="shortcut-list">

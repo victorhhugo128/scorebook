@@ -8,6 +8,8 @@ import {
   bpm,
   expectPosition,
   expectStopped,
+  loopField,
+  loopRange,
   pauseButton,
   playButton,
   position,
@@ -39,7 +41,6 @@ afterAll(() => app?.stop());
 const studyFile = (id: string) => path.join(app.dataDir, 'studies', `${id}.epart.yaml`);
 const button = (name: string | RegExp) => page.getByRole('button', { name, exact: true });
 const link = (name: string) => page.getByRole('link', { name, exact: true });
-const loopStart = () => page.getByLabel('Compasso inicial do loop');
 const frets = () => page.locator('.score-card .vf-tabnote text').allTextContents();
 
 /** The title, the score and the player all have to be of the same study. */
@@ -77,12 +78,13 @@ describe('changing studies', () => {
     await page.goBack();
     await expectFirst();
 
-    await button('Trocar de estudo').click();
-    const list = page.getByRole('dialog', { name: 'Trocar de estudo' });
-    // The songs are in a list of their own
+    await page.getByTitle('Trocar de estudo ou música').click();
+    const list = page.getByRole('dialog', { name: 'Trocar de estudo ou música' });
     expect(await list.locator('.study-card-title').allTextContents()).toEqual([
       'Primeiro',
       'Segundo',
+      'Canção',
+      'Outra canção',
     ]);
     await list.getByRole('link', { name: /^Segundo/ }).click();
     await expectSecond();
@@ -92,18 +94,54 @@ describe('changing studies', () => {
       window.location.hash = '#/praticar/a';
     });
     await expectFirst();
-    // One that does not exist leads to the last one open
+  });
+
+  it('says so when the address leads to no study, and keeps the last one', async () => {
+    await page.keyboard.press('Shift+Space');
+    await pauseButton(page).waitFor();
     await page.evaluate(() => {
       window.location.hash = '#/praticar/nenhum';
     });
-    await expect.poll(() => new URL(page.url()).hash, { timeout: 8000 }).toBe('#/praticar/a');
+    await page.getByRole('heading', { name: 'Estudo não encontrado' }).waitFor();
+    expect(await page.title()).toBe('Não encontrado · e-partitura');
+    expect(await page.locator('.transport-bar').count()).toBe(0);
+    await page.evaluate(() => {
+      window.location.hash = '#/praticar/repertorio%2Fnenhuma';
+    });
+    await page.getByRole('heading', { name: 'Música não encontrada' }).waitFor();
+    await link('Praticar').click();
     await expectFirst();
+    await playButton(page).waitFor();
+
+    await page.goto(`${app.url}#/praticar/nenhum`);
+    await link('Abrir a Biblioteca').click();
+    await page.getByRole('heading', { name: 'Biblioteca' }).waitFor();
+  });
+
+  it('names the tab of the browser after the page, or after what is open', async () => {
+    const expectTitle = (name: string) =>
+      expect.poll(() => page.title(), { timeout: 8000 }).toBe(`${name} · e-partitura`);
+    await expectTitle('Primeiro');
+    await link('Próximo estudo: Segundo').click();
+    await expectTitle('Segundo');
+    for (const name of ['Hoje', 'Repertório', 'Toque Livre']) {
+      await link(name).click();
+      await expectTitle(name);
+    }
+    await link('Praticar').click();
+    await expectTitle('Segundo');
   });
 
   it('goes through the songs apart from the studies', async () => {
     await link('Repertório').click();
     await page.getByRole('link', { name: /^Canção/ }).click();
     await expectOpen('Canção', ['5', '8', '5', '8'], '90');
+    // In the list, what is open comes first
+    await page.getByTitle('Trocar de estudo ou música').click();
+    const list = page.getByRole('dialog', { name: 'Trocar de estudo ou música' });
+    expect(await list.getByRole('heading').allTextContents()).toEqual(['Músicas', 'Estudos']);
+    await page.keyboard.press('Escape');
+    await list.waitFor({ state: 'detached' });
     expect(await button('Música anterior').isDisabled()).toBe(true);
     await link('Próxima música: Outra canção').click();
     await expectOpen('Outra canção', ['3'], '80');
@@ -140,26 +178,31 @@ describe('changing studies', () => {
 
   it('keeps the tempo, the loop and the mixer of each one', async () => {
     await bpm(page).fill('85');
-    await loopStart().selectOption({ label: '2' });
+    await (await loopField(page, 'inicial')).selectOption({ label: '2' });
     await button('Mixer').click();
+    const mixer = page.getByRole('dialog', { name: 'Mixer' });
+    // It has neither a harmony nor anything to put back yet
+    expect(await mixer.getByRole('slider').count()).toBe(2);
+    expect(await mixer.getByText('Voltar ao padrão').count()).toBe(0);
     await page.getByTitle('Mutar Ritmo').click();
+    await mixer.getByText('Voltar ao padrão').waitFor();
     await page.keyboard.press('Escape');
     await link('Próximo estudo: Segundo').click();
     await expectSecond();
-    expect(await loopStart().inputValue()).toBe('0');
+    expect(await loopRange(page)).toBe('música toda');
     await button('Mixer').waitFor();
 
     await link('Estudo anterior: Primeiro').click();
     await expectFirst('85');
-    expect(await loopStart().inputValue()).toBe('1');
+    expect(await loopRange(page)).toEqual(['1', '2']);
     await button('Mixer Mudo: Ritmo').waitFor();
     // It waits where its loop begins
     await expectPosition(page, '2 / 3');
   });
 
   it('keeps the review and the subdivision, which are not of one study', async () => {
-    await button('Revisar notas').click();
-    const review = page.getByRole('region', { name: 'Revisar notas' });
+    await button('Corrigir notas').click();
+    const review = page.getByRole('region', { name: 'Corrigir notas' });
     await review.waitFor();
     await page.keyboard.press('h');
     await page.getByText('soa a 50').waitFor();
@@ -178,22 +221,22 @@ describe('changing studies', () => {
       await page.evaluate((hash) => (window.location.hash = hash), `#/praticar/${id}`);
       await page.getByRole('heading', { name: title, exact: true, level: 1 }).waitFor();
     };
-    const loopEnd = page.getByLabel('Compasso final do loop');
     await link('Biblioteca').click();
     for (const title of [/^Curto/, /^Longo/]) await page.getByRole('link', { name: title }).waitFor();
     await open('curto', 'Curto');
-    await loopStart().selectOption({ label: '2' });
-    await loopEnd.selectOption({ label: '3' });
+    await (await loopField(page, 'inicial')).selectOption({ label: '2' });
+    await (await loopField(page, 'final')).selectOption({ label: '3' });
 
     /** Opens the long one and selects its last note. */
     const pickLast = async () => {
       await open('longo', 'Longo');
       await expectPosition(page, '1 / 6');
       await expect.poll(frets, { timeout: 8000 }).toEqual(Array.from({ length: 6 }, () => '5'));
-      const review = page.getByRole('region', { name: 'Revisar notas' });
-      if (!(await review.isVisible())) await button('Revisar notas').click();
+      const review = page.getByRole('region', { name: 'Corrigir notas' });
+      if (!(await review.isVisible())) await button('Corrigir notas').click();
       const head = page.locator('.score-card [data-measure="5"] .vf-notehead');
-      await head.scrollIntoViewIfNeeded();
+      // In the middle, as the neck covers the bottom of the page
+      await head.evaluate((el) => el.scrollIntoView({ block: 'center' }));
       const box = (await head.boundingBox())!;
       await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
       await review.getByText('Lá · compasso 6').waitFor();
@@ -212,15 +255,15 @@ describe('changing studies', () => {
     await pauseButton(page).click();
     await open('curto', 'Curto');
     await expectPosition(page, '2 / 8');
-    expect([await loopStart().inputValue(), await loopEnd.inputValue()]).toEqual(['1', '2']);
+    expect(await loopRange(page)).toEqual(['1', '2']);
     // It is what was saved too
     await page.reload();
     await expectPosition(page, '2 / 8');
-    expect([await loopStart().inputValue(), await loopEnd.inputValue()]).toEqual(['1', '2']);
+    expect(await loopRange(page)).toEqual(['1', '2']);
   });
 
   it('pauses in the other pages, and comes back to the same place', async () => {
-    await button('Revisar notas').click();
+    await button('Corrigir notas').click();
     await button('Tocar').click();
     await expectPosition(page, /^2 \/ 3/);
     await link('Biblioteca').click();
@@ -229,7 +272,7 @@ describe('changing studies', () => {
     await playButton(page).waitFor();
     expect(await stopButton(page).isDisabled()).toBe(false);
     expect(await position(page).textContent()).toMatch(/^[23] \/ 3/);
-    await page.getByRole('region', { name: 'Revisar notas' }).waitFor();
+    await page.getByRole('region', { name: 'Corrigir notas' }).waitFor();
     // What was played counts as practice
     await page.locator('.workspace-main').getByText(/^Praticado hoje/).waitFor();
   });

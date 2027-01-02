@@ -4,7 +4,7 @@ import type { Page } from 'playwright-core';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { PracticeData, PracticeSession, PracticeTake } from '../src/practice-data';
 import { openPage, startApp, type TestApp } from './app';
-import { bassStudy, bpm, expectPosition, pauseButton, playButton } from './player';
+import { bassStudy, bpm, expectPosition, loopRange, pauseButton, playButton } from './player';
 
 const NOTES = Array.from({ length: 6 }, () => 'D2/2@A5 E2@A7');
 const DAY = 86_400_000;
@@ -96,24 +96,19 @@ async function openToday(): Promise<void> {
 
 const focused = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
 
-const loop = async () => {
-  const ends = ['Compasso inicial do loop', 'Compasso final do loop'];
-  return Promise.all(ends.map((name) => page.getByLabel(name, { exact: true }).inputValue()));
-};
-const expectLoop = (ends: [string, string]) => expect.poll(loop, { timeout: 8000 }).toEqual(ends);
+const expectLoop = (ends: [string, string] | 'música toda') =>
+  expect.poll(() => loopRange(page), { timeout: 8000 }).toEqual(ends);
 
 describe('the plan of the day', () => {
-  it('says what to practice and why, and is the first page of the menu', async () => {
-    // The app still opens where the music is
+  it('says what to practice and why, and is where the app opens', async () => {
     await page.goto(app.url);
-    await page.locator('.score-measure-wrapper').first().waitFor();
-    expect(await page.locator('.topbar-nav a').first().textContent()).toBe('Hoje');
-    await link('Hoje').click();
     await expectPlan(WHOLE_PLAN);
+    expect(await page.locator('.topbar-nav a').first().textContent()).toBe('Hoje');
+    expect(await link('Hoje').getAttribute('aria-current')).toBe('page');
     expect(await card('Trecho fraco').textContent()).toContain(
       'Compassos 3 a 4 · 2 compassos com erros · Avaliado há 3 dias',
     );
-    expect(await card('Música').textContent()).toContain('Para revisar · Praticado há 3 dias');
+    expect(await card('Música').textContent()).toContain('Para relembrar · Praticado há 3 dias');
     expect(await card('Música').textContent()).toContain('0 de 6 min');
     await button('Começar: Rodada do dia').click();
     await page.getByRole('heading', { name: 'Ouvido', level: 1 }).waitFor();
@@ -140,7 +135,7 @@ describe('the plan of the day', () => {
     await link('Hoje').click();
     await button('Começar: Velha').click();
     await page.getByRole('heading', { name: 'Velha' }).waitFor();
-    await expectLoop(['0', '5']);
+    await expectLoop('música toda');
     await expectPosition(page, '1 / 6');
     await page.goBack();
     await button('Continuar: Escala').click();
@@ -156,7 +151,7 @@ describe('the plan of the day', () => {
     });
     await page.goto(`${app.url}#/praticar/livre`);
     await page.getByRole('heading', { name: 'Livre' }).waitFor();
-    await expectLoop(['0', '5']);
+    await expectLoop('música toda');
     await page.goto(`${app.url}#/praticar/escala`);
     await expectLoop(['0', '1']);
   });
@@ -181,15 +176,40 @@ describe('the plan of the day', () => {
     await playButton(page).click();
     await pauseButton(page).waitFor();
     await expectPosition(page, /volta 2/);
+    await page.locator('.loop-icon.is-turning').waitFor();
     await link('Hoje').click();
     await expect.poll(() => card('Música').textContent()).toContain('Concluído · 6 min');
     expect(await page.getByRole('status').allTextContents()).toContain(
-      '20 min de prática · 1 de 4 concluídos',
+      '6 de 20 min · 1 de 4 concluídos',
     );
+    // What comes next stands out, and not what is done
+    expect(await page.locator('.plan-card.is-next').textContent()).toContain('Rodada do dia');
     // Opening it again the same day, it is still the same plan
     await page.reload();
     await expectPlan(WHOLE_PLAN);
     await expect.poll(() => card('Música').textContent()).toContain('Concluído');
+  });
+
+  it('tells how many questions were answered, and offers another round', async () => {
+    const round = { skill: 'intervals', seconds: 60, level: 1, right: 5, items: {}, mixups: {} };
+    const write = (questions: number) =>
+      fs.writeFileSync(
+        path.join(app.dataDir, 'ear.json'),
+        JSON.stringify({ version: 1, rounds: { r: { ...round, at: today() + 1000, questions } } }),
+      );
+    try {
+      write(4);
+      await openToday();
+      await expect.poll(() => card('Ouvido').textContent()).toContain('4 perguntas respondidas');
+      await button('Continuar: Rodada do dia').waitFor();
+      write(10);
+      await page.reload();
+      await expect.poll(() => card('Ouvido').textContent()).toContain('10 perguntas respondidas');
+      await button('Fazer outra rodada: Rodada do dia').click();
+      await page.getByRole('heading', { name: 'Treino de ouvido', level: 1 }).waitFor();
+    } finally {
+      fs.rmSync(path.join(app.dataDir, 'ear.json'), { force: true });
+    }
   });
 
   it('swaps a suggestion only for today', async () => {
@@ -261,13 +281,18 @@ describe('the strip of the plan', () => {
     await expect.poll(stripText).toBe('Plano do dia · Trecho fraco · 4 de 5 min');
     await playButton(page).click();
     await expect.poll(stripText, { timeout: 15_000 }).toContain('5 min concluídos');
+    const animation = () =>
+      strip().locator('.plan-done .icon').evaluate((el) => getComputedStyle(el).animationName);
+    expect(await animation()).toBe('pop');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    expect(await animation()).toBe('none');
     expect(await pauseButton(page).isVisible()).toBe(true);
 
     await button('Próximo').click();
     await page.getByRole('heading', { name: 'Velha' }).waitFor();
     await playButton(page).waitFor();
     await expect.poll(stripText).toBe('Plano do dia · Música · 0 de 6 min');
-    await expectLoop(['0', '5']);
+    await expectLoop('música toda');
     await button('Próximo').click();
     await page.getByRole('heading', { name: 'Livre' }).waitFor();
     await expect.poll(stripText).toBe('Plano do dia · Retomar · 0 de 4 min');
@@ -306,7 +331,7 @@ describe('the strip of the plan', () => {
     for (const part of ['Ouvido', 'Música', 'Retomar']) await button(part).click();
     await expectPlan(['Trecho fraco: Escala']);
     await expect.poll(() => page.getByRole('status').allTextContents()).toContain('Plano do dia concluído');
-    await button('Continuar: Escala').click();
+    await button('Praticar mais: Escala').click();
     await expect.poll(stripText).toContain('Tudo concluído por hoje');
     expect(await button('Próximo').count()).toBe(0);
   });

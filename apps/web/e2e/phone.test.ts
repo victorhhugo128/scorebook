@@ -96,8 +96,23 @@ describe('on a phone', () => {
   it('keeps the actions of the study on the screen', async () => {
     const main = page.locator('.workspace-main');
     expect(await main.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
-    for (const name of ['Avaliar', 'Exportar PDF', 'Revisar notas', 'Mais ações']) {
+    for (const name of ['Avaliar', 'Corrigir notas', 'Mais ações']) {
       const box = await page.getByRole('button', { name, exact: true }).boundingBox();
+      expect(box!.x, name).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width, name).toBeLessThanOrEqual(375);
+    }
+    // All in one line, which leaves the room for the score
+    const middles = await page
+      .locator('.page-header-actions .btn:visible')
+      .evaluateAll((all) =>
+        all.map((el) => el.getBoundingClientRect()).map(({ y, height }) => Math.round(y + height / 2)),
+      );
+    expect(middles.length).toBeGreaterThan(4);
+    expect(new Set(middles).size).toBe(1);
+    await page.getByRole('button', { name: 'Mais ações', exact: true }).click();
+    const menu = page.getByRole('dialog', { name: 'Mais ações' });
+    for (const name of ['Exportar PDF', 'Editar com IA']) {
+      const box = await menu.getByRole('button', { name, exact: true }).boundingBox();
       expect(box!.x, name).toBeGreaterThanOrEqual(0);
       expect(box!.x + box!.width, name).toBeLessThanOrEqual(375);
     }

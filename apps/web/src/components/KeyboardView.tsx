@@ -7,11 +7,13 @@ import {
   type ResolvedTone,
 } from '@epart/core';
 import { usePlaybackValue } from '../hooks/usePlaybackValue';
+import { ROLE_LABELS, rolesInPiece } from '../instrument-legend';
 import { notesAgainst } from '../piano-notes';
 import { activeChordIn, type PlaybackStore } from '../playback-store';
-import { getIntervalColor, PIANO_KEY_COLORS, useTheme } from '../theme';
+import { getChordToneText, getIntervalColor, PIANO_KEY_COLORS, useTheme } from '../theme';
 import type { ScaffoldingSettings } from '../types/studies';
 import { ChordHeadline } from './ChordHeadline';
+import { InstrumentPanel, type LegendItem } from './InstrumentPanel';
 
 export interface KeyboardViewProps {
   document: EpartDocument;
@@ -112,11 +114,7 @@ export const KeyboardView: React.FC<KeyboardViewProps> = ({
                 x={cx}
                 y={markerY + 2.8}
                 textAnchor="middle"
-                fill={
-                  chordNote.role === 'root' || theme.mode === 'light'
-                    ? theme.intervals.noteTextLight
-                    : theme.intervals.noteTextDark
-                }
+                fill={getChordToneText(theme, chordNote.role)}
                 fontFamily="JetBrains Mono, monospace"
                 fontSize="8"
                 fontWeight="700"
@@ -159,49 +157,43 @@ export const KeyboardView: React.FC<KeyboardViewProps> = ({
     );
   };
 
-  const legend = [
-    ['Mão direita', theme.intervals.active],
-    ['Mão esquerda', leftColor],
-    ['Tônica', theme.intervals.root],
-    ['3ª', theme.intervals.third],
-    ['5ª', theme.intervals.fifth],
-    ['7ª', theme.intervals.seventh],
-    ['Escala', theme.intervals.scale],
+  const hasChords = document.measures.some((measure) => measure.chords.length > 0);
+  const hasRight = document.measures.some((measure) => measure.events.length > 0);
+  const hasLeft = document.measures.some((measure) => measure.leftEvents?.length);
+  const roles = useMemo(
+    () => rolesInPiece(document, (chord) => notesAgainst(chord).map(({ role }) => role)),
+    [document],
+  );
+  const legend: LegendItem[] = [
+    ...(hasRight || activeEvent ? [{ label: 'Mão direita', color: theme.intervals.active }] : []),
+    ...(hasLeft ? [{ label: 'Mão esquerda', color: leftColor }] : []),
+    ...roles.map((role) => ({ label: ROLE_LABELS[role], color: getIntervalColor(theme, role) })),
   ];
 
   return (
-    <section className="panel-card" aria-label="Teclado">
-      <div className="panel-card-header">
-        <ChordHeadline
-          chord={activeChord}
-          nextChord={nextChord?.symbol !== activeChord?.symbol ? nextChord : undefined}
-          showFunction={scaffolding.showHarmonicFunction}
-        />
-      </div>
-      <div className="fretboard-body">
-        <div className="fretboard-svg-wrap">
-          <svg
-            viewBox={`0 0 ${VIEW_WIDTH} ${TOP + WHITE_HEIGHT + 20}`}
-            width="100%"
-            style={{ display: 'block', minWidth: 740 }}
-            role="img"
-            aria-label="Teclado de piano"
-          >
-            {keys.filter((key) => !key.isBlack).map(renderKey)}
-            {keys.filter((key) => key.isBlack).map(renderKey)}
-          </svg>
-        </div>
-        <div className="fretboard-legend">
-          <div className="legend-items">
-            {legend.map(([label, color]) => (
-              <span key={label} className="legend-item">
-                <span className="legend-swatch" style={{ background: color }} />
-                {label}
-              </span>
-            ))}
-          </div>
-        </div>
-      </div>
-    </section>
+    <InstrumentPanel
+      label="Teclado"
+      headline={
+        hasChords ? (
+          <ChordHeadline
+            chord={activeChord}
+            nextChord={nextChord?.symbol !== activeChord?.symbol ? nextChord : undefined}
+            showFunction={scaffolding.showHarmonicFunction}
+          />
+        ) : undefined
+      }
+      legend={legend}
+    >
+      <svg
+        viewBox={`0 0 ${VIEW_WIDTH} ${TOP + WHITE_HEIGHT + 20}`}
+        width="100%"
+        style={{ display: 'block', minWidth: 740, maxHeight: 'var(--neck-height, none)' }}
+        role="img"
+        aria-label="Teclado de piano"
+      >
+        {keys.filter((key) => !key.isBlack).map(renderKey)}
+        {keys.filter((key) => key.isBlack).map(renderKey)}
+      </svg>
+    </InstrumentPanel>
   );
 };

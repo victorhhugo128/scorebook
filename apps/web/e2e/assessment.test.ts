@@ -4,7 +4,7 @@ import type { Page } from 'playwright-core';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { openPage, startApp, type TestApp } from './app';
 import { fakeAudio } from './fake-audio';
-import { bpm, expectPosition, pauseButton, playButton } from './player';
+import { bpm, expectPosition, loopField, pauseButton, playButton } from './player';
 
 const STUDY = `title: "Teste"
 mode: study
@@ -71,7 +71,7 @@ describe('assessment', () => {
     expect(delay).toBeGreaterThan(130);
     expect(delay).toBeLessThan(220);
 
-    await loopEnd().selectOption({ value: '1' });
+    await (await loopField(page, 'final')).selectOption({ value: '1' });
     await playAfter('Começar avaliação', 'mistakes');
     // Tempo and loop belong to the take while it is played
     expect(await loopEnd().isDisabled()).toBe(true);
@@ -83,6 +83,10 @@ describe('assessment', () => {
     expect(await page.locator('#transport-bpm').inputValue()).toBe('160');
 
     expect(await score().textContent()).toBe('75%');
+    // What is seen counts up to it
+    const counted = () =>
+      score().evaluate((el) => [getComputedStyle(el, '::after').animationName, el.style.cssText]);
+    expect(await counted()).toEqual(['count', '--counted: 75;']);
     const heads = (verdict: string) =>
       page.locator(`.vf-stavenote[data-verdict="${verdict}"]`).count();
     expect([await heads('right'), await heads('wrong')]).toEqual([6, 2]);
@@ -101,11 +105,11 @@ describe('assessment', () => {
   it('trains the weak measure up to its tempo and puts everything back', async () => {
     await openAssessment();
     await page.locator('#transport-bpm').fill('200');
-    await loopEnd().selectOption({ value: '0' });
+    await (await loopField(page, 'final')).selectOption({ value: '0' });
     await playAfter('Começar avaliação', 'mistakes');
     await score().waitFor();
     // The training will use only the first measure
-    await loopEnd().selectOption({ value: '1' });
+    await (await loopField(page, 'final')).selectOption({ value: '1' });
 
     await playAfter('Treinar o que errei', 'right');
     const bpms: number[] = [];
@@ -130,7 +134,7 @@ describe('assessment', () => {
   it('does not play between the passes of a training, but can be stopped in one', async () => {
     await openAssessment();
     await bpm(page).fill('160');
-    await loopEnd().selectOption({ value: '0' });
+    await (await loopField(page, 'final')).selectOption({ value: '0' });
     await playAfter('Começar avaliação', 'mistakes');
     await score().waitFor();
     await playAfter('Treinar o que errei', 'right');
@@ -156,7 +160,7 @@ describe('assessment', () => {
 
   it('waits with the training when the input is lost, and goes on once it is back', async () => {
     await openAssessment();
-    await loopEnd().selectOption({ value: '0' });
+    await (await loopField(page, 'final')).selectOption({ value: '0' });
     await playAfter('Começar avaliação', 'mistakes');
     await score().waitFor();
     await playAfter('Treinar o que errei', 'right');
@@ -173,7 +177,7 @@ describe('assessment', () => {
   it('goes on with a paused training by the key of the assessment', async () => {
     await openAssessment();
     await bpm(page).fill('200');
-    await loopEnd().selectOption({ value: '0' });
+    await (await loopField(page, 'final')).selectOption({ value: '0' });
     await playAfter('Começar avaliação', 'mistakes');
     await score().waitFor();
     await button('Treinar o que errei').click();
@@ -191,7 +195,7 @@ describe('assessment', () => {
 
   it('leaves the music playing when it closes after the result', async () => {
     await openAssessment();
-    await loopEnd().selectOption({ value: '0' });
+    await (await loopField(page, 'final')).selectOption({ value: '0' });
     await playAfter('Começar avaliação', 'right');
     await score().waitFor();
     await playButton(page).click();
@@ -216,6 +220,21 @@ describe('assessment', () => {
     expect(await loudness(1500)).toBeLessThan(0.01);
   });
 
+  it('gives its tips until the first take, and then only when asked', async () => {
+    await openAssessment();
+    const tips = page.getByText('O app não devolve o som do seu baixo');
+    await tips.waitFor();
+    await (await loopField(page, 'final')).selectOption({ value: '1' });
+    await playAfter('Começar avaliação', 'right');
+    await score().waitFor();
+    await page.reload();
+    await button('Avaliar').click();
+    await button('Começar avaliação').waitFor();
+    expect(await tips.count()).toBe(0);
+    await button('Dicas para avaliar').click();
+    await tips.waitFor();
+  });
+
   it('stops listening when it closes', async () => {
     await openAssessment();
     const captured = () => page.evaluate(() => window.e2e.captured);
@@ -232,7 +251,7 @@ describe('assessment', () => {
     await page.getByTitle('Entrada, atraso e tolerância').click();
     await field('Atraso do som em milissegundos').fill('80');
     await page.keyboard.press('Escape');
-    await loopEnd().selectOption({ value: '1' });
+    await (await loopField(page, 'final')).selectOption({ value: '1' });
     await playAfter('Começar avaliação', 'right');
     await score().waitFor();
     expect(await score().textContent()).toBe('0%');
@@ -305,7 +324,7 @@ describe('assessment', () => {
 
   it('is not offered for other instruments', async () => {
     await openStudy('guitarra');
-    await button('Exportar PDF').waitFor();
+    await button('Mais ações').waitFor();
     expect(await button('Avaliar').count()).toBe(0);
   });
 });
