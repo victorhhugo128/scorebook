@@ -3,6 +3,7 @@ import type { EpartDocument } from '@epart/core';
 import { EarPage } from './components/ear/EarPage';
 import { LibraryPage } from './components/LibraryPage';
 import { LiveLabPage } from './components/LiveLabPage';
+import { PlanStrip } from './components/PlanStrip';
 import { PracticePage } from './components/PracticePage';
 import { PrintSheet, type PrintJob } from './components/PrintSheet';
 import { PracticeLogger } from './components/PracticeLogger';
@@ -11,6 +12,7 @@ import { RecordingForm } from './components/RecordingForm';
 import { RepertoirePage } from './components/RepertoirePage';
 import { StudyChat } from './components/StudyChat';
 import { StudyGenerator } from './components/StudyGenerator';
+import { TodayPage } from './components/TodayPage';
 import { ChangeToast, TopBar, UndoToast } from './components/TopBar';
 import { TransportBar } from './components/TransportBar';
 import { useAiEffort } from './hooks/useAiEffort';
@@ -22,7 +24,9 @@ import { useProgress } from './hooks/useProgress';
 import { useRoute } from './hooks/useRoute';
 import { useScaffolding } from './hooks/useScaffolding';
 import { useStudies, type DeletedStudy } from './hooks/useStudies';
+import { useStretch } from './hooks/useStretch';
 import { useStudyTools } from './hooks/useStudyTools';
+import type { PlanItem } from './day-plan';
 import { uniqueTitle } from './live-lab';
 import { shortcutLabels } from './player-shortcuts';
 import { clearChoices, favoriteIds, toggleFavorite } from './practice-data';
@@ -65,6 +69,8 @@ export function App() {
   const [fileError, setFileError] = useState<string | null>(null);
   const [songNotice, setSongNotice] = useState<string | null>(null);
   const [printJob, setPrintJob] = useState<PrintJob | null>(null);
+  /** The study opened from the plan of the day, until another one is. */
+  const [plannedId, setPlannedId] = useState<string | null>(null);
   const practice = usePractice();
   const favorites = useMemo(() => favoriteIds(practice), [practice]);
   /** Study to go back to if its deletion is undone. */
@@ -112,6 +118,10 @@ export function App() {
 
   useEffect(() => setFileError(null), [route.page, selectedId]);
 
+  useEffect(() => {
+    setPlannedId((planned) => (planned === selectedId ? planned : null));
+  }, [selectedId]);
+
   const activeDocument = isLabMode
     ? lab.document
     : selectedEntry?.validation.valid
@@ -144,6 +154,17 @@ export function App() {
     reviewOpen,
     onReviewOpenChange: setReviewOpen,
   });
+
+  const setStretch = useStretch(isLabMode ? null : selectedId, activeDocument, playback);
+  const openPlanItem = ({ studyId, range }: PlanItem) => {
+    if (studyId === null) {
+      navigate({ page: 'ear' });
+      return;
+    }
+    setStretch(studyId, range ?? null);
+    setPlannedId(studyId);
+    navigate({ page: 'practice', studyId });
+  };
 
   // Without a transport bar to stop it, nothing may keep sounding
   const { pause } = playback;
@@ -259,6 +280,8 @@ export function App() {
         )}
 
         <div className="studio-page">
+          {route.page === 'today' && <TodayPage studies={studies} onOpen={openPlanItem} />}
+
           {/* Stays mounted, to keep its filters and a study the AI may still be writing */}
           <LibraryPage
             active={isLibrary}
@@ -334,6 +357,17 @@ export function App() {
             <PracticePage
               entry={selectedEntry}
               siblings={siblings}
+              planStrip={
+                plannedId !== null &&
+                plannedId === selectedId && (
+                  <PlanStrip
+                    studies={studies}
+                    studyId={plannedId}
+                    onOpen={openPlanItem}
+                    onClose={() => setPlannedId(null)}
+                  />
+                )
+              }
               tools={tools}
               playback={playback}
               scaffolding={scaffolding}

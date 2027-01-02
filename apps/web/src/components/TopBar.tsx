@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { InstrumentProfile } from '@epart/core';
 import type { DeletedStudy } from '../hooks/useStudies';
 import { routeHref, type Route } from '../routes';
@@ -44,8 +44,21 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleScaffolding,
 }) => {
   const { themeId, setThemeId, themes } = useTheme();
+  const navRef = useRef<HTMLElement | null>(null);
+
+  // The menu is wider than a phone: the open page may be one of those out of sight. Only the menu
+  // moves: `scrollIntoView` would also bring the top of the page back
+  useEffect(() => {
+    const nav = navRef.current;
+    const link = nav?.querySelector('[aria-current="page"]');
+    if (!nav || !link) return;
+    const shown = nav.getBoundingClientRect();
+    const { left, width } = link.getBoundingClientRect();
+    nav.scrollLeft += left + width / 2 - (shown.left + shown.width / 2);
+  }, [page]);
 
   const pages: Array<{ route: Route; label: string }> = [
+    { route: { page: 'today' }, label: 'Hoje' },
     { route: { page: 'library' }, label: 'Biblioteca' },
     { route: { page: 'repertoire' }, label: 'Repertório' },
     { route: { page: 'practice', studyId }, label: 'Praticar' },
@@ -63,7 +76,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         <span className="brand-title">e-partitura</span>
       </div>
 
-      <nav className="topbar-nav" aria-label="Páginas">
+      <nav className="topbar-nav" aria-label="Páginas" ref={navRef}>
         {pages.map(({ route, label }) => (
           <a
             key={route.page}

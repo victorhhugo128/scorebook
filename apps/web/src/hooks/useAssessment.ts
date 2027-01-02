@@ -10,7 +10,7 @@ import {
 } from '../assessment/audio-input';
 import { adoptDelays, delayKey, hasDelay, measureDelay, type Delays } from '../assessment/calibration';
 import { NoteListener, type HeardNote } from '../assessment/listener';
-import { buildReport, type TakeReport } from '../assessment/report';
+import { buildReport, weakMeasures, type TakeReport } from '../assessment/report';
 import { expectedNotes, musicSpan, scoreNotes, type MeasureNotes } from '../assessment/score-notes';
 import {
   afterPass,
@@ -21,7 +21,7 @@ import {
 import type { LoopConfig, ScheduledMeasure } from '../audio/AudioEngine';
 import { soundingBpm } from '../audio/tempo';
 import { createLiveValue, type LiveValue } from '../live-value';
-import { discardTake, newId, recordTake } from '../practice-data';
+import { discardTake, MAX_WEAK, newId, recordTake } from '../practice-data';
 import { practiceStore } from '../practice-store';
 import type { UsePlaybackReturn } from './usePlayback';
 import { usePractice } from './usePractice';
@@ -461,6 +461,9 @@ export function useAssessment(
         ...result.counts,
         extras: result.extras,
         ...(result.bias === null ? {} : { bias: Math.round(result.bias * 1000) }),
+        weak: weakMeasures(result)
+          .slice(0, MAX_WEAK)
+          .map((m) => m.measureIndex),
       }),
     );
   };

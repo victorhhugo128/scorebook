@@ -1,5 +1,6 @@
 /** The pages of the studio. They live in the URL hash, so the static build needs no server rules. */
 export type Route =
+  | { page: 'today' }
   | { page: 'library' }
   /** `studyId` is null when the address does not name a study. */
   | { page: 'practice'; studyId: string | null }
@@ -10,6 +11,7 @@ export type Route =
 
 export function parseRoute(hash: string): Route {
   const [page, ...rest] = hash.replace(/^#?\/?/, '').split('/');
+  if (page === 'hoje') return { page: 'today' };
   if (page === 'biblioteca') return { page: 'library' };
   if (page === 'repertorio') return { page: 'repertoire' };
   if (page === 'toque-livre') return { page: 'live-lab' };
@@ -26,6 +28,8 @@ export function parseRoute(hash: string): Route {
 
 export function routeHref(route: Route): string {
   switch (route.page) {
+    case 'today':
+      return '#/hoje';
     case 'library':
       return '#/biblioteca';
     case 'repertoire':

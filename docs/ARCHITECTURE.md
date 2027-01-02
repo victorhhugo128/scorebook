@@ -265,17 +265,19 @@ Detalhes-chave do `AudioEngine.ts`:
 
 ### 5.4. Páginas e Componentes de Interface
 
-As páginas ficam no *hash* do endereço (`src/routes.ts` e `src/hooks/useRoute.ts`), o que dispensa regras de servidor na build estática. Ir para a Biblioteca, o Repertório, o Ouvido ou o Progresso pausa a reprodução, porque lá não há barra de transporte.
+As páginas ficam no *hash* do endereço (`src/routes.ts` e `src/hooks/useRoute.ts`), o que dispensa regras de servidor na build estática. Ir para Hoje, a Biblioteca, o Repertório, o Ouvido ou o Progresso pausa a reprodução, porque lá não há barra de transporte.
 
 Tamanhos de texto e raios de canto vêm das escalas no topo de `src/styles/global.css`.
 
 O que é do usuário fica por estudo (chave: o `id`, ou seja, o caminho do arquivo; renomear o arquivo começa do zero):
 
-- `src/practice-data.ts`: formato e regras das sessões de prática, das avaliações (`takes`), dos favoritos e dos ajustes, em funções puras usadas também pelo servidor. Cada sessão tem um identificador, e cada escolha, uma data; assim, `mergePractice` junta cópias em qualquer ordem sem perder nem contar em dobro.
+- `src/practice-data.ts`: formato e regras das sessões de prática, das avaliações (`takes`), dos favoritos e dos ajustes, em funções puras usadas também pelo servidor. Cada sessão tem um identificador, e cada escolha, uma data; assim, `mergePractice` junta cópias em qualquer ordem sem perder nem contar em dobro. Cada avaliação guarda também até oito compassos fracos, do pior para o melhor (`weak`); se essa lista vier quebrada, só ela é ignorada.
 - `src/synced-store.ts` (usado por `src/practice-store.ts` e `src/ear/ear-store.ts`): grava primeiro no `localStorage` e depois envia só as novidades para o arquivo. Com o servidor desligado, elas seguem na próxima sincronização (ao abrir o app ou voltar à janela). Na primeira vez, importa o que as versões anteriores guardavam no navegador.
 - `vite-plugin-practice.ts`: troca o arquivo de uma vez só, para uma queda não o deixar pela metade; um arquivo ilegível é guardado com outro nome, nunca sobrescrito.
 - `src/study-settings.ts`: BPM, loop, rampa e mixer. Guarda só o que difere do arquivo, para que mudanças no `.epart.yaml` continuem valendo.
 - `src/progress.ts` e `src/hooks/useProgress.ts`: totais por estudo (tempo, última vez e maior BPM), somados das sessões, que `src/components/PracticeLogger.tsx` registra enquanto a música toca. `progress.ts` também calcula o que a página Progresso mostra: tempo por dia ou semana, dias seguidos, BPM por dia, precisão por dia e estudos parados. O que veio das versões anteriores (`imported`) não tem data certa e fica fora do gráfico de tempo.
+- `src/day-plan.ts`: plano do dia, em funções puras. `buildDayPlan` escolhe o que praticar (ouvido, um trecho fraco, uma música e um estudo para retomar) só com o que foi praticado antes da meia-noite, para a lista não mudar durante o dia; `itemProgress` mede o quanto de cada item já foi feito hoje. Um compasso deixa de ser fraco quando sai certo em um andamento igual ou maior que o do erro.
+- `src/hooks/useStretch.ts`: abre um estudo com um trecho já em loop. O trecho entra por `tryOut`, depois dos efeitos que carregam o estudo, e o loop salvo não muda; aberto de novo sem trecho, o estudo volta ao loop salvo.
 - `src/hooks/useStored.ts`: preferências que ficam só no navegador (ordem da biblioteca, ajustes do braço), sincronizadas entre abas.
 
 A página fala com `/api/studies` só por `src/studies-api.ts`, que também dá as mensagens de erro; `useStudies` guarda a lista e a atualiza depois de cada mudança.
@@ -293,6 +295,8 @@ Componentes em `src/components/`:
 | `App.tsx` | Escolhe a página pela rota e guarda a lista de estudos, o último aberto, os avisos e o único `usePlayback`, que o estudo e o Toque Livre dividem. |
 | `PracticePage.tsx` | Página Praticar: cabeçalho, revisão, avaliação, partes e partitura do estudo aberto. Guarda só o que vale enquanto está na tela: a lista de troca e o menu da partitura. |
 | `TopBar.tsx` | Navegação entre as páginas, painéis visíveis (`Partitura`, `Tablatura`, `Braço`), menu `Exibir` com as camadas didáticas, menu de temas e aviso temporário (`ChangeToast`) quando um arquivo de estudo ou música muda. |
+| `TodayPage.tsx` | Página Hoje: itens do plano do dia, com motivo, minutos e quanto já foi feito. `src/hooks/useDayPlan.ts` junta a prática, o ouvido e as escolhas (duração, partes ligadas e sugestões trocadas), que ficam só no navegador. |
+| `PlanStrip.tsx` | Faixa no topo de Praticar, só para o estudo aberto pelo plano do dia: tempo feito, `Próximo` e `Fechar`. Acompanha o que o `PracticeLogger` salva a cada poucos segundos, e não a música. |
 | `LibraryPage.tsx` | Página Biblioteca: cards com busca e filtros (lógica pura em `src/library.ts`), exclusão e gerador com IA. Fica montada ao trocar de página, para não cancelar uma geração em andamento. |
 | `RepertoirePage.tsx` / `RecordingForm.tsx` | Página Repertório: cards com situação e busca; formulário que envia a gravação, com BPM detectado e o `RecordingPlayer.tsx`, player próprio para conferir e corrigir o BPM e o início enquanto a música toca. Fica montada ao trocar de página, como a Biblioteca. |
 | `SongInfo.tsx` | Artista, situação e data da música aberta, gravados no arquivo com `setSongField`. |
@@ -367,7 +371,7 @@ Configuração central em `vitest.config.ts`, apontando o alias `@epart/core` di
 - **`packages/core/src/recording.test.ts`**, **`note-line.test.ts`** e **`song-info.test.ts`:** testam a escrita da tab a partir das notas ouvidas, a edição de notas e os dados da música.
 - **`apps/web/src/audio/`:** testa o transporte, notas seguradas através da barra, a gravação alinhada, a volta única da avaliação e o esticamento sem mudança de afinação.
 - **`apps/web/src/assessment/`:** toca linhas simuladas com erros plantados e confere se cada um é encontrado, e só eles; testa também calibração, resultado e treino.
-- **`apps/web/e2e/`** (`npm run test:e2e`, também no CI): abre o app no Chrome, em um servidor e uma pasta de dados próprios (`EPART_DATA_DIR`), com um baixo simulado no lugar do microfone. Cobre calibração, avaliação, treino, descarte, troca de saída e microfone bloqueado, e, na revisão de notas, marcar uma ligada, trocar por slide, desfazer e juntar notas, conferindo o arquivo salvo. No treino de ouvido, monta um compasso no exercício de ritmo e confere a correção. Em `score.test.ts` ficam o espaço das notas, as barras e as ligaduras, na tela e na impressão, e em `phone.test.ts`, o que precisa caber na tela do celular. Confere também o tempo e o BPM que a prática deixa registrados, o que continua como estava ao ir a outra página e voltar (`page-trips.test.ts`) e, em `renders.test.ts`, que a página não é redesenhada a cada quadro enquanto a música toca.
+- **`apps/web/e2e/`** (`npm run test:e2e`, também no CI): abre o app no Chrome, em um servidor e uma pasta de dados próprios (`EPART_DATA_DIR`), com um baixo simulado no lugar do microfone. Cobre calibração, avaliação, treino, descarte, troca de saída e microfone bloqueado, e, na revisão de notas, marcar uma ligada, trocar por slide, desfazer e juntar notas, conferindo o arquivo salvo. No treino de ouvido, monta um compasso no exercício de ritmo e confere a correção. Em `score.test.ts` ficam o espaço das notas, as barras e as ligaduras, na tela e na impressão, e em `phone.test.ts`, o que precisa caber na tela do celular. Confere também o tempo e o BPM que a prática deixa registrados, o que continua como estava ao ir a outra página e voltar (`page-trips.test.ts`), o plano do dia, do trecho em loop à troca de sugestões (`day-plan.test.ts`), e, em `renders.test.ts`, que a página não é redesenhada a cada quadro enquanto a música toca.
 - **`apps/web/src/repertoire.test.ts`:** testa o repertório, os dados da transcrição, a prévia da gravação e a detecção do BPM.
 - **`apps/web/src/player-shortcuts.test.ts`:** testa a tabela de atalhos: onde cada tecla existe, quando não faz nada e quando fica com o navegador.
 - **`apps/web/src/playback-store.test.ts`:** testa o laço de quadros e o que cada componente segue da música.
@@ -376,6 +380,7 @@ Configuração central em `vitest.config.ts`, apontando o alias `@epart/core` di
 - **`packages/core/src/ear/ear.test.ts`:** percorre todos os itens de todos os níveis e confere que há uma só resposta certa, que as notas cabem no instrumento e que nada soa grave demais.
 - **`apps/web/src/ear/ear.test.ts`** e **`apps/web/src/audio/ear-player.test.ts`:** testam datas de revisão, níveis, rodadas completas, junção dos dados e o tocador com os timbres lentos ou fora do ar.
 - **`apps/web/src/progress.test.ts`:** testa os cálculos da página Progresso e a junção das avaliações.
+- **`apps/web/src/day-plan.test.ts`:** testa a escolha dos itens do plano do dia, a divisão dos minutos, a virada do dia e a troca de sugestões.
 - **`apps/web/src/score-layout.test.ts`:** testa a divisão da partitura em linhas e a escolha entre pauta e grade de acordes.
 - **`apps/web/src/score-links.test.ts`:** testa a forma dos arcos e das linhas das técnicas, e o encontro das metades na barra de compasso.
 - **`apps/web/src/studies-api.test.ts`:** testa os pedidos da página ao servidor e as mensagens quando ele recusa ou não responde.

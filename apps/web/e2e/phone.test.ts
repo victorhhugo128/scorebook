@@ -13,6 +13,10 @@ beforeAll(async () => {
   app = await startApp({
     baixo: bassStudy('Teste', 240, NOTES),
     cheio: bassStudy('Cheio', 100, [`E1/16@E0${' F#1@E2 G1@E3'.repeat(7)} E1@E0`]),
+    // Enough of them for the Biblioteca to scroll
+    ...Object.fromEntries(
+      Array.from({ length: 12 }, (_, i) => [`lista-${i}`, bassStudy(`Lista ${i}`, 100, NOTES)]),
+    ),
   });
 });
 
@@ -63,6 +67,30 @@ describe('on a phone', () => {
     }
     await page.goto(`${app.url}#/toque-livre`);
     expect(await coveredIn('Salvar'), 'Salvar').toEqual([]);
+  });
+
+  it('changes pages without the menu moving the page up or down', async () => {
+    const library = page.locator('.library-page').filter({ hasText: 'Lista 11' });
+    await page.goto(`${app.url}#/biblioteca`);
+    const card = page.getByRole('link', { name: /Lista 11/ });
+    await card.scrollIntoViewIfNeeded();
+    const scrolled = await library.evaluate((el) => el.scrollTop);
+    expect(scrolled).toBeGreaterThan(300);
+    await card.click();
+    await page.getByRole('heading', { name: 'Lista 11' }).waitFor();
+    await page.goBack();
+    await card.waitFor();
+    await expect.poll(() => library.evaluate((el) => el.scrollTop)).toBe(scrolled);
+
+    // As when the bar of the browser takes room from the app, and the top of it goes out of sight
+    await page.addStyleTag({ content: '.studio-shell { height: calc(100vh + 300px) }' });
+    await page.evaluate(() => window.scrollTo(0, 300));
+    for (const [hash, name] of [['#/progresso', 'Progresso'], ['#/hoje', 'Hoje']]) {
+      await page.evaluate((to) => (window.location.hash = to), hash);
+      const open = page.locator('.topbar-nav [aria-current="page"]');
+      await expect.poll(() => open.textContent()).toBe(name);
+      expect(await page.evaluate(() => window.scrollY), name).toBe(300);
+    }
   });
 
   it('keeps the actions of the study on the screen', async () => {

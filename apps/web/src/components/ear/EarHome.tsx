@@ -10,7 +10,7 @@ import {
 import type { EarRounds } from '../../ear/ear-data';
 import { earStreak, type EarOverview } from '../../ear/ear-review';
 import { planEarSkill, type EarSessionMode, type EarSettings, type EarTimbre } from '../../ear/ear-session';
-import { EAR_SKILL_INFO, EAR_TIMBRES, levelHint } from '../../ear/ear-text';
+import { EAR_SKILL_INFO, EAR_TIMBRES, levelHint, toReview } from '../../ear/ear-text';
 import { useToday } from '../../hooks/useToday';
 import { Icon } from '../Icon';
 import { Popover } from '../Popover';
@@ -23,8 +23,6 @@ export interface EarHomeProps {
   onSettingsChange: (update: (previous: EarSettings) => EarSettings) => void;
   onStart: (mode: EarSessionMode) => void;
 }
-
-const toReview = (count: number) => (count === 1 ? '1 item para rever' : `${count} itens para rever`);
 
 export const EarHome: React.FC<EarHomeProps> = ({
   rounds,

@@ -81,8 +81,8 @@ export interface UsePlaybackReturn {
   setMixer: (next: MixerState) => void;
   /** Puts the mixer back to what the study asks for; undefined when it already is. */
   resetMixer?: () => void;
-  /** Changes tempo and loop for now, without remembering them as settings of the study. */
-  tryOut: (settings: Pick<StudySettings, 'bpm' | 'loop'>) => void;
+  /** Changes tempo, loop or both for now, without remembering them as settings of the study. */
+  tryOut: (settings: Partial<Pick<StudySettings, 'bpm' | 'loop'>>) => void;
   /** Changes the loop that waits for the player in the study they have just left. */
   setLoopOfLeft: (loop: LoopConfig) => void;
   /** What makes the sound, for those who need its clock. */
@@ -379,11 +379,15 @@ export function usePlayback(
     rememberRef.current({ mixer: next });
   }, []);
 
-  const tryOut = useCallback((settings: Pick<StudySettings, 'bpm' | 'loop'>) => {
-    setBpmState(settings.bpm);
-    engineRef.current?.setBpm(settings.bpm);
-    setLoopState(settings.loop);
-    engineRef.current?.setLoop(settings.loop);
+  const tryOut = useCallback<UsePlaybackReturn['tryOut']>((settings) => {
+    if (settings.bpm !== undefined) {
+      setBpmState(settings.bpm);
+      engineRef.current?.setBpm(settings.bpm);
+    }
+    if (settings.loop) {
+      setLoopState(settings.loop);
+      engineRef.current?.setLoop(settings.loop);
+    }
   }, []);
 
   const setLoopOfLeft = useCallback((next: LoopConfig) => {

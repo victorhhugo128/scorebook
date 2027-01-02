@@ -1,5 +1,6 @@
 import type { EpartDocument } from '@epart/core';
 import type { LoopConfig, MixerState, RampConfig } from './audio/AudioEngine';
+import type { MeasureRange } from './parts';
 
 /** Practice settings that belong to one study. */
 export interface StudySettings {
@@ -83,4 +84,16 @@ export function applyStored(defaults: StudySettings, stored: StoredSettings): St
     ramp: { ...defaults.ramp, ...stored.ramp },
     mixer: { ...defaults.mixer, ...stored.mixer },
   };
+}
+
+/** The loop of a study opened to repeat a stretch of it or, without one, as the player left it. */
+export function openingLoop(
+  doc: EpartDocument,
+  stored: StoredSettings,
+  stretch: MeasureRange | null,
+): LoopConfig {
+  const loop: StoredSettings['loop'] = stretch
+    ? { enabled: true, range: [stretch.start, stretch.end] }
+    : stored.loop;
+  return applyStored(defaultSettings(doc), { loop }).loop;
 }

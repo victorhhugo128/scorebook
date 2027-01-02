@@ -31,6 +31,8 @@ export interface PracticePageProps {
   entry: StudyEntry | null;
   /** The list it belongs to, to go through with the arrows. */
   siblings: StudyEntry[];
+  /** Shown above everything when the study was opened from the plan of the day. */
+  planStrip?: React.ReactNode;
   tools: StudyTools;
   playback: UsePlaybackReturn;
   scaffolding: ScaffoldingSettings;
@@ -55,6 +57,7 @@ export interface PracticePageProps {
 export const PracticePage: React.FC<PracticePageProps> = ({
   entry,
   siblings,
+  planStrip,
   tools,
   playback,
   scaffolding,
@@ -96,6 +99,7 @@ export const PracticePage: React.FC<PracticePageProps> = ({
       <main className="workspace-main" ref={mainRef}>
         {entry ? (
           <>
+            {planStrip}
             <StudyHeader
               key={entry.id}
               entry={entry}
