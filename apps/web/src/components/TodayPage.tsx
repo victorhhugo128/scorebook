@@ -48,7 +48,7 @@ const PlanCard: React.FC<PlanCardProps> = ({ item, isNext, onOpen, onSwap }) => 
   }, [studyId]);
 
   return (
-    <li className="plan-card">
+    <li className={`plan-card${isNext ? ' is-next' : ''}${progress.isDone ? ' is-done' : ''}`}>
       <div className="plan-card-text">
         <span className="study-card-meta">{PART_LABELS[part]}</span>
         <h2 className="study-card-title">{title}</h2>
@@ -66,9 +66,6 @@ const PlanCard: React.FC<PlanCardProps> = ({ item, isNext, onOpen, onSwap }) => 
         ) : (
           <span>{done}</span>
         )}
-        <div className="meter" role="img" aria-label={done}>
-          <span style={{ width: `${progress.share * 100}%` }} />
-        </div>
       </div>
       <div className="plan-card-actions">
         {canSwap && (
@@ -110,20 +107,66 @@ export interface TodayPageProps {
 export const TodayPage: React.FC<TodayPageProps> = ({ studies, onOpen }) => {
   const { items, missing, today, choices, changeChoices } = useDayPlan(studies);
   const doneCount = items.filter(({ progress }) => progress.isDone).length;
+  const minutesDone = items.reduce((sum, { progress }) => sum + progress.minutes, 0);
   const next = items.find(({ progress }) => !progress.isDone);
 
   return (
-    <main className="library-page">
+    <main className="library-page today-page">
       <header className="page-header">
         <div className="page-header-text">
           <h1 className="page-title">Hoje</h1>
           <p className="page-summary" role="status">
             {items.length > 0 && !next
               ? 'Plano do dia concluído'
-              : `${choices.minutes} min de prática · ${doneCount} de ${items.length} concluídos`}
+              : `${minutesDone} de ${choices.minutes} min · ${doneCount} de ${items.length} concluídos`}
           </p>
         </div>
       </header>
+
+      {items.length > 0 && (
+        <div className="plan-total" aria-hidden="true">
+          {items.map(({ part, minutes, progress }) => (
+            <div key={part} className="meter" style={{ flexGrow: minutes }}>
+              <span style={{ width: `${progress.share * 100}%` }} />
+            </div>
+          ))}
+        </div>
+      )}
+
+      {items.length === 0 ? (
+        <p className="empty-note">
+          Nada para praticar com estas partes. Ligue outra parte do plano ou abra um estudo na
+          Biblioteca.
+        </p>
+      ) : (
+        <ol className="plan-list">
+          {items.map((item) => (
+            <PlanCard
+              key={item.part}
+              item={item}
+              isNext={item === next}
+              onOpen={() => onOpen(item)}
+              onSwap={() => {
+                const { studyId } = item;
+                if (studyId !== null) changeChoices((previous) => skipStudy(previous, studyId, today));
+              }}
+            />
+          ))}
+        </ol>
+      )}
+
+      {missing.length > 0 && (
+        <ul className="plan-missing">
+          {missing.map(
+            (part) =>
+              part !== 'ear' && (
+                <li key={part}>
+                  <strong>{PART_LABELS[part]}:</strong> {MISSING[part]}
+                </li>
+              ),
+          )}
+        </ul>
+      )}
 
       <div className="library-filters">
         <div className="toggle-group" role="group" aria-label="Partes do plano">
@@ -160,41 +203,6 @@ export const TodayPage: React.FC<TodayPageProps> = ({ studies, onOpen }) => {
           ))}
         </div>
       </div>
-
-      {items.length === 0 ? (
-        <p className="empty-note">
-          Nada para praticar com estas partes. Ligue outra parte do plano ou abra um estudo na
-          Biblioteca.
-        </p>
-      ) : (
-        <ol className="plan-list">
-          {items.map((item) => (
-            <PlanCard
-              key={item.part}
-              item={item}
-              isNext={item === next}
-              onOpen={() => onOpen(item)}
-              onSwap={() => {
-                const { studyId } = item;
-                if (studyId !== null) changeChoices((previous) => skipStudy(previous, studyId, today));
-              }}
-            />
-          ))}
-        </ol>
-      )}
-
-      {missing.length > 0 && (
-        <ul className="plan-missing">
-          {missing.map(
-            (part) =>
-              part !== 'ear' && (
-                <li key={part}>
-                  <strong>{PART_LABELS[part]}:</strong> {MISSING[part]}
-                </li>
-              ),
-          )}
-        </ul>
-      )}
     </main>
   );
 };

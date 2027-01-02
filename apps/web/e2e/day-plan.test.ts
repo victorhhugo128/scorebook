@@ -179,8 +179,10 @@ describe('the plan of the day', () => {
     await link('Hoje').click();
     await expect.poll(() => card('Música').textContent()).toContain('Concluído · 6 min');
     expect(await page.getByRole('status').allTextContents()).toContain(
-      '20 min de prática · 1 de 4 concluídos',
+      '6 de 20 min · 1 de 4 concluídos',
     );
+    // What comes next stands out, and not what is done
+    expect(await page.locator('.plan-card.is-next').textContent()).toContain('Rodada do dia');
     // Opening it again the same day, it is still the same plan
     await page.reload();
     await expectPlan(WHOLE_PLAN);

@@ -1103,7 +1103,22 @@ kbd {
   color: var(--epart-ui-text-secondary);
 }
 
-/* Plan of the day */
+/* Plan of the day, in a column, so the buttons are near what they start */
+.today-page {
+  padding-inline: max(20px, calc((100% - 880px) / 2));
+}
+
+/* A bar for each item, as long as the time it asks for */
+.plan-total {
+  display: flex;
+  flex-shrink: 0;
+  gap: 4px;
+}
+
+.plan-total .meter {
+  flex-basis: 0;
+}
+
 .plan-list,
 .plan-missing {
   display: flex;
@@ -1139,10 +1154,30 @@ kbd {
 }
 
 .plan-card-progress {
-  display: flex;
-  flex: 0 1 200px;
-  flex-direction: column;
-  gap: 6px;
+  color: var(--epart-ui-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.plan-card.is-next {
+  padding: 24px;
+  border-color: var(--epart-ui-accent);
+}
+
+.plan-card.is-next h2 {
+  font-size: var(--text-xl);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.plan-card.is-next .btn {
+  height: 44px;
+  padding-inline: 20px;
+}
+
+.plan-card.is-done {
+  padding-block: 10px;
+  border-color: transparent;
+  background: none;
 }
 
 .plan-done {
@@ -1152,12 +1187,10 @@ kbd {
   font-weight: 600;
 }
 
-/* As wide as both buttons, so the bars line up */
 .plan-card-actions {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-  min-width: 216px;
 }
 
 .plan-strip,
@@ -2923,9 +2956,12 @@ button.score-measure-num:hover span {
     white-space: nowrap;
   }
 
-  .plan-card-progress,
+  .plan-card-text {
+    flex-basis: 100%;
+  }
+
   .plan-card-actions {
-    flex: 1 1 100%;
+    margin-left: auto;
   }
 
   .page-header-text {
