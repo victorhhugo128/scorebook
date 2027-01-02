@@ -10,7 +10,7 @@ import { usePlaybackValue } from '../hooks/usePlaybackValue';
 import { ROLE_LABELS, rolesInPiece } from '../instrument-legend';
 import { notesAgainst } from '../piano-notes';
 import { activeChordIn, type PlaybackStore } from '../playback-store';
-import { getIntervalColor, PIANO_KEY_COLORS, useTheme } from '../theme';
+import { getChordToneText, getIntervalColor, PIANO_KEY_COLORS, useTheme } from '../theme';
 import type { ScaffoldingSettings } from '../types/studies';
 import { ChordHeadline } from './ChordHeadline';
 import { InstrumentPanel, type LegendItem } from './InstrumentPanel';
@@ -114,11 +114,7 @@ export const KeyboardView: React.FC<KeyboardViewProps> = ({
                 x={cx}
                 y={markerY + 2.8}
                 textAnchor="middle"
-                fill={
-                  chordNote.role === 'root' || theme.mode === 'light'
-                    ? theme.intervals.noteTextLight
-                    : theme.intervals.noteTextDark
-                }
+                fill={getChordToneText(theme, chordNote.role)}
                 fontFamily="JetBrains Mono, monospace"
                 fontSize="8"
                 fontWeight="700"

@@ -748,6 +748,153 @@ export const NORD_FROST_THEME: ThemeTokens = {
   },
 };
 
+const ESTANTE_SCORE: ThemeTokens['score'] = {
+  bg: '#F8F8F5',
+  measureCardBg: '#F8F8F5',
+  staffLine: 'rgba(25, 30, 40, 0.42)',
+  noteFill: '#15181D',
+  noteStroke: '#15181D',
+  restFill: '#3A404A',
+  text: '#15181D',
+  chordText: '#15181D',
+  scaleText: '#4A515C',
+  tipText: '#3A404A',
+  tipBg: 'rgba(47, 95, 224, 0.08)',
+  cursor: '#2F5FE0',
+  cursorGlow: 'rgba(47, 95, 224, 0.12)',
+  activeNote: '#2F5FE0',
+  loopBg: 'rgba(47, 95, 224, 0.07)',
+  loopBorder: '#2F5FE0',
+  measureNumber: '#5A626E',
+  tabString: 'rgba(25, 30, 40, 0.34)',
+  tabText: '#15181D',
+  fingerText: '#5A626E',
+};
+
+const ESTANTE_FRETBOARD: ThemeTokens['fretboard'] = {
+  woodBg: '#1E2127',
+  woodGradientStart: '#2A2622',
+  woodGradientEnd: '#231F1C',
+  border: 'rgba(220, 228, 240, 0.14)',
+  nut: '#E9E4D8',
+  fretWire: 'rgba(220, 214, 200, 0.34)',
+  inlay: 'rgba(233, 228, 216, 0.22)',
+  fretNumber: '#A9B1BD',
+  stringColor: 'rgba(226, 222, 212, 0.55)',
+  stringActive: '#7AA2FF',
+  stringLabel: '#A9B1BD',
+  badgeText: '#0D1524',
+  regionShade: 'rgba(12, 14, 18, 0.62)',
+  regionBorder: 'rgba(122, 162, 255, 0.45)',
+};
+
+/** Deep enough for the paper and for the neck, so each degree has the same color in both. */
+const ESTANTE_INTERVALS: ThemeTokens['intervals'] = {
+  root: '#D22F63',
+  third: '#0B7F5C',
+  fifth: '#2C66C9',
+  seventh: '#A65A08',
+  scale: '#6A7280',
+  outside: '#7D8592',
+  active: '#7AA2FF',
+  activeStroke: '#F1F3F6',
+  activeText: '#0D1524',
+  noteTextLight: '#FFFFFF',
+  noteTextDark: '#0D1524',
+  chordToneText: '#FFFFFF',
+};
+
+/** What is written on the sheet of the Estante, and the buttons over it. */
+const ESTANTE_SHEET: ThemeTokens = {
+  id: 'estante',
+  name: 'Estante',
+  mode: 'light',
+  ui: {
+    bg: '#F8F8F5',
+    bgElevated: '#FFFFFF',
+    surface: '#F8F8F5',
+    surfaceHover: '#ECEEF1',
+    surfaceActive: '#DDE4F2',
+    border: 'rgba(25, 30, 40, 0.16)',
+    borderStrong: 'rgba(25, 30, 40, 0.4)',
+    controlBorder: '#7C838E',
+    textPrimary: '#15181D',
+    textSecondary: '#4A515C',
+    accent: '#2F5FE0',
+    accentHover: '#2450C6',
+    accentText: '#FFFFFF',
+    accentSecondary: '#2F5FE0',
+    accentTertiary: '#4E74D8',
+    danger: '#BE1D47',
+    dangerBg: 'rgba(190, 29, 71, 0.1)',
+    warning: '#8A5200',
+    warningBg: 'rgba(138, 82, 0, 0.12)',
+    success: '#0B7F5C',
+    successBg: 'rgba(11, 127, 92, 0.12)',
+    shadow: '0 8px 24px rgba(0, 0, 0, 0.18)',
+    glow: '0 0 0 2px rgba(47, 95, 224, 0.22)',
+  },
+  score: ESTANTE_SCORE,
+  fretboard: ESTANTE_FRETBOARD,
+  intervals: ESTANTE_INTERVALS,
+  functions: {
+    tonic: '#2C66C9',
+    subdominant: '#626A78',
+    dominant: '#B3224F',
+    secondaryDominant: '#A05606',
+    modalInterchange: '#8A3BA8',
+    tritoneSub: '#B23A1E',
+    blues: '#6A45C9',
+    chromatic: '#646C79',
+  },
+};
+
+/** A music stand in a dim room: the app is dark, and the score, a sheet of paper. */
+export const ESTANTE_THEME: ThemeTokens = {
+  id: 'estante',
+  name: 'Estante',
+  mode: 'dark',
+  ui: {
+    bg: '#14161A',
+    bgElevated: '#191C21',
+    surface: '#1E2127',
+    surfaceHover: '#282C34',
+    surfaceActive: '#333944',
+    border: 'rgba(220, 228, 240, 0.09)',
+    borderStrong: 'rgba(220, 228, 240, 0.4)',
+    controlBorder: '#6B7482',
+    textPrimary: '#F1F3F6',
+    textSecondary: '#A9B1BD',
+    accent: '#7AA2FF',
+    accentHover: '#9AB9FF',
+    accentText: '#0D1524',
+    accentSecondary: '#7AA2FF',
+    accentTertiary: '#4E74D8',
+    danger: '#FF7A8F',
+    dangerBg: 'rgba(255, 122, 143, 0.14)',
+    warning: '#F0B95A',
+    warningBg: 'rgba(240, 185, 90, 0.14)',
+    success: '#5CC9A0',
+    successBg: 'rgba(92, 201, 160, 0.14)',
+    shadow: '0 16px 40px rgba(0, 0, 0, 0.5)',
+    glow: '0 0 18px rgba(122, 162, 255, 0.25)',
+  },
+  score: ESTANTE_SCORE,
+  fretboard: ESTANTE_FRETBOARD,
+  intervals: ESTANTE_INTERVALS,
+  functions: {
+    tonic: '#8FB0FF',
+    subdominant: '#A9B1BD',
+    dominant: '#FF8AA8',
+    secondaryDominant: '#F0B95A',
+    modalInterchange: '#D9A6F0',
+    tritoneSub: '#FF9B7A',
+    blues: '#B9A2FF',
+    chromatic: '#9AA3B0',
+  },
+  sheet: ESTANTE_SHEET,
+};
+
 /** Colors of the exported PDF, whatever the theme on screen: no paper tint and firmer lines. */
 export const PRINT_THEME: ThemeTokens = {
   ...LIGHT_PAPER_THEME,
@@ -769,6 +916,7 @@ export const THEMES: Record<ThemeId, ThemeTokens> = {
   'light-paper': LIGHT_PAPER_THEME,
   'real-book': REAL_BOOK_THEME,
   'nord-frost': NORD_FROST_THEME,
+  estante: ESTANTE_THEME,
 };
 
 export const THEME_LIST: ThemeTokens[] = [
@@ -780,6 +928,7 @@ export const THEME_LIST: ThemeTokens[] = [
   LIGHT_PAPER_THEME,
   REAL_BOOK_THEME,
   NORD_FROST_THEME,
+  ESTANTE_THEME,
 ];
 
 function toKebab(key: string): string {

@@ -10,7 +10,7 @@ import type { NeckLayer, NeckSettings } from '../hooks/useDisplay';
 import { usePlaybackValue } from '../hooks/usePlaybackValue';
 import { ROLE_LABELS, rolesInPiece } from '../instrument-legend';
 import { activeChordIn, type PlaybackStore } from '../playback-store';
-import { getIntervalColor, useTheme } from '../theme';
+import { getChordToneText, getIntervalColor, useTheme } from '../theme';
 import type { ScaffoldingSettings } from '../types/studies';
 import { ChordHeadline } from './ChordHeadline';
 import { InstrumentPanel, type LegendItem } from './InstrumentPanel';
@@ -339,11 +339,9 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
           const label =
             effectiveLabelMode === 'degree' ? item.degree : item.pitchClass;
           const textColor =
-            item.role === 'root' || item.role === 'scale'
+            item.role === 'scale'
               ? theme.intervals.noteTextLight
-              : theme.mode === 'dark'
-                ? theme.intervals.noteTextDark
-                : theme.intervals.noteTextLight;
+              : getChordToneText(theme, item.role);
 
           return (
             <g key={`bg-${item.string}-${item.fret}`} opacity={opacity}>

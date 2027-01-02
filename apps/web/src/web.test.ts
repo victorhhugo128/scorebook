@@ -90,7 +90,7 @@ describe('@epart/web theme architecture', () => {
     };
     for (const theme of THEME_LIST) {
       for (const [name, color] of Object.entries(theme.functions)) {
-        for (const background of [theme.ui.surface, theme.score.bg]) {
+        for (const background of [theme.ui.surface, ...(theme.sheet ? [] : [theme.score.bg])]) {
           expect(contrast(color, background), `${theme.id}, ${name}`).toBeGreaterThanOrEqual(3);
         }
       }

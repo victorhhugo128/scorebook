@@ -8,7 +8,8 @@ export type ThemeId =
   | 'midnight-ocean'
   | 'light-paper'
   | 'real-book'
-  | 'nord-frost';
+  | 'nord-frost'
+  | 'estante';
 
 export interface UiTokens {
   bg: string;
@@ -89,6 +90,8 @@ export interface IntervalTokens {
   activeText: string;
   noteTextLight: string;
   noteTextDark: string;
+  /** On the notes of the chord that are not its root, when the mode of the theme does not tell. */
+  chordToneText?: string;
 }
 
 export interface HarmonicFunctionTokens {
@@ -111,6 +114,18 @@ export interface ThemeTokens {
   fretboard: FretboardTokens;
   intervals: IntervalTokens;
   functions: HarmonicFunctionTokens;
+  /** All the colors of the score, when it is a sheet of paper lighter than what is around it. */
+  sheet?: ThemeTokens;
+}
+
+/** The theme of what goes over the score, which may be a light sheet in a dark app. */
+export const sheetTheme = (theme: ThemeTokens): ThemeTokens => theme.sheet ?? theme;
+
+/** Color of the label of a note of the chord, over the color of its role. */
+export function getChordToneText({ mode, intervals }: ThemeTokens, role: IntervalRole): string {
+  const { noteTextLight, noteTextDark, chordToneText } = intervals;
+  if (role === 'root') return noteTextLight;
+  return chordToneText ?? (mode === 'dark' ? noteTextDark : noteTextLight);
 }
 
 /** Piano keys look the same in every theme. */

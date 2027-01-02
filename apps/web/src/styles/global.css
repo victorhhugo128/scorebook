@@ -1738,6 +1738,8 @@ kbd {
 .score-card {
   border-color: transparent;
   background: var(--epart-score-bg);
+  /* The sheet may be lighter than the app */
+  color: var(--epart-ui-text-primary);
 }
 
 .score-toolbar {

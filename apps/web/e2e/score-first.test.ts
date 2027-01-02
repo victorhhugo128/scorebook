@@ -18,6 +18,7 @@ beforeAll(async () => {
     longo: bassStudy('Longo', 240, LONG),
     curto: bassStudy('Curto', 100, LONG.slice(0, 2)),
     acordes: bassStudy('Acordes', 100, ['C2/1@A3']).replace('{ notes', '{ chord: "C7", notes'),
+    folha: bassStudy('Folha', 100, ['C2/1@A3', 'C2/1@A3']).replaceAll('{ notes', '{ chord: "C7", notes'),
     dificil: bassStudy('Difícil', 100, [...LONG.slice(0, 29), HARD, ...LONG.slice(0, 9)]),
   });
 });
@@ -146,6 +147,28 @@ describe('the notes marked on the neck', () => {
     await page.reload();
     await open('acordes', 1366, 768);
     expect(await layer()).toBe('all');
+  });
+});
+
+describe('the theme with a sheet of paper', () => {
+  it('is dark around the score, which keeps the colors of the paper', async () => {
+    await open('folha', 1366, 768);
+    await page.getByRole('button', { name: 'Tema de cores' }).click();
+    await page.getByRole('radio', { name: 'Estante' }).click();
+    await page.keyboard.press('Escape');
+    const lightness = (selector: string, property: 'color' | 'backgroundColor') =>
+      page
+        .locator(selector)
+        .first()
+        .evaluate((el, name) => {
+          const [r, g, b] = getComputedStyle(el)[name].match(/[\d.]+/g)!.map(Number);
+          return (r + g + b) / 3;
+        }, property);
+    await expect.poll(() => lightness('.score-card', 'backgroundColor')).toBeGreaterThan(230);
+    expect(await lightness('.score-chord-symbol:not(.active-chord)', 'color')).toBeLessThan(60);
+    expect(await lightness('.score-hint', 'color')).toBeLessThan(110);
+    expect(await lightness('.page-title', 'color')).toBeGreaterThan(200);
+    expect(await lightness('.chord-headline-symbol', 'color')).toBeGreaterThan(200);
   });
 });
 

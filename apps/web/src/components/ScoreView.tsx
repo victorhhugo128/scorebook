@@ -16,7 +16,13 @@ import {
 import { useFollowPlayhead } from '../hooks/useFollowPlayhead';
 import { usePlaybackValue } from '../hooks/usePlaybackValue';
 import { activeChordIn, inMeasure, type PlaybackStore } from '../playback-store';
-import { getHarmonicFunctionColor, useTheme, type ThemeTokens } from '../theme';
+import {
+  getHarmonicFunctionColor,
+  sheetTheme,
+  themeVariables,
+  useTheme,
+  type ThemeTokens,
+} from '../theme';
 import { drawMeasure, measureWidths, neighborsOf } from '../draw-measure';
 import {
   beatLabel,
@@ -602,7 +608,13 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
   review,
   verdicts,
 }) => {
-  const { theme } = useTheme();
+  const appTheme = useTheme().theme;
+  const theme = sheetTheme(appTheme);
+  // Everything inside takes the colors of the sheet, when it has its own
+  const sheetStyle = useMemo<React.CSSProperties | undefined>(
+    () => appTheme.sheet && { ...themeVariables(appTheme.sheet), colorScheme: appTheme.sheet.mode },
+    [appTheme],
+  );
   // The same function for the whole life of the score, or every render would redraw all measures
   const onMeasureClickRef = useRef(onMeasureClick);
   onMeasureClickRef.current = onMeasureClick;
@@ -824,7 +836,12 @@ export const ScoreView: React.FC<ScoreViewProps> = ({
         .join(' e ');
 
   return (
-    <section ref={sectionRef} className={`panel-card score-card${verdicts ? ' is-assessed' : ''}`} aria-label={title}>
+    <section
+      ref={sectionRef}
+      className={`panel-card score-card${verdicts ? ' is-assessed' : ''}`}
+      style={sheetStyle}
+      aria-label={title}
+    >
       <div className="score-toolbar">
         <p className="score-tip">
           {/* The chart already shows each tip inside its measure */}

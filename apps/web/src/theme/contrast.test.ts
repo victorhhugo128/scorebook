@@ -1,13 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { contrast } from './contrast.fixture';
 import { THEME_LIST } from './themes';
+import { getChordToneText } from './tokens';
 
 const TEXT = 4.5;
 /** What is not text: the edge of a field, the mark of what is on. */
 const SHAPE = 3;
 
-describe.each(THEME_LIST.map((theme) => [theme.name, theme] as const))('%s', (_, theme) => {
-  const { ui, score, functions } = theme;
+/** Each theme, and the sheet of those where the score has colors of its own. */
+const PALETTES = THEME_LIST.flatMap((theme) => [
+  [theme.name, theme] as const,
+  ...(theme.sheet ? [[`${theme.name}, partitura`, theme.sheet] as const] : []),
+]);
+
+describe.each(PALETTES)('%s', (_, theme) => {
+  const { ui, score, functions, intervals, sheet } = theme;
 
   it('has texts that can be read', () => {
     for (const background of [ui.bg, ui.bgElevated, ui.surface, ui.surfaceHover, ui.surfaceActive]) {
@@ -28,9 +35,21 @@ describe.each(THEME_LIST.map((theme) => [theme.name, theme] as const))('%s', (_,
 
   it('has harmonic functions that can be read', () => {
     for (const [name, color] of Object.entries(functions)) {
-      for (const background of [score.bg, score.measureCardBg, ui.surface]) {
+      // Over the score, they are those of the sheet
+      const behind = sheet ? [ui.surface] : [score.bg, score.measureCardBg, ui.surface];
+      for (const background of behind) {
         expect(contrast(color, background), name).toBeGreaterThanOrEqual(TEXT);
       }
+    }
+  });
+
+  it('has a score that can be read', () => {
+    for (const color of [score.noteFill, score.chordText, score.tipText, score.fingerText]) {
+      expect(contrast(color, score.bg)).toBeGreaterThanOrEqual(TEXT);
+    }
+    for (const role of ['root', 'third', 'fifth', 'seventh'] as const) {
+      expect(contrast(intervals[role], score.bg), role).toBeGreaterThanOrEqual(SHAPE);
+      expect(contrast(getChordToneText(theme, role), intervals[role]), role).toBeGreaterThanOrEqual(SHAPE);
     }
   });
 
