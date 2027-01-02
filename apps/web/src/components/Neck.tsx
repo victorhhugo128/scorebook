@@ -42,18 +42,41 @@ export interface NeckGeometry {
   getStringY: (stringName: StringName) => number;
 }
 
-function buildNeckGeometry(strings: readonly StringSpec[]): NeckGeometry {
+/** Where the strings go; `edge` is the wood above the first one and below the last. */
+interface NeckSpacing {
+  top: number;
+  bottom: number;
+  edge: number;
+  between: (stringCount: number) => number;
+}
+
+const ROOMY: NeckSpacing = {
+  top: 26,
+  bottom: 32,
+  edge: 17,
+  between: (count) => (count === 6 ? 27 : count === 5 ? 30 : 35),
+};
+
+/** As low as it can be with the notes as big as in the other one. */
+const COMPACT: NeckSpacing = {
+  top: 9,
+  bottom: 20,
+  edge: 15,
+  between: (count) => (count === 6 ? 23 : count === 5 ? 25 : 27),
+};
+
+function buildNeckGeometry(strings: readonly StringSpec[], spacing: NeckSpacing): NeckGeometry {
   const stringsTopDown = [...strings].reverse();
   const numStrings = stringsTopDown.length;
   const viewWidth = 1140;
   const neckLeft = 58;
   const nutX = 96;
   const neckRight = viewWidth - 22;
-  const neckTop = 26;
-  const stringSpacing = numStrings === 6 ? 27 : numStrings === 5 ? 30 : 35;
-  const neckHeight = (numStrings - 1) * stringSpacing + 34;
+  const neckTop = spacing.top;
+  const stringSpacing = spacing.between(numStrings);
+  const neckHeight = (numStrings - 1) * stringSpacing + 2 * spacing.edge;
   const neckBottom = neckTop + neckHeight;
-  const viewHeight = neckBottom + 32;
+  const viewHeight = neckBottom + spacing.bottom;
 
   const fretEdges = buildFretEdges(nutX, neckRight - nutX, MAX_DISPLAY_FRET);
 
@@ -66,7 +89,7 @@ function buildNeckGeometry(strings: readonly StringSpec[]): NeckGeometry {
   const getStringY = (stringName: StringName): number => {
     const idx = stringsTopDown.findIndex((s) => s.name === stringName);
     const safeIdx = idx >= 0 ? idx : 0;
-    return neckTop + 17 + safeIdx * stringSpacing;
+    return neckTop + spacing.edge + safeIdx * stringSpacing;
   };
 
   return {
@@ -86,8 +109,14 @@ function buildNeckGeometry(strings: readonly StringSpec[]): NeckGeometry {
   };
 }
 
-export function useNeckGeometry({ strings }: InstrumentProfile): NeckGeometry {
-  return useMemo(() => buildNeckGeometry(strings), [strings]);
+export function useNeckGeometry(
+  { strings }: InstrumentProfile,
+  { compact = false } = {},
+): NeckGeometry {
+  return useMemo(
+    () => buildNeckGeometry(strings, compact ? COMPACT : ROOMY),
+    [strings, compact],
+  );
 }
 
 export interface NeckSvgProps {
@@ -116,7 +145,6 @@ export const NeckSvg: React.FC<NeckSvgProps> = ({
   const { theme } = useTheme();
   const {
     stringsTopDown,
-    stringSpacing,
     viewWidth,
     viewHeight,
     neckLeft,
@@ -127,13 +155,15 @@ export const NeckSvg: React.FC<NeckSvgProps> = ({
     neckHeight,
     fretEdges,
     getFretCenterX,
+    getStringY,
   } = geometry;
+  const numberY = Math.min(neckBottom + 19, viewHeight - 5);
 
   return (
     <svg
       viewBox={`0 0 ${viewWidth} ${viewHeight}`}
       width="100%"
-      style={{ display: 'block', minWidth: 740, maxHeight: 240 }}
+      style={{ display: 'block', minWidth: 740, maxHeight: 'var(--neck-height, 240px)' }}
       role="img"
       aria-label={label}
     >
@@ -225,7 +255,7 @@ export const NeckSvg: React.FC<NeckSvgProps> = ({
       {/* Fret numbers */}
       <text
         x={getFretCenterX(0)}
-        y={neckBottom + 19}
+        y={numberY}
         textAnchor="middle"
         fill={theme.fretboard.fretNumber}
         fontFamily="JetBrains Mono, monospace"
@@ -241,7 +271,7 @@ export const NeckSvg: React.FC<NeckSvgProps> = ({
           <text
             key={`fnum-${fret}`}
             x={getFretCenterX(fret)}
-            y={neckBottom + 19}
+            y={numberY}
             textAnchor="middle"
             fill={isLandmark ? theme.ui.textPrimary : theme.fretboard.fretNumber}
             fontFamily="JetBrains Mono, monospace"
@@ -255,7 +285,7 @@ export const NeckSvg: React.FC<NeckSvgProps> = ({
 
       {/* Strings */}
       {stringsTopDown.map((str, idx) => {
-        const y = neckTop + 17 + idx * stringSpacing;
+        const y = getStringY(str.name);
         const thickness = 1.4 + idx * 0.72;
         const isStrActive = activeStrings.has(str.name);
         return (

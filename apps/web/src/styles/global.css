@@ -687,6 +687,11 @@ kbd {
   gap: 8px 16px;
 }
 
+/* Its menus go over everything that stays in sight in the page */
+.page-header:has(.popover-panel) {
+  z-index: 8;
+}
+
 .page-header-nav,
 .page-header-actions {
   display: flex;
@@ -1743,6 +1748,38 @@ kbd {
   flex-direction: column;
   gap: 4px;
   padding: 6px 16px;
+}
+
+/* Always right above the transport bar; over the score, but under the menus of what is above it */
+[data-pins-instrument] {
+  padding-bottom: 0;
+}
+
+[data-pins-instrument] > .instrument-panel {
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+  margin-top: auto;
+  border-bottom: none;
+  border-radius: var(--radius-m) var(--radius-m) 0 0;
+  box-shadow: var(--epart-ui-shadow);
+}
+
+[data-pins-instrument] > .instrument-panel:has(.popover-panel) {
+  z-index: 7;
+}
+
+/* There is no room under it */
+@media (min-width: 641px) {
+  .workspace-main > .instrument-panel .popover-panel {
+    top: auto;
+    bottom: calc(100% + 6px);
+  }
+}
+
+/* With the page this low, every pixel of the instrument is taken from the score */
+.workspace-main > .instrument-panel {
+  --neck-height: clamp(130px, 18.4vh, 230px);
 }
 
 .instrument-panel-header {
@@ -3054,7 +3091,7 @@ kbd {
 
 /* A measure that is scrolled to does not stop behind what follows the page */
 .workspace-main [data-measure] {
-  scroll-margin-top: var(--pinned, 0px);
+  scroll-margin-block: var(--pinned, 0px) var(--docked, 0px);
 }
 
 .parts-map {

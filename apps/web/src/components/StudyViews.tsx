@@ -18,7 +18,9 @@ export interface StudyViewsProps {
   chartHint?: string;
   review?: ScoreReview;
   verdicts?: ScoreVerdicts;
-  /** Goes between the instrument and the score. */
+  /** Puts the instrument under the score, where the page can keep it in sight (`usePinnedPanels`). */
+  scoreFirst?: boolean;
+  /** Goes right above the score. */
   children?: React.ReactNode;
 }
 
@@ -33,15 +35,17 @@ export const StudyViews: React.FC<StudyViewsProps> = ({
   chartHint,
   review,
   verdicts,
+  scoreFirst = false,
   children,
 }) => {
   const { store, loop } = playback;
   const Instrument = document.instrumentProfile.family === 'piano' ? KeyboardView : FretboardView;
+  const instrument = scaffolding.showFretboard && (
+    <Instrument document={document} playback={store} scaffolding={scaffolding} />
+  );
   return (
     <>
-      {scaffolding.showFretboard && (
-        <Instrument document={document} playback={store} scaffolding={scaffolding} />
-      )}
+      {!scoreFirst && instrument}
       {children}
       <ScoreView
         document={document}
@@ -58,6 +62,7 @@ export const StudyViews: React.FC<StudyViewsProps> = ({
         review={review}
         verdicts={verdicts}
       />
+      {scoreFirst && instrument}
     </>
   );
 };

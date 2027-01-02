@@ -177,6 +177,7 @@ export const PracticePage: React.FC<PracticePageProps> = ({
                     : undefined
                 }
                 verdicts={isAssessing ? assessment.verdicts : undefined}
+                scoreFirst
               >
                 {showsParts && (
                   <PartsBar

@@ -119,7 +119,7 @@ export const FretboardView: React.FC<FretboardViewProps> = ({
     return [Math.max(0, minF - 1), Math.min(MAX_DISPLAY_FRET, Math.max(maxF + 1, minF + 4))];
   }, [regionPreset, activeEvent, nextEvent, activeMeasure]);
 
-  const geometry = useNeckGeometry(instrument);
+  const geometry = useNeckGeometry(instrument, { compact: true });
   const { neckLeft, neckRight, neckTop, neckHeight, fretEdges, getFretCenterX, getStringY } = geometry;
 
   const backgroundHighlights = useMemo(() => {

@@ -193,7 +193,8 @@ describe('changing studies', () => {
       const review = page.getByRole('region', { name: 'Revisar notas' });
       if (!(await review.isVisible())) await button('Revisar notas').click();
       const head = page.locator('.score-card [data-measure="5"] .vf-notehead');
-      await head.scrollIntoViewIfNeeded();
+      // In the middle, as the neck covers the bottom of the page
+      await head.evaluate((el) => el.scrollIntoView({ block: 'center' }));
       const box = (await head.boundingBox())!;
       await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
       await review.getByText('Lá · compasso 6').waitFor();

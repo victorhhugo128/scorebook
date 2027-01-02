@@ -191,7 +191,7 @@ export const KeyboardView: React.FC<KeyboardViewProps> = ({
       <svg
         viewBox={`0 0 ${VIEW_WIDTH} ${TOP + WHITE_HEIGHT + 20}`}
         width="100%"
-        style={{ display: 'block', minWidth: 740 }}
+        style={{ display: 'block', minWidth: 740, maxHeight: 'var(--neck-height, none)' }}
         role="img"
         aria-label="Teclado de piano"
       >

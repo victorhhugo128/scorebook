@@ -1,12 +1,14 @@
 import { useEffect, type RefObject } from 'react';
+import { choosePinned } from '../pinned-panels';
 
-/** Most of the page that can be covered: the music is what matters. */
-const MOST_COVERED = 0.5;
+/** On a phone the instrument would leave too little of the score, even where it fits. */
+const PHONE = '(max-width: 640px)';
 
 /**
- * Keeps the bar of the parts right below the review panel when the page is scrolled, or lets it go
- * when the two would cover too much of the page. The room they take goes to the styles, and to
- * whoever scrolls to a measure, as `--pinned`.
+ * Keeps in sight, when the page is scrolled, the bar of the parts, right below the review panel, and
+ * the instrument, at the bottom. It lets go of them when they would cover too much of the page. The
+ * room they take goes to the styles, and to whoever scrolls to a measure, as `--pinned` and
+ * `--docked`.
  */
 export function usePinnedPanels(pageRef: RefObject<HTMLElement | null>, isOpen: boolean): void {
   useEffect(() => {
@@ -17,13 +19,17 @@ export function usePinnedPanels(pageRef: RefObject<HTMLElement | null>, isOpen: 
       const heightOf = (selector: string) =>
         page.querySelector<HTMLElement>(`:scope > ${selector}`)?.offsetHeight ?? 0;
       const panel = heightOf('.review-panel');
-      const bar = heightOf('.parts-bar.is-following');
-      const isPinned = bar > 0 && panel + bar <= page.clientHeight * MOST_COVERED;
-      const pinned = panel + (isPinned ? bar : 0);
-      page.toggleAttribute('data-pins-parts', isPinned);
+      const { bar, instrument } = choosePinned(page.clientHeight, {
+        panel,
+        bar: heightOf('.parts-bar.is-following'),
+        instrument: window.matchMedia(PHONE).matches ? 0 : heightOf('.instrument-panel'),
+      });
+      page.toggleAttribute('data-pins-parts', bar > 0);
+      page.toggleAttribute('data-pins-instrument', instrument > 0);
       page.style.setProperty('--pinned-panel', `${panel}px`);
-      page.style.setProperty('--pinned', `${pinned}px`);
-      page.style.setProperty('--below-pinned', `${page.clientHeight - pinned}px`);
+      page.style.setProperty('--pinned', `${panel + bar}px`);
+      page.style.setProperty('--docked', `${instrument}px`);
+      page.style.setProperty('--below-pinned', `${page.clientHeight - panel - bar}px`);
     };
 
     const sizes = new ResizeObserver(measure);
@@ -31,7 +37,7 @@ export function usePinnedPanels(pageRef: RefObject<HTMLElement | null>, isOpen: 
       sizes.disconnect();
       sizes.observe(page);
       page
-        .querySelectorAll(':scope > .review-panel, :scope > .parts-bar')
+        .querySelectorAll(':scope > :is(.review-panel, .parts-bar, .instrument-panel)')
         .forEach((el) => sizes.observe(el));
       measure();
     };
@@ -46,6 +52,8 @@ export function usePinnedPanels(pageRef: RefObject<HTMLElement | null>, isOpen: 
   }, [pageRef, isOpen]);
 }
 
-/** How much of the top of a scrolled page is covered by the panels that follow it. */
-export const pinnedHeight = (page: HTMLElement) =>
-  parseFloat(page.style.getPropertyValue('--pinned')) || 0;
+/** How much of a scrolled page is covered by the panels that follow it. */
+export function pinnedHeights(page: HTMLElement): { top: number; bottom: number } {
+  const read = (name: string) => parseFloat(page.style.getPropertyValue(name)) || 0;
+  return { top: read('--pinned'), bottom: read('--docked') };
+}

@@ -96,6 +96,7 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
   - Na página Praticar, **Exportar PDF** monta o estudo inteiro em folhas A4, com fundo branco em qualquer tema, e abre a impressão do navegador. Escolha **Salvar como PDF** no destino.
   - Sai o que estiver ligado em `Partitura`, `Tablatura` e no menu `Exibir`, com a dica de cada compasso. Sem notas escritas, sai a grade de acordes. O braço não é impresso.
 - **Braço Interativo do Baixo (SVG 2 camadas):**
+  - Na página Praticar, fica preso acima da barra de reprodução, abaixo da partitura. No celular e em janelas baixas, vem depois da partitura, sem ficar preso.
   - 4 ou 5 cordas (`G` no topo → `B`/`E` embaixo), casas `0–20` com marcações de escala.
   - **Camada de fundo:** mapa do acorde/escala do compasso atual colorido por função harmônica, com filtro por região do braço (`Todas`, `Auto`, `0–5`, `4–9`, `7–12`, `12–17`) e seletor de rótulo (`Auto` / `Grau` / `Nota`).
   - **Camada de frente:** destaca a casa exata tocada no instante + dedo da mão esquerda.

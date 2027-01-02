@@ -41,7 +41,7 @@ export function followScrollTop(
   }
 
   if (target.top >= view.top && target.bottom <= view.top + view.height) return null;
-  // Keeps what is above the score, such as the fretboard, on screen for as long as possible
+  // Keeps what is above the score, such as the title, on screen for as long as possible
   const scrollTop = Math.min(target.top - MARGIN, target.bottom + MARGIN - view.height);
   return Math.max(0, fits(target) ? scrollTop : target.top - MARGIN);
 }
