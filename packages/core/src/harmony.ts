@@ -304,6 +304,19 @@ export function classifyNoteRole(
 }
 
 /**
+ * How a chord and its scale name their notes, by chroma: the A7 of D minor has both C# and Bb.
+ * Simplified, so that no name belongs to another octave (Cb) or has two accidentals.
+ */
+export function chordNoteNames(
+  chordNotes: readonly string[],
+  scaleNotes: readonly string[],
+): Map<number, string> {
+  return new Map(
+    [...scaleNotes, ...chordNotes].map((note) => [Note.chroma(note) ?? -1, Note.simplify(note)]),
+  );
+}
+
+/**
  * Generates the fretboard highlight map for a chord + optional scale across frets 0..maxFret.
  */
 export function buildFretboardMap(
@@ -317,12 +330,7 @@ export function buildFretboardMap(
   const fretLimit = Math.min(maxFret ?? profile.frets, profile.frets);
   const scaleNotes = scale && scale.valid ? scale.notes : [];
 
-  // Named by the chord and the scale, because the A7 of D minor has both C# and Bb. Simplified,
-  // so that no name belongs to another octave (Cb) or has two accidentals
-  const names = new Map(
-    [...scaleNotes, ...chord.notes].map((note) => [Note.chroma(note), Note.simplify(note)]),
-  );
-
+  const names = chordNoteNames(chord.notes, scaleNotes);
   const highlights: FretboardHighlight[] = [];
 
   for (const s of profile.strings) {

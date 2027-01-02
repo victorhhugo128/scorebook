@@ -1,14 +1,13 @@
 import React, { useMemo } from 'react';
 import {
-  classifyNoteRole,
   eventTones,
   midiToPitch,
-  resolveChord,
   type EpartDocument,
   type ResolvedNoteEvent,
   type ResolvedTone,
 } from '@epart/core';
 import { usePlaybackValue } from '../hooks/usePlaybackValue';
+import { notesAgainst } from '../piano-notes';
 import { activeChordIn, type PlaybackStore } from '../playback-store';
 import { getIntervalColor, PIANO_KEY_COLORS, useTheme } from '../theme';
 import type { ScaffoldingSettings } from '../types/studies';
@@ -61,27 +60,7 @@ export const KeyboardView: React.FC<KeyboardViewProps> = ({
   const nextEvent = usePlaybackValue(playback, (now) => now.nextEvent);
   const keys = useMemo(() => buildPianoKeys(low, high, VIEW_WIDTH), [low, high]);
 
-  // Degree and role of each of the twelve notes against the current chord
-  const chordMap = useMemo(() => {
-    if (!activeChord) return [];
-    const { intervals } = resolveChord(activeChord.symbol);
-    const preferFlats = [...activeChord.chordNotes, ...activeChord.scaleNotes].some((n) =>
-      n.slice(1).includes('b'),
-    );
-    return Array.from({ length: 12 }, (_, chroma) => {
-      const name = midiToPitch(60 + chroma, preferFlats).replace(/\d+$/, '');
-      return {
-        name,
-        ...classifyNoteRole(
-          name,
-          activeChord.root,
-          activeChord.chordNotes,
-          intervals,
-          activeChord.scaleNotes,
-        ),
-      };
-    });
-  }, [activeChord]);
+  const chordMap = useMemo(() => (activeChord ? notesAgainst(activeChord) : []), [activeChord]);
 
   const byMidi = (event?: ResolvedNoteEvent | null) =>
     new Map<number | undefined, ResolvedTone>(
@@ -119,7 +98,9 @@ export const KeyboardView: React.FC<KeyboardViewProps> = ({
         />
         {!playing && chordNote && chordNote.role !== 'outside' && (
           <g opacity={isChordTone ? 0.95 : 0.55}>
-            <title>{`${midiToPitch(midi)} (${chordNote.degree})`}</title>
+            <title>
+              {`${midiToPitch(midi).replace(/^\D+/, chordNote.name)} (${chordNote.degree})`}
+            </title>
             <circle
               cx={cx}
               cy={markerY}
