@@ -17,6 +17,7 @@ beforeAll(async () => {
   app = await startApp({
     longo: bassStudy('Longo', 240, LONG),
     curto: bassStudy('Curto', 100, LONG.slice(0, 2)),
+    acordes: bassStudy('Acordes', 100, ['C2/1@A3']).replace('{ notes', '{ chord: "C7", notes'),
     dificil: bassStudy('Difícil', 100, [...LONG.slice(0, 29), HARD, ...LONG.slice(0, 9)]),
   });
 });
@@ -100,6 +101,42 @@ describe('the neck under the score', () => {
     expect(await bottomOf(panel)).toBeLessThan(768);
     await panel.getByLabel('Região').selectOption('Casas 0–5');
     expect(await panel.getByLabel('Região').inputValue()).toBe('0-5');
+  });
+});
+
+describe('the notes marked on the neck', () => {
+  const layer = async () => {
+    await page.getByRole('button', { name: 'Exibir' }).click();
+    const value = await page.getByLabel('Notas marcadas').inputValue();
+    await page.keyboard.press('Escape');
+    return value;
+  };
+
+  it('are the ones of the chord, until the whole scale is asked for', async () => {
+    await open('acordes', 1366, 768);
+    expect(await layer()).toBe('tetrad');
+    await neck().getByText('7ª', { exact: true }).waitFor();
+    expect(await neck().getByText('Escala', { exact: true }).count()).toBe(0);
+
+    await page.getByRole('button', { name: 'Exibir' }).click();
+    await page.getByLabel('Notas marcadas').selectOption('Escala completa');
+    await neck().getByText('Escala', { exact: true }).waitFor();
+    await page.reload();
+    await neck().getByText('Escala', { exact: true }).waitFor();
+    expect(await layer()).toBe('all');
+  });
+
+  it('stay as they were saved before the tetrad was the start', async () => {
+    await page.goto(app.url);
+    await page.evaluate(() =>
+      localStorage.setItem(
+        'epart-fretboard-v1',
+        JSON.stringify({ region: '0-5', labels: 'auto', layer: 'all' }),
+      ),
+    );
+    await page.reload();
+    await open('acordes', 1366, 768);
+    expect(await layer()).toBe('all');
   });
 });
 

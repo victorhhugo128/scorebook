@@ -89,7 +89,7 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
   - Tudo fica no menu `Exibir`, no cabeçalho de Praticar e do Toque Livre. Ele só oferece o que muda alguma coisa na música aberta: sem acordes, por exemplo, não há cifras nem graus para ligar.
   - **Painéis:** `Partitura` (Clave de Fá `8vb`), `Tablatura` e `Braço` interativo (teclado, no piano).
   - **Notas:** cifras e dicas por compasso, funções harmônicas, nomes das notas, graus / intervalos (`R`, `b3`, `3`, `5`, `b7`, `7`) e dedilhado (`1–4`).
-  - **Braço:** quais notas do acorde aparecem, em que região e com que rótulos.
+  - **Braço:** quais notas do acorde aparecem (a tétrade, até você escolher outras), em que região e com que rótulos.
 - **Partitura & Tablatura (VexFlow SVG):**
   - Transposição visual automática `+1 oitava` (`8vb`) para contrabaixo.
   - Rolagem automática: a página acompanha a música e mostra a próxima linha no último compasso da atual.

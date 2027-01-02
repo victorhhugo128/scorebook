@@ -15,7 +15,8 @@ export interface NeckSettings {
   layer: NeckLayer;
 }
 
-const DEFAULT_NECK: NeckSettings = { region: 'all', labels: 'auto', layer: 'all' };
+/** With the whole scale, nearly every fret is marked and the chord gets lost among them. */
+const DEFAULT_NECK: NeckSettings = { region: 'all', labels: 'auto', layer: 'tetrad' };
 
 /** What is on screen and how, the same in every page with a player. */
 export interface Display {
