@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   earResolution,
   earSound,
@@ -12,6 +12,7 @@ import type { EarData } from '../ear/ear-data';
 import { earOverview } from '../ear/ear-review';
 import {
   answerEarQuestion,
+  DEFAULT_EAR_SETTINGS,
   nextEarQuestion,
   saveEarAnswer,
   startEarSession,
@@ -20,11 +21,22 @@ import {
   type EarSettings,
 } from '../ear/ear-session';
 import { earStore } from '../ear/ear-store';
+import { useStored } from './useStored';
 
 export function useEarData(): EarData {
   const store = earStore();
   useEffect(() => void store.sync(), [store]);
   return useSyncExternalStore(store.subscribe, store.get);
+}
+
+export function useEarSettings(): [
+  EarSettings,
+  (update: (previous: EarSettings) => EarSettings) => void,
+] {
+  const [stored, change] = useStored('epart-ear-settings-v1', DEFAULT_EAR_SETTINGS);
+  // Settings saved by an earlier version may lack the newer ones
+  const settings = useMemo(() => ({ ...DEFAULT_EAR_SETTINGS, ...stored }), [stored]);
+  return [settings, change];
 }
 
 /** What is being heard. */

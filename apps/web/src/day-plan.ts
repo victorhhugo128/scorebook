@@ -20,8 +20,15 @@ import type { StudyEntry } from './types/studies';
 export const PLAN_PARTS = ['ear', 'weak', 'song', 'resume'] as const;
 export type PlanPart = (typeof PLAN_PARTS)[number];
 
+export const PART_LABELS: Record<PlanPart, string> = {
+  ear: 'Ouvido',
+  weak: 'Trecho fraco',
+  song: 'Música',
+  resume: 'Retomar',
+};
+
+/** How long a day of practice may be, in minutes. */
 export const PLAN_LENGTHS = [20, 30] as const;
-export type PlanLength = (typeof PLAN_LENGTHS)[number];
 
 export interface PlanItem {
   part: PlanPart;
@@ -312,3 +319,43 @@ export function itemProgress(
   const share = Math.min(1, done);
   return { minutes: Math.floor(share * minutes + 1e-9), share, isDone: done >= 1 };
 }
+
+/** What the player chose for the plan, kept from one day to the next. */
+export interface PlanChoices {
+  minutes: number;
+  parts: readonly PlanPart[];
+  /** Ids of the studies passed over, and the day it was. */
+  skipped: { day: number; ids: readonly string[] };
+}
+
+export const DEFAULT_PLAN_CHOICES: PlanChoices = {
+  minutes: PLAN_LENGTHS[0],
+  parts: PLAN_PARTS,
+  skipped: { day: 0, ids: [] },
+};
+
+/** The choices as they were kept, or the usual ones in place of what cannot be used. */
+export function validChoices(stored: Partial<PlanChoices>): PlanChoices {
+  const { minutes, parts, skipped } = { ...DEFAULT_PLAN_CHOICES, ...stored };
+  const known = PLAN_PARTS.filter((part) => Array.isArray(parts) && parts.includes(part));
+  return {
+    minutes: PLAN_LENGTHS.find((length) => length === minutes) ?? DEFAULT_PLAN_CHOICES.minutes,
+    parts: known.length > 0 ? known : PLAN_PARTS,
+    skipped: Array.isArray(skipped?.ids) ? skipped : DEFAULT_PLAN_CHOICES.skipped,
+  };
+}
+
+/** Turns a part on or off. The last one stays on, or there would be no plan. */
+export function togglePart(choices: PlanChoices, part: PlanPart): PlanChoices {
+  const parts = PLAN_PARTS.filter((p) => choices.parts.includes(p) !== (p === part));
+  return parts.length > 0 ? { ...choices, parts } : choices;
+}
+
+/** The studies passed over today; those of another day are suggested again. */
+export const skippedOn = ({ skipped }: PlanChoices, today: number): readonly string[] =>
+  skipped.day === today ? skipped.ids : [];
+
+export const skipStudy = (choices: PlanChoices, studyId: string, today: number): PlanChoices => ({
+  ...choices,
+  skipped: { day: today, ids: [...skippedOn(choices, today), studyId] },
+});

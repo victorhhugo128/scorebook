@@ -913,6 +913,69 @@ kbd {
   color: var(--epart-ui-text-secondary);
 }
 
+/* Plan of the day */
+.plan-list,
+.plan-missing {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.plan-card {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  padding: 14px 16px;
+  border-radius: var(--radius-m);
+  border: 1px solid var(--epart-ui-border);
+  background: var(--epart-ui-surface);
+}
+
+.plan-card-text {
+  display: flex;
+  flex: 1 1 280px;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.plan-card-text h2 {
+  margin: 0;
+  font-size: inherit;
+}
+
+.plan-card-progress {
+  display: flex;
+  flex: 0 1 200px;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.plan-done {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+
+/* As wide as both buttons, so the bars line up */
+.plan-card-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 216px;
+}
+
+.plan-missing {
+  gap: 4px;
+  font-size: var(--text-s);
+  color: var(--epart-ui-text-secondary);
+}
+
 /* Progress */
 .progress-section,
 .progress-card-body {
@@ -2528,6 +2591,11 @@ kbd {
 
   .topbar-actions {
     margin-left: 0;
+  }
+
+  .plan-card-progress,
+  .plan-card-actions {
+    flex: 1 1 100%;
   }
 
   .page-header-text {

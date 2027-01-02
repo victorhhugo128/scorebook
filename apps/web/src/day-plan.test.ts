@@ -2,9 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { validateEpartYaml } from '@epart/core';
 import {
   buildDayPlan,
+  DEFAULT_PLAN_CHOICES,
   itemProgress,
   PLAN_PARTS,
   shareMinutes,
+  skippedOn,
+  skipStudy,
+  togglePart,
+  validChoices,
   weaknesses,
   weakStretch,
   type DayPlanOptions,
@@ -334,6 +339,31 @@ function earRound(when: number, right: number, questions = 10): EarRound {
   const items = { up4: [right, questions] as const };
   return { skill: 'intervals', at: when, seconds: 60, level: 1, questions, right, items, mixups: {} } as EarRound;
 }
+
+describe('the choices of the player', () => {
+  it('always keep a part on, in the order of the plan', () => {
+    let choices = DEFAULT_PLAN_CHOICES;
+    for (const part of ['ear', 'song', 'resume'] as const) choices = togglePart(choices, part);
+    expect(choices.parts).toEqual(['weak']);
+    expect(togglePart(choices, 'weak').parts).toEqual(['weak']);
+    expect(togglePart(choices, 'ear').parts).toEqual(['ear', 'weak']);
+  });
+
+  it('pass over a study only for the day', () => {
+    const skipped = skipStudy(skipStudy(DEFAULT_PLAN_CHOICES, 'a', today), 'b', today);
+    expect(skippedOn(skipped, today)).toEqual(['a', 'b']);
+    expect(skippedOn(skipped, at(-1, 0))).toEqual([]);
+    expect(skippedOn(skipStudy(skipped, 'c', at(-1, 0)), at(-1, 0))).toEqual(['c']);
+  });
+
+  it('fall back to the usual ones when what was kept cannot be used', () => {
+    expect(validChoices({})).toEqual(DEFAULT_PLAN_CHOICES);
+    const broken = { minutes: 7, parts: ['outra'], skipped: null } as unknown as typeof DEFAULT_PLAN_CHOICES;
+    expect(validChoices(broken)).toEqual(DEFAULT_PLAN_CHOICES);
+    const kept = { minutes: 30, parts: ['song' as const], skipped: { day: today, ids: ['a'] } };
+    expect(validChoices(kept)).toEqual(kept);
+  });
+});
 
 describe('progress of an item', () => {
   const song = { studyId: 'a', minutes: 10 };

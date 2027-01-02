@@ -47,13 +47,20 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
 - Com `--json` (em `validate`, `midi-inspect` e `info`), os erros também saem em JSON, na saída padrão: `{ "valid": false, "error": "…" }`. O código de saída é 1.
 
 ### 3. Estúdio Web (`@epart/web`)
-- **Seis páginas**, cada uma com endereço próprio (o botão voltar do navegador funciona e cada estudo tem seu link):
+- **Sete páginas**, cada uma com endereço próprio (o botão voltar do navegador funciona e cada estudo tem seu link):
+  - **Hoje** (`#/hoje`): o plano do dia, de 20 ou 30 minutos. Cada item diz por que está ali, quantos minutos pede e abre no lugar certo.
   - **Biblioteca** (`#/biblioteca`): todos os estudos, com busca, favoritos e filtros por tipo, instrumento, tom e nível. **Continuar** abre o último estudo praticado, e a lista pode ser ordenada pelos mais recentes.
   - **Repertório** (`#/repertorio`): as músicas que você já toca ou está aprendendo, separadas dos estudos, com artista, situação (`Aprendendo`, `Pronta`, `Revisar`) e data em que aprendeu. Abrem no mesmo player, com loop, PDF e progresso.
   - **Praticar** (`#/praticar/<estudo>`): a partitura e os controles de reprodução. O app abre aqui, no último estudo. Troque de estudo pelas setas ou pela lista `☰`.
   - **Toque Livre** (`#/toque-livre`): o laboratório de progressões.
   - **Ouvido** (`#/ouvido`): o treino de ouvido.
   - **Progresso** (`#/progresso`): tempo de prática por dia ou por semana, dias seguidos, precisão das avaliações, evolução do BPM em cada estudo e os estudos parados há uma semana ou mais, com um botão para retomar.
+- **Plano do dia:** a página Hoje divide o tempo entre até quatro partes, e você liga só as que quiser:
+  - **Ouvido:** a Rodada do dia, com quantos itens há para rever.
+  - **Trecho fraco:** até quatro compassos que saíram errados nas avaliações, já em loop, sem mudar o loop salvo do estudo. Um compasso sai da lista quando você o acerta em um andamento igual ou maior que o do erro. Os que têm notas em dúvida na transcrição não entram.
+  - **Música:** a que está em `Aprendendo` ou `Revisar` há mais tempo sem tocar.
+  - **Retomar:** um estudo parado há uma semana ou mais; sem nenhum, um favorito ou um que você nunca tocou.
+  - Uma parte sem nada a sugerir dá o seu tempo às outras. Cada item se completa sozinho, com o tempo tocado no dia (pausas não contam) ou com as 10 perguntas do ouvido. A lista usa o que foi praticado até ontem e por isso não muda durante o dia. **Trocar** traz outra sugestão, só por hoje.
 - **Hot-Reload em tempo real sobre `data/studies/`:** salvar, criar ou remover qualquer `.epart.yaml` em `data/studies/` atualiza o navegador instantaneamente, exibindo inclusive erros/avisos de validação na tela (`DiagnosticsPanel`).
 - **Transcrever gravação (servidor dev, instalação opcional):**
   - Em **Repertório → Transcrever gravação**, envie um WAV só do baixo, gravado com metrônomo, e confira BPM, compasso e onde começa o tempo 1. O app detecta o BPM; se vier a metade ou o dobro, corrija com **½** e **2×**, e se ele ficar em dúvida, o campo vem vazio. O valor pode vir quebrado, como 138,09: mantenha assim, porque um décimo de diferença já desloca a tab no fim da música. Em **Região do braço**, escolha as casas onde você toca, ou deixe **Automática**. O **player** toca a gravação inteira com o clique: pause, clique para pular, arraste a onda para navegar, use a roda do mouse para o zoom, arraste a linha do tempo 1 e mude o BPM enquanto ouve, com as batidas desenhadas sobre a onda. A tecla `F` abre em tela cheia. A tab sai em cerca de um minuto, sem enviar o áudio para a internet.

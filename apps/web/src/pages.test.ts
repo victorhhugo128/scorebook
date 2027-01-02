@@ -14,6 +14,7 @@ import type { StudyEntry } from './types/studies';
 describe('routes', () => {
   it('survives a round trip through the address bar', () => {
     const routes: Route[] = [
+      { page: 'today' },
       { page: 'library' },
       { page: 'live-lab' },
       { page: 'repertoire' },

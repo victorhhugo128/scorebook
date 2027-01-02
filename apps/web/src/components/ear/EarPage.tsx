@@ -1,8 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { earOverview } from '../../ear/ear-review';
-import { DEFAULT_EAR_SETTINGS } from '../../ear/ear-session';
-import { useEarData, useEarRound } from '../../hooks/useEar';
-import { useStored } from '../../hooks/useStored';
+import { useEarData, useEarRound, useEarSettings } from '../../hooks/useEar';
 import { EarHome } from './EarHome';
 import { EarQuestionView } from './EarQuestionView';
 import { EarSummary } from './EarSummary';
@@ -10,9 +8,7 @@ import { EarSummary } from './EarSummary';
 /** The ear training: choose an exercise, play a round, see how it went. */
 export const EarPage: React.FC = () => {
   const { rounds } = useEarData();
-  const [stored, changeSettings] = useStored('epart-ear-settings-v1', DEFAULT_EAR_SETTINGS);
-  // Settings saved by an earlier version may lack the newer ones
-  const settings = useMemo(() => ({ ...DEFAULT_EAR_SETTINGS, ...stored }), [stored]);
+  const [settings, changeSettings] = useEarSettings();
   const controls = useEarRound(settings);
   const [finishedId, setFinishedId] = useState<string | null>(null);
   const { session, start, leave } = controls;
