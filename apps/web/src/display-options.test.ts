@@ -12,6 +12,7 @@ const ALL_ON: ScaffoldingSettings = {
   showFingering: true,
   showChordsAndTips: true,
   showHarmonicFunction: true,
+  showChordDetails: true,
 };
 
 const read = (measures: string, { instrument = 'bass_4_eadg', mode = 'study' } = {}) =>
@@ -57,9 +58,11 @@ describe('what the "Exibir" menu offers', () => {
   it('leaves out the score where there is only a chart', () => {
     expect(offered(CHART)).toEqual({
       panels: ['Braço'],
-      notes: ['Escalas e dicas', 'Funções harmônicas'],
+      notes: ['Funções harmônicas', 'Função, escala e inversão'],
       neck: { hasChords: true, followsScore: false },
     });
+    const tipped = read('  - { chord: "C", tip: "Respire" }\n', { mode: 'backing' });
+    expect(offered(tipped).notes).toContain('Dicas');
   });
 
   it('has no neck to adjust when it is off, nor in the piano', () => {

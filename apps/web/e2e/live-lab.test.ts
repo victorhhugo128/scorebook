@@ -12,6 +12,7 @@ import {
   openLabPart,
   pauseButton,
   position,
+  toggleDisplay,
 } from './player';
 
 let app: TestApp;
@@ -109,6 +110,15 @@ describe('Toque Livre', () => {
     const positions = () => chart().locator('.backing-voicing span:first-child').allTextContents();
     const notes = () => chart().locator('.backing-voicing span:last-child').allTextContents();
     await write('| F | G | C | F |');
+    // Only the notes, until the rest is asked for
+    await expect.poll(() => chart().locator('.backing-voicing').allTextContents()).toEqual([
+      'Fá Lá Dó',
+      'Sol Si Ré',
+      'Sol Dó Mi',
+      'Lá Dó Fá',
+    ]);
+    await toggleDisplay(page, 'Função, escala e inversão');
+    await chart().getByText('F lídio').first().waitFor();
     await expect.poll(positions).toEqual(['Fundamental', 'Fundamental', '2ª inversão', '1ª inversão']);
     expect(await notes()).toEqual(['Fá Lá Dó', 'Sol Si Ré', 'Sol Dó Mi', 'Lá Dó Fá']);
 
@@ -317,7 +327,7 @@ describe('Toque Livre', () => {
       await version('B').click();
       await expect.poll(() => version('B').textContent()).toContain('1ª inversão · Mi Sol Dó');
       const played = chart().locator('[data-measure="2"] .backing-voicing');
-      await expect.poll(() => played.textContent()).toBe('1ª inversãoMi Sol Dó');
+      await expect.poll(() => played.textContent()).toBe('Mi Sol Dó');
       expect(await guideBass().inputValue()).toBe('off');
       expect(await panel().getByRole('button', { name: /^Ficar com/ }).count()).toBe(0);
     });

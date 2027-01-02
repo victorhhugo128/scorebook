@@ -13,7 +13,7 @@ export interface ChordChartProps {
   document: EpartDocument;
   scaffolding: ScaffoldingSettings;
   theme: ThemeTokens;
-  /** Tells in which position the comping plays each chord, and its notes. */
+  /** Tells the notes the comping plays in each chord and, with the details on, their position. */
   showPositions?: boolean;
   /** The props below only matter on screen; on paper nothing is playing. */
   activeMeasureIndex?: number;
@@ -92,10 +92,10 @@ export const ChordChart: React.FC<ChordChartProps> = ({
                           </span>
                         )}
                       </div>
-                      {scaffolding.showHarmonicFunction && fn && (
+                      {scaffolding.showChordDetails && fn && (
                         <div className="backing-scale-label">{fn.label}</div>
                       )}
-                      {scaffolding.showChordsAndTips && seg.scale && (
+                      {scaffolding.showChordDetails && seg.scale && (
                         <div className="backing-scale-label">{formatScale(seg.scale)}</div>
                       )}
                       {showPositions && seg.voicing.length > 0 && (
@@ -103,7 +103,7 @@ export const ChordChart: React.FC<ChordChartProps> = ({
                           className="backing-voicing"
                           title="Posição e notas da cama harmônica, do grave para o agudo"
                         >
-                          <span>{positionLabel(seg)}</span>
+                          {scaffolding.showChordDetails && <span>{positionLabel(seg)}</span>}
                           <span>{voicingNotes(seg)}</span>
                         </div>
                       )}

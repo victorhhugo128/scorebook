@@ -22,6 +22,7 @@ const SHOW_ALL: ScaffoldingSettings = {
   showFingering: true,
   showChordsAndTips: true,
   showHarmonicFunction: true,
+  showChordDetails: true,
 };
 
 function study(instrument: string, notes: string | null, count: number): EpartDocument {

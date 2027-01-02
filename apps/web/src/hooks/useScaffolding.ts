@@ -13,12 +13,14 @@ const DEFAULT_SCAFFOLDING: ScaffoldingSettings = {
   showFingering: true,
   showChordsAndTips: true,
   showHarmonicFunction: true,
+  // The chart starts with what is read while playing: the chord, its degree and its notes
+  showChordDetails: false,
 };
 
 /** What the score and the neck show, remembered between visits, and how to turn each layer on or off. */
 export function useScaffolding() {
   const [scaffolding, setScaffolding] = useState<ScaffoldingSettings>(() => ({
-    // A layer that is newer than what was saved starts on
+    // A layer that is newer than what was saved starts as in a new visit
     ...DEFAULT_SCAFFOLDING,
     ...readStored<Partial<ScaffoldingSettings>>(STORAGE_KEY, {}),
   }));

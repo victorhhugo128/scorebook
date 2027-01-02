@@ -43,15 +43,16 @@ export function displayOptions(
     { key: 'showFretboard', label: hasStrings ? 'Braço' : 'Teclado' },
   ];
   const notes: Array<DisplayToggle | false> = [
-    (hasChords || measures.some(({ tip }) => tip)) && {
+    ((showsNotes && hasChords) || measures.some(({ tip }) => tip)) && {
       key: 'showChordsAndTips',
-      label: showsNotes ? 'Cifras e dicas' : 'Escalas e dicas',
+      label: showsNotes ? 'Cifras e dicas' : 'Dicas',
     },
     hasChords &&
       (key !== undefined || chords.some((chord) => chord.harmonicFunction)) && {
         key: 'showHarmonicFunction',
         label: 'Funções harmônicas',
       },
+    hasChords && !showsNotes && { key: 'showChordDetails', label: 'Função, escala e inversão' },
     showsNotes && { key: 'showNoteNames', label: 'Nomes das notas' },
     ((showsNotes && tones.some(({ degree }) => degree)) || (showsKeyboard && hasChords)) && {
       key: 'showDegrees',
