@@ -326,6 +326,10 @@ export function App() {
             songs={songs}
             selectedId={selectedId}
             progress={progress}
+            favorites={favorites}
+            onToggleFavorite={handleToggleFavorite}
+            onDelete={hasLocalServer ? handleDeleteStudy : undefined}
+            deletingId={deletingId}
             recorder={
               hasLocalServer && (
                 <RecordingForm

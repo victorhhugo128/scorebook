@@ -12,13 +12,13 @@ import {
   studyTitle,
   type StudyFilters,
   type StudyModeFilter,
+  type StudyOrder,
 } from '../library';
 import { progressSummary, sortByRecent, type ProgressLog } from '../progress';
 import { routeHref } from '../routes';
 import type { StudyEntry } from '../types/studies';
-import { DeleteConfirm } from './DeleteConfirm';
-import { FavoriteButton } from './FavoriteButton';
 import { Icon } from './Icon';
+import { StudyCard } from './StudyCard';
 
 export interface LibraryPageProps {
   /** False hides the page but keeps its state. */
@@ -36,8 +36,6 @@ export interface LibraryPageProps {
   /** AI generator; undefined when there is no local server. */
   generator?: React.ReactNode;
 }
-
-type StudyOrder = 'folder' | 'recent';
 
 const MODE_OPTIONS: ReadonlyArray<[StudyModeFilter, string]> = [
   ['all', 'Todos'],
@@ -68,7 +66,6 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
     [chosenFilters, options],
   );
   const [generating, setGenerating] = useState(false);
-  const [confirmingId, setConfirmingId] = useState<string | null>(null);
 
   const [order, changeOrder] = useStored<StudyOrder>('epart-library-order-v1', 'folder');
 
@@ -237,67 +234,39 @@ export const LibraryPage: React.FC<LibraryPageProps> = ({
             const doc = entry.validation.document;
             const errors = entry.validation.errors.length;
             const warnings = entry.validation.warnings.length;
-            const confirming = confirmingId === entry.id;
             return (
-              <article
+              <StudyCard
                 key={entry.id}
-                className={`study-card${entry.id === selectedId ? ' is-selected' : ''}`}
+                entry={entry}
+                selected={entry.id === selectedId}
+                favorite={favorites.includes(entry.id)}
+                onToggleFavorite={onToggleFavorite}
+                onDelete={onDelete}
+                deleting={deletingId === entry.id}
               >
-                <a
-                  className="study-card-link"
-                  href={routeHref({ page: 'practice', studyId: entry.id })}
-                >
-                  <span className="study-card-title">{studyTitle(entry)}</span>
-                  {doc && (
-                    <>
-                      <span className="study-card-meta">{studySummary(doc)}</span>
-                      <span className="study-card-meta">{studyDetails(doc)}</span>
-                    </>
-                  )}
-                  {progress[entry.id] && (
-                    <span className="study-card-meta">
-                      {progressSummary(progress[entry.id], now)}
-                    </span>
-                  )}
-                  {(doc?.mode === 'backing' || errors > 0 || warnings > 0) && (
-                    <span className="study-card-badges">
-                      {doc?.mode === 'backing' && <span className="badge">Backing</span>}
-                      {errors > 0 && (
-                        <span className="badge badge-error">{plural(errors, 'erro')}</span>
-                      )}
-                      {errors === 0 && warnings > 0 && (
-                        <span className="badge badge-warning">{plural(warnings, 'aviso')}</span>
-                      )}
-                    </span>
-                  )}
-                </a>
-
-                <div className="study-card-actions">
-                  <FavoriteButton
-                    title={studyTitle(entry)}
-                    favorite={favorites.includes(entry.id)}
-                    onToggle={() => onToggleFavorite(entry.id)}
-                  />
-                  {onDelete && !confirming && (
-                    <button
-                      type="button"
-                      className="btn btn-quiet btn-icon study-card-delete"
-                      aria-label={`Deletar ${studyTitle(entry)}`}
-                      title={`Deletar ${entry.filename}`}
-                      onClick={() => setConfirmingId(entry.id)}
-                    >
-                      <Icon name="trash" />
-                    </button>
-                  )}
-                </div>
-                {onDelete && confirming && (
-                  <DeleteConfirm
-                    busy={deletingId === entry.id}
-                    onCancel={() => setConfirmingId(null)}
-                    onConfirm={() => void onDelete(entry).finally(() => setConfirmingId(null))}
-                  />
+                {doc && (
+                  <>
+                    <span className="study-card-meta">{studySummary(doc)}</span>
+                    <span className="study-card-meta">{studyDetails(doc)}</span>
+                  </>
                 )}
-              </article>
+                {progress[entry.id] && (
+                  <span className="study-card-meta">
+                    {progressSummary(progress[entry.id], now)}
+                  </span>
+                )}
+                {(doc?.mode === 'backing' || errors > 0 || warnings > 0) && (
+                  <span className="study-card-badges">
+                    {doc?.mode === 'backing' && <span className="badge">Backing</span>}
+                    {errors > 0 && (
+                      <span className="badge badge-error">{plural(errors, 'erro')}</span>
+                    )}
+                    {errors === 0 && warnings > 0 && (
+                      <span className="badge badge-warning">{plural(warnings, 'aviso')}</span>
+                    )}
+                  </span>
+                )}
+              </StudyCard>
             );
           })}
         </div>

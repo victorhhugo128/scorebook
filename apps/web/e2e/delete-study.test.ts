@@ -175,6 +175,37 @@ describe('deleting a study', () => {
     expect(files()).toEqual(ALL.slice(1));
   });
 
+  it('lists the songs like the studies: favorites, the last ones played and deleting', async () => {
+    fs.writeFileSync(songFile('x'), bassStudy('Canção', 90, ['G2/1@D5']));
+    fs.writeFileSync(songFile('y'), bassStudy('Outra canção', 80, ['C2/1@A3']));
+    const played = { studyId: 'repertorio/y', startedAt: 1, endedAt: 2, seconds: 60 };
+    const practice = { version: 1, sessions: { s: played }, takes: {}, favorites: {}, settings: {} };
+    fs.writeFileSync(path.join(app.dataDir, 'progress.json'), JSON.stringify(practice));
+    await page.goto(`${app.url}#/repertorio`);
+    await page.reload();
+    const expectSongs = (titles: string[]) =>
+      expect
+        .poll(() => page.locator('.study-card:visible .study-card-title').allTextContents(), {
+          timeout: 8000,
+        })
+        .toEqual(titles);
+    await expectSongs(['Canção', 'Outra canção']);
+    await page.getByLabel('Ordem').locator('visible=true').selectOption('recent');
+    await expectSongs(['Outra canção', 'Canção']);
+
+    await button('Favorito: Canção').click();
+    await button('Favoritas').click();
+    await expectSongs(['Canção']);
+    await page.getByText('1 de 2 músicas').waitFor();
+    await button('Favoritas').click();
+
+    await button('Deletar Outra canção').click();
+    await button('Deletar').click();
+    await expectSongs(['Canção']);
+    expect(fs.existsSync(songFile('y'))).toBe(false);
+    await expectAddress('#/repertorio');
+  });
+
   it('works for songs, which go on to another song while there is one', async () => {
     fs.writeFileSync(songFile('x'), bassStudy('Canção', 90, ['G2/1@D5', 'F2/1@A8']));
     fs.writeFileSync(songFile('y'), bassStudy('Outra canção', 80, ['C2/1@A3']));

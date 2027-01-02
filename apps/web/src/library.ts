@@ -8,6 +8,9 @@ import type { StudyEntry } from './types/studies';
 
 export type StudyModeFilter = 'all' | 'study' | 'backing';
 
+/** As they are in the folder, or the ones practiced last first. */
+export type StudyOrder = 'folder' | 'recent';
+
 export interface StudyFilters {
   query: string;
   mode: StudyModeFilter;
