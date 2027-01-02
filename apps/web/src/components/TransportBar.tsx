@@ -52,7 +52,6 @@ export interface TransportBarProps {
 const COMP_LABEL: Record<string, string> = {
   rhodes: 'Rhodes',
   acoustic_guitar: 'Violão',
-  none: 'Harmonia',
 };
 
 const TIME_SCALE_OPTIONS: Array<{ value: TimeScaleMultiplier; label: string; title: string }> = [
@@ -143,6 +142,7 @@ export const TransportBar: React.FC<TransportBarProps> = ({
   const status = usePlaybackValue(playback, (now) => now.status);
   const isPlaying = status === 'playing';
 
+  /** Only what this music has. */
   const channels = [
     {
       name:
@@ -151,17 +151,19 @@ export const TransportBar: React.FC<TransportBarProps> = ({
           : (document?.instrumentProfile.label ?? 'Instrumento'),
       level: 'bass',
       mute: 'muteBass',
-      available: true,
     },
-    {
-      name: document ? (COMP_LABEL[document.backing.comp] ?? 'Harmonia') : 'Harmonia',
-      level: 'comp',
-      mute: 'muteComp',
-      available: document?.backing.comp !== 'none',
-    },
-    { name: 'Ritmo', level: 'drums', mute: 'muteDrums', available: true },
+    ...(document && document.backing.comp !== 'none'
+      ? [
+          {
+            name: COMP_LABEL[document.backing.comp] ?? 'Harmonia',
+            level: 'comp',
+            mute: 'muteComp',
+          } as const,
+        ]
+      : []),
+    { name: 'Ritmo', level: 'drums', mute: 'muteDrums' },
     ...(document?.recording
-      ? [{ name: 'Gravação', level: 'recording', mute: 'muteRecording', available: true } as const]
+      ? [{ name: 'Gravação', level: 'recording', mute: 'muteRecording' } as const]
       : []),
   ] as const;
 
@@ -173,7 +175,7 @@ export const TransportBar: React.FC<TransportBarProps> = ({
     RHYTHM_OPTIONS.find((o) => o.value === rhythmMode)?.short,
   ].filter(Boolean);
   const mutedSummary = channels
-    .filter((c) => c.available && mixer[c.mute])
+    .filter((c) => mixer[c.mute])
     .map((c) => c.name)
     .join(' · ');
 
@@ -427,7 +429,7 @@ export const TransportBar: React.FC<TransportBarProps> = ({
           }
         >
           <div className="settings-list">
-            {channels.map(({ name, level, mute, available }) => (
+            {channels.map(({ name, level, mute }) => (
               <div key={level} className="mixer-channel">
                 <span>{name}</span>
                 <input
@@ -436,7 +438,6 @@ export const TransportBar: React.FC<TransportBarProps> = ({
                   min={0}
                   max={100}
                   value={Math.round(mixer[level] * 100)}
-                  disabled={!available}
                   onChange={(e) =>
                     onMixerChange({ ...mixer, [level]: Number(e.target.value) / 100, [mute]: false })
                   }
@@ -446,7 +447,6 @@ export const TransportBar: React.FC<TransportBarProps> = ({
                   type="button"
                   className={`btn${mixer[mute] ? ' is-on' : ''}`}
                   aria-pressed={mixer[mute]}
-                  disabled={!available}
                   onClick={() => onMixerChange({ ...mixer, [mute]: !mixer[mute] })}
                   title={level === 'bass' ? `Mutar ${name} (tecla M)` : `Mutar ${name}`}
                 >
@@ -454,9 +454,11 @@ export const TransportBar: React.FC<TransportBarProps> = ({
                 </button>
               </div>
             ))}
-            <button type="button" className="btn" disabled={!onMixerReset} onClick={onMixerReset}>
-              Voltar ao padrão
-            </button>
+            {onMixerReset && (
+              <button type="button" className="btn" onClick={onMixerReset}>
+                Voltar ao padrão
+              </button>
+            )}
             <SoundStatus playback={playback} />
           </div>
         </Popover>

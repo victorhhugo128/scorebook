@@ -142,7 +142,12 @@ describe('changing studies', () => {
     await bpm(page).fill('85');
     await loopStart().selectOption({ label: '2' });
     await button('Mixer').click();
+    const mixer = page.getByRole('dialog', { name: 'Mixer' });
+    // It has neither a harmony nor anything to put back yet
+    expect(await mixer.getByRole('slider').count()).toBe(2);
+    expect(await mixer.getByText('Voltar ao padrão').count()).toBe(0);
     await page.getByTitle('Mutar Ritmo').click();
+    await mixer.getByText('Voltar ao padrão').waitFor();
     await page.keyboard.press('Escape');
     await link('Próximo estudo: Segundo').click();
     await expectSecond();
