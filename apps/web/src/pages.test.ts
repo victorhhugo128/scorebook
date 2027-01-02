@@ -29,8 +29,14 @@ describe('routes', () => {
     for (const route of routes) expect(parseRoute(routeHref(route))).toEqual(route);
   });
 
-  it('opens the practice page for empty, unknown or malformed addresses', () => {
-    for (const hash of ['', '#', '#/', '#/nada', '#/praticar/', '#/praticar/%E0%A4%A']) {
+  it('opens in Hoje, and for unknown addresses too', () => {
+    for (const hash of ['', '#', '#/', '#/nada']) {
+      expect(parseRoute(hash)).toEqual({ page: 'today' });
+    }
+  });
+
+  it('names no study when the address of the practice page is empty or malformed', () => {
+    for (const hash of ['#/praticar', '#/praticar/', '#/praticar/%E0%A4%A']) {
       expect(parseRoute(hash)).toEqual({ page: 'practice', studyId: null });
     }
   });

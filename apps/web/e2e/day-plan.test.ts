@@ -100,13 +100,11 @@ const expectLoop = (ends: [string, string] | 'música toda') =>
   expect.poll(() => loopRange(page), { timeout: 8000 }).toEqual(ends);
 
 describe('the plan of the day', () => {
-  it('says what to practice and why, and is the first page of the menu', async () => {
-    // The app still opens where the music is
+  it('says what to practice and why, and is where the app opens', async () => {
     await page.goto(app.url);
-    await page.locator('.score-measure-wrapper').first().waitFor();
-    expect(await page.locator('.topbar-nav a').first().textContent()).toBe('Hoje');
-    await link('Hoje').click();
     await expectPlan(WHOLE_PLAN);
+    expect(await page.locator('.topbar-nav a').first().textContent()).toBe('Hoje');
+    expect(await link('Hoje').getAttribute('aria-current')).toBe('page');
     expect(await card('Trecho fraco').textContent()).toContain(
       'Compassos 3 a 4 · 2 compassos com erros · Avaliado há 3 dias',
     );
