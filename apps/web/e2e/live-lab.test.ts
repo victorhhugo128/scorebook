@@ -275,6 +275,9 @@ describe('Toque Livre', () => {
       const played = chart().locator('[data-measure="2"] .backing-voicing');
       await compare(3, 'Comparar C com…');
       const before = await played.textContent();
+      // One kind at a time
+      expect(await pick('C/E 3ª no baixo').count()).toBe(0);
+      await pick('Outro baixo').click();
       await pick('C/E 3ª no baixo').click();
       await version('B').click();
       await expectChords(['F', 'G', 'C/E', 'F', 'Dm', 'G']);
@@ -282,8 +285,10 @@ describe('Toque Livre', () => {
       expect(await played.textContent()).toBe(before);
       expect(await guideBass().inputValue()).toBe('roots');
 
+      await pick('Outra cor').click();
       await pick(/^Csus4/).click();
       await expect.poll(change).toBe('Nota do baixo: a mesma. Cama: Mi → Fá; ficam Sol e Dó.');
+      await pick('Do tom').click();
       await pick(/^Am VIm/).click();
       await expect.poll(change).toBe('Nota do baixo: Dó → Lá. Cama: Sol → Lá; ficam Dó e Mi.');
     });
@@ -293,6 +298,7 @@ describe('Toque Livre', () => {
       await pick(/^Am/).click();
       await expect.poll(() => guideBass().inputValue()).toBe('roots');
       await guideBass().selectOption('walking');
+      await pick('Outra posição').click();
       await pick('1ª inversão').click();
       await expect.poll(() => version('B').textContent()).toContain('1ª inversão');
       expect(await guideBass().inputValue()).toBe('walking');
@@ -306,6 +312,7 @@ describe('Toque Livre', () => {
 
     it('plays the same chord in another position, leaving the bass to the player', async () => {
       await compare(3, 'Comparar C com…');
+      await pick('Outra posição').click();
       await pick('1ª inversão').click();
       await version('B').click();
       await expect.poll(() => version('B').textContent()).toContain('1ª inversão · Mi Sol Dó');
@@ -317,7 +324,7 @@ describe('Toque Livre', () => {
 
     it('ends with another progression, and when the player leaves', async () => {
       await compare(6, 'Comparar G com…');
-      await pick(/^Em/).click();
+      await pick(/^Em IIIm/).click();
       await button('Repetindo 5 a 6').waitFor();
       await (await chordsField(page)).fill('| Dm7 | G7 | Cmaj7 |');
       await button('Tocar na próxima volta').click();

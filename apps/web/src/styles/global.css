@@ -2456,8 +2456,13 @@ button.score-measure-num:hover span {
   gap: 8px;
 }
 
+.compare-groups .segmented-control {
+  align-self: flex-start;
+  flex-wrap: wrap;
+}
+
 .compare-group .builder-label {
-  flex: 0 0 110px;
+  margin-right: 6px;
 }
 
 .compare-group .field {

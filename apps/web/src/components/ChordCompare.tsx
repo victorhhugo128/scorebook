@@ -30,12 +30,16 @@ export interface ChordCompareProps {
   onClose: () => void;
 }
 
-const GROUPS: ReadonlyArray<[SubstituteGroup, string]> = [
+/** What to compare with: another chord, by where it comes from, or the same one in another position. */
+type CompareGroup = SubstituteGroup | 'position';
+
+const GROUPS: ReadonlyArray<[CompareGroup, string]> = [
   ['diatonic', 'Do tom'],
   ['borrowed', 'Emprestados'],
   ['dominant', 'Dominantes'],
   ['color', 'Outra cor'],
   ['bass', 'Outro baixo'],
+  ['position', 'Outra posição'],
 ];
 
 const isSameSwap = (a: LabSwap | null, b: LabSwap) =>
@@ -64,6 +68,7 @@ export const ChordCompare: React.FC<ChordCompareProps> = ({
   onClose,
 }) => {
   const { place, swap, heard, alternates } = comparison;
+  const [chosenGroup, setGroup] = useState<CompareGroup>('diatonic');
   const [written, setWritten] = useState('');
   const [isWrong, setWrong] = useState(false);
   const ref = useRef<HTMLElement | null>(null);
@@ -96,6 +101,12 @@ export const ChordCompare: React.FC<ChordCompareProps> = ({
       {detail && <small>{detail}</small>}
     </button>
   );
+
+  const groups = GROUPS.filter(([group]) =>
+    group === 'position' ? hasComping : suggestions.some((s) => s.group === group),
+  );
+  // The comping may be turned off while its positions are on screen
+  const [openGroup, openLabel] = groups.find(([group]) => group === chosenGroup) ?? groups[0] ?? [];
 
   const version = (name: 'a' | 'b', { symbol, harmonicFunction, voicing }: ChordSegment) => (
     <button
@@ -182,25 +193,30 @@ export const ChordCompare: React.FC<ChordCompareProps> = ({
       )}
 
       <div className="compare-groups">
-        {GROUPS.map(([group, label]) => {
-          const found = suggestions.filter((s) => s.group === group);
-          return (
-            found.length > 0 && (
-              <div key={group} className="compare-group" role="group" aria-label={label}>
-                <span className="builder-label">{label}</span>
-                {found.map(({ symbol, roman, bass }) =>
-                  chip({ type: 'chord', symbol }, symbol, bass ? bassLabel(bass) : roman),
-                )}
-              </div>
-            )
-          );
-        })}
-        {hasComping && (
-          <div className="compare-group" role="group" aria-label="Outra posição">
-            <span className="builder-label">Outra posição</span>
-            {otherPositions(chord).map((position) =>
-              chip({ type: 'position', position }, POSITION_LABELS[position]),
-            )}
+        <div className="segmented-control" role="group" aria-label="Comparar com">
+          {groups.map(([group, label]) => (
+            <button
+              key={group}
+              type="button"
+              aria-pressed={group === openGroup}
+              className={`segmented-btn${group === openGroup ? ' active' : ''}`}
+              onClick={() => setGroup(group)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {openGroup && (
+          <div className="compare-group" role="group" aria-label={openLabel}>
+            {openGroup === 'position'
+              ? otherPositions(chord).map((position) =>
+                  chip({ type: 'position', position }, POSITION_LABELS[position]),
+                )
+              : suggestions
+                  .filter((s) => s.group === openGroup)
+                  .map(({ symbol, roman, bass }) =>
+                    chip({ type: 'chord', symbol }, symbol, bass ? bassLabel(bass) : roman),
+                  )}
           </div>
         )}
         <form
