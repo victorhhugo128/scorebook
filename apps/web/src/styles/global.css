@@ -146,6 +146,15 @@ input[type='checkbox'] {
   border-color: var(--epart-ui-accent-hover);
 }
 
+/* The main action of its group, without competing with the one that plays */
+.btn-accent {
+  border-color: var(--epart-ui-accent);
+}
+
+.btn-accent .icon {
+  color: var(--epart-ui-accent);
+}
+
 .btn-quiet {
   border-color: transparent;
   background: transparent;

@@ -1,7 +1,7 @@
 import type { Page } from 'playwright-core';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { openPage, startApp, type TestApp } from './app';
-import { expectPosition } from './player';
+import { chooseAction, expectPosition } from './player';
 
 interface Written {
   key?: string;
@@ -260,8 +260,7 @@ describe('spacing of the notes', () => {
       window.print = () => {};
     });
     await open('cheios');
-    await page.getByRole('button', { name: 'Mais ações', exact: true }).click();
-    await page.getByRole('button', { name: 'Exportar PDF' }).click();
+    await chooseAction(page, 'Exportar PDF');
     await page.locator('.print-sheet .vf-notehead').first().waitFor({ state: 'attached' });
     const room = await roomAtTheEnd('.print-sheet');
     expect(room).toHaveLength(6);

@@ -93,7 +93,7 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
   - Cursor de reprodução sincronizado em tempo real e seleção de loop `A → B` clicando no primeiro e no último compasso do trecho (`Shift` + clique muda o fim).
   - Em `mode: backing`, exibe grade de acordes (*chord chart*) interativa com marcação de tempos ao vivo.
 - **Exportar PDF:**
-  - Na página Praticar, **Exportar PDF** monta o estudo inteiro em folhas A4, com fundo branco em qualquer tema, e abre a impressão do navegador. Escolha **Salvar como PDF** no destino.
+  - Na página Praticar, **Exportar PDF**, no menu `⋯`, monta o estudo inteiro em folhas A4, com fundo branco em qualquer tema, e abre a impressão do navegador. Escolha **Salvar como PDF** no destino.
   - Sai o que estiver ligado em `Partitura`, `Tablatura` e no menu `Exibir`, com a dica de cada compasso. Sem notas escritas, sai a grade de acordes. O braço não é impresso.
 - **Braço Interativo do Baixo (SVG 2 camadas):**
   - Na página Praticar, fica preso acima da barra de reprodução, abaixo da partitura. No celular e em janelas baixas, vem depois da partitura, sem ficar preso.
@@ -132,7 +132,7 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
   - A chamada parte do servidor local, então a credencial nunca chega ao navegador. O uso é cobrado na sua conta do serviço de IA.
 
 - **Conversar com a IA sobre um estudo (servidor dev):**
-  - Em **Editar com IA**, tire dúvidas ou peça mudanças no estudo aberto. Selecione compassos na partitura para alterar só eles; o resto do arquivo fica intacto.
+  - Em **Editar com IA**, no menu `⋯` da página Praticar, tire dúvidas ou peça mudanças no estudo aberto. Selecione compassos na partitura para alterar só eles; o resto do arquivo fica intacto.
   - Cada alteração é validada, gravada no arquivo e pode ser desfeita na conversa. Se o arquivo mudar enquanto a IA responde, nada é sobrescrito.
 
 ### 4. Base de Conhecimento Modular (`knowledge/`)

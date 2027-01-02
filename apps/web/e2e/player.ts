@@ -24,6 +24,15 @@ export const playButton = (page: Page): Locator =>
 export const stopButton = (page: Page): Locator =>
   page.getByRole('button', { name: /^Parar e voltar ao início/ });
 
+/** Picks something from the "⋯" of the open study. */
+export async function chooseAction(page: Page, name: string): Promise<void> {
+  await page.getByRole('button', { name: 'Mais ações', exact: true }).click();
+  await page
+    .getByRole('dialog', { name: 'Mais ações' })
+    .getByRole('button', { name, exact: true })
+    .click();
+}
+
 export const expectPosition = (page: Page, text: string | RegExp) => {
   const shown = expect.poll(() => position(page).textContent(), { timeout: 10_000 });
   return typeof text === 'string' ? shown.toBe(text) : shown.toMatch(text);

@@ -126,24 +126,13 @@ export const StudyHeader: React.FC<StudyHeaderProps> = ({
         {onToggleAssessment && (
           <button
             type="button"
-            className={`btn${assessmentOpen ? ' is-open' : ''}`}
+            className={`btn btn-accent${assessmentOpen ? ' is-open' : ''}`}
             aria-expanded={assessmentOpen}
             onClick={onToggleAssessment}
             title="O app ouve você tocar e diz o que acertou"
           >
             <Icon name="microphone" />
             Avaliar
-          </button>
-        )}
-        {onExportPdf && (
-          <button
-            type="button"
-            className="btn"
-            onClick={onExportPdf}
-            title="Abre a impressão do navegador: escolha “Salvar como PDF”"
-          >
-            <Icon name="save" />
-            Exportar PDF
           </button>
         )}
         {onToggleReview && (
@@ -157,43 +146,63 @@ export const StudyHeader: React.FC<StudyHeaderProps> = ({
             Revisar notas
           </button>
         )}
-        {onToggleChat && (
-          <button
-            type="button"
-            className={`btn${chatOpen ? ' is-open' : ''}`}
-            aria-expanded={chatOpen}
-            onClick={onToggleChat}
-          >
-            <Icon name="ai" />
-            Editar com IA
-          </button>
-        )}
-        {onDelete && (
+        {(onExportPdf || onToggleChat || onDelete) && (
           <Popover
             label="Mais ações"
             title="Mais ações"
             buttonClassName="btn btn-quiet btn-icon"
             trigger={<Icon name="more" />}
           >
-            <div className="menu-list">
-              <span className="menu-path">{filePath(entry.relativePath)}</span>
-              {confirming ? (
-                <DeleteConfirm
-                  busy={deleting}
-                  onCancel={() => setConfirming(false)}
-                  onConfirm={() => void onDelete().finally(() => setConfirming(false))}
-                />
-              ) : (
-                <button
-                  type="button"
-                  className="menu-item is-danger"
-                  onClick={() => setConfirming(true)}
-                >
-                  <Icon name="trash" />
-                  Deletar {doc?.mode === 'backing' ? 'track' : kind}
-                </button>
-              )}
-            </div>
+            {(close) => (
+              <div className="menu-list">
+                <span className="menu-path">{filePath(entry.relativePath)}</span>
+                {onToggleChat && (
+                  <button
+                    type="button"
+                    className={`menu-item${chatOpen ? ' active' : ''}`}
+                    aria-pressed={chatOpen}
+                    onClick={() => {
+                      close();
+                      onToggleChat();
+                    }}
+                  >
+                    <Icon name="ai" />
+                    Editar com IA
+                  </button>
+                )}
+                {onExportPdf && (
+                  <button
+                    type="button"
+                    className="menu-item"
+                    onClick={() => {
+                      close();
+                      onExportPdf();
+                    }}
+                    title="Abre a impressão do navegador: escolha “Salvar como PDF”"
+                  >
+                    <Icon name="save" />
+                    Exportar PDF
+                  </button>
+                )}
+                {onDelete &&
+                  (confirming ? (
+                    <DeleteConfirm
+                      busy={deleting}
+                      onCancel={() => setConfirming(false)}
+                      onConfirm={() => void onDelete().finally(() => setConfirming(false))}
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      className="menu-item is-danger"
+                      onClick={() => setConfirming(true)}
+                    >
+                      <Icon name="trash" />
+                      Deletar {doc?.mode === 'backing' ? 'track' : kind}
+                    </button>
+                  ))}
+              </div>
+            )}
           </Popover>
         )}
       </div>

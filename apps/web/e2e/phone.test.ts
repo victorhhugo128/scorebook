@@ -96,8 +96,15 @@ describe('on a phone', () => {
   it('keeps the actions of the study on the screen', async () => {
     const main = page.locator('.workspace-main');
     expect(await main.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
-    for (const name of ['Avaliar', 'Exportar PDF', 'Revisar notas', 'Mais ações']) {
+    for (const name of ['Avaliar', 'Revisar notas', 'Mais ações']) {
       const box = await page.getByRole('button', { name, exact: true }).boundingBox();
+      expect(box!.x, name).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width, name).toBeLessThanOrEqual(375);
+    }
+    await page.getByRole('button', { name: 'Mais ações', exact: true }).click();
+    const menu = page.getByRole('dialog', { name: 'Mais ações' });
+    for (const name of ['Exportar PDF', 'Editar com IA']) {
+      const box = await menu.getByRole('button', { name, exact: true }).boundingBox();
       expect(box!.x, name).toBeGreaterThanOrEqual(0);
       expect(box!.x + box!.width, name).toBeLessThanOrEqual(375);
     }

@@ -7,6 +7,7 @@ import { fakeAudio } from './fake-audio';
 import {
   bassStudy,
   bpm,
+  chooseAction,
   expectPosition,
   expectStopped,
   pauseButton,
@@ -166,11 +167,11 @@ describe('keyboard shortcuts', () => {
     await press('Escape');
     await search.waitFor({ state: 'detached' });
 
-    await button('Editar com IA').click();
+    await chooseAction(page, 'Editar com IA');
     const request = page.getByRole('complementary', { name: 'Editar com IA' }).getByRole('textbox');
     await request.pressSequentially(typed);
     expect(await request.inputValue()).toBe(typed);
-    await button('Editar com IA').click();
+    await chooseAction(page, 'Editar com IA');
     await request.waitFor({ state: 'hidden' });
 
     await bpm(page).focus();

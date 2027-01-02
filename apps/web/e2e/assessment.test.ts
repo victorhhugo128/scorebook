@@ -305,7 +305,7 @@ describe('assessment', () => {
 
   it('is not offered for other instruments', async () => {
     await openStudy('guitarra');
-    await button('Exportar PDF').waitFor();
+    await button('Mais ações').waitFor();
     expect(await button('Avaliar').count()).toBe(0);
   });
 });

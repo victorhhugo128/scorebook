@@ -1,7 +1,7 @@
 import type { Page } from 'playwright-core';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { openPage, startApp, type TestApp } from './app';
-import { bassStudy } from './player';
+import { bassStudy, chooseAction } from './player';
 
 let app: TestApp;
 let page: Page;
@@ -26,7 +26,7 @@ beforeEach(async () => {
   page.setDefaultTimeout(8000);
   await page.goto(`${app.url}#/praticar/a`);
   await heading('Primeiro').waitFor();
-  await page.getByRole('button', { name: 'Editar com IA', exact: true }).click();
+  await chooseAction(page, 'Editar com IA');
 });
 
 afterEach(async () => {

@@ -7,6 +7,7 @@ import { fakeAudio } from './fake-audio';
 import {
   bassStudy,
   bpm,
+  chooseAction,
   expectPosition,
   expectStopped,
   pauseButton,
@@ -144,7 +145,7 @@ describe('going to another page and back', () => {
 
   it('keeps the conversation with the AI, which waits out of sight', async () => {
     await measure(2).click();
-    await button('Editar com IA').click();
+    await chooseAction(page, 'Editar com IA');
     const message = page.getByLabel('Mensagem para a IA');
     await message.fill('mais fácil');
     await page.getByText('Alterar só o compasso 2').waitFor();
@@ -280,7 +281,7 @@ describe('printing', () => {
     });
     await page.keyboard.press('Shift+Space');
     await pauseButton(page).waitFor();
-    await button('Exportar PDF').click();
+    await chooseAction(page, 'Exportar PDF');
     await expect
       .poll(() => page.evaluate(() => document.documentElement.dataset.printed), { timeout: 8000 })
       .toBe('Primeiro');
