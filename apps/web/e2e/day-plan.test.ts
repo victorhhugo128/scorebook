@@ -110,7 +110,7 @@ describe('the plan of the day', () => {
     expect(await card('Trecho fraco').textContent()).toContain(
       'Compassos 3 a 4 · 2 compassos com erros · Avaliado há 3 dias',
     );
-    expect(await card('Música').textContent()).toContain('Para revisar · Praticado há 3 dias');
+    expect(await card('Música').textContent()).toContain('Para relembrar · Praticado há 3 dias');
     expect(await card('Música').textContent()).toContain('0 de 6 min');
     await button('Começar: Rodada do dia').click();
     await page.getByRole('heading', { name: 'Ouvido', level: 1 }).waitFor();

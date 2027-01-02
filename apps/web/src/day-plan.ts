@@ -167,7 +167,7 @@ function songCandidates(
     .sort(byOldest(log))
     .map((entry) => {
       const isReview = songStatus(entry.validation.document) === 'review';
-      const status = isReview ? 'Para revisar' : 'Aprendendo';
+      const status = isReview ? 'Para relembrar' : 'Aprendendo';
       return { entry, reason: `${status} · ${practicedReason(entry, log, today)}` };
     });
 }

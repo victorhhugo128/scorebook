@@ -210,7 +210,7 @@ describe('the plan of the day', () => {
         part: 'song',
         studyId: 'repertorio/velha',
         title: 'repertorio/velha',
-        reason: 'Para revisar · Praticado há 3 dias',
+        reason: 'Para relembrar · Praticado há 3 dias',
         canSwap: true,
         minutes: 6,
       },

@@ -22,7 +22,7 @@ const learned = () => /^learned: "(.*)"$/m.exec(fs.readFileSync(file(), 'utf-8')
 const field = () => page.getByLabel('Aprendida em');
 /** The button tells the status of the song. */
 const openInfo = async () => {
-  await page.getByRole('button', { name: /^(Aprendendo|Pronta|Revisar)$/ }).click();
+  await page.getByRole('button', { name: /^(Aprendendo|Pronta|Relembrar)$/ }).click();
   await field().waitFor();
 };
 const expectLearned = (day: string | undefined) =>

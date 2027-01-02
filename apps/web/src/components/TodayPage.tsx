@@ -16,7 +16,7 @@ import { Icon } from './Icon';
 /** Why a part that is on has nothing to offer. */
 const MISSING: Record<Exclude<PlanPart, 'ear'>, string> = {
   weak: 'aparece quando uma avaliação encontra compassos para melhorar.',
-  song: 'nenhuma outra música em Aprendendo ou Revisar no Repertório.',
+  song: 'nenhuma outra música em Aprendendo ou Relembrar no Repertório.',
   resume: 'nenhum outro estudo parado, favorito ou novo.',
 };
 

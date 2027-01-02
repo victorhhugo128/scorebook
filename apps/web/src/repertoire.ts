@@ -22,7 +22,7 @@ export function filePath(relativePath: string): string {
 export const STATUS_LABELS: Record<SongStatus, string> = {
   learning: 'Aprendendo',
   ready: 'Pronta',
-  review: 'Revisar',
+  review: 'Relembrar',
 };
 
 export const songStatus = (doc?: EpartDocument): SongStatus => doc?.status ?? 'learning';
