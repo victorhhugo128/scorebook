@@ -7,6 +7,7 @@ import { openPage, startApp, type TestApp } from './app';
 import {
   bassStudy,
   bpm,
+  chordsField,
   expectPosition,
   expectStopped,
   pauseButton,
@@ -93,7 +94,7 @@ describe('what is played', () => {
   it('is not logged in the Toque Livre, which has no study', async () => {
     const before = sessions();
     await page.getByRole('link', { name: 'Toque Livre', exact: true }).click();
-    await page.getByLabel('Cifras', { exact: true }).fill('| Dm7 | G7 |');
+    await (await chordsField(page)).fill('| Dm7 | G7 |');
     await page.getByRole('button', { name: 'Aplicar', exact: true }).click();
     await bpm(page).fill('240');
     await playButton(page).click();

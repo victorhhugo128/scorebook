@@ -2188,21 +2188,39 @@ button.score-measure-num:hover span {
   gap: 14px;
 }
 
-.builder-field .segmented-control {
+.lab-panel > .segmented-control {
   align-self: flex-start;
+}
+
+/* One line for each choice, with the lists lined up */
+.lab-choice {
+  display: grid;
+  grid-template-columns: 116px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+
+.lab-section:has(> .lab-choice) {
+  gap: 8px;
+}
+
+.lab-section.is-apart {
+  padding-block: 16px;
+  border-block: 1px solid var(--epart-ui-border);
+}
+
+.lab-generate {
+  height: 40px;
+  margin-top: 6px;
+}
+
+.btn.is-stacked-only {
+  display: none;
 }
 
 .builder-label {
   font-weight: 500;
   color: var(--epart-ui-text-secondary);
-}
-
-.builder-label-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: var(--control-height);
 }
 
 .key-selector-grid {
@@ -2292,6 +2310,24 @@ button.score-measure-num:hover span {
 
 .lab-details[open] summary {
   margin-bottom: 12px;
+}
+
+.lab-details-value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lab-details[open] .lab-details-value {
+  display: none;
+}
+
+.lab-details > .field {
+  width: 100%;
+}
+
+.lab-details > .generator-actions {
+  margin-top: 8px;
 }
 
 .lab-sound-grid {
@@ -2923,6 +2959,14 @@ button.score-measure-num:hover span {
     overflow: visible;
     border-left: none;
     border-top: 1px solid var(--epart-ui-border);
+  }
+
+  .btn.is-stacked-only {
+    display: inline-flex;
+  }
+
+  .lab-generate {
+    display: none;
   }
 }
 

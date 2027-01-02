@@ -7,6 +7,7 @@ import { fakeAudio } from './fake-audio';
 import {
   bassStudy,
   bpm,
+  chordsField,
   chooseAction,
   displaySwitch,
   expectPosition,
@@ -175,7 +176,7 @@ describe('going to another page and back', () => {
 
   it('keeps what comes next and what was played in the Toque Livre', async () => {
     await goTo('Toque Livre');
-    await page.getByLabel('Cifras', { exact: true }).fill('| Dm7 | G7 |');
+    await (await chordsField(page)).fill('| Dm7 | G7 |');
     await button('Aplicar').click();
     await expectPosition(page, '1 / 2');
     const played = page.getByTitle('Tocar de novo');

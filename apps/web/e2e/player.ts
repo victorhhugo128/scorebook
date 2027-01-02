@@ -89,3 +89,16 @@ export async function expectStopped(page: Page): Promise<void> {
   await playButton(page).waitFor();
   await expect.poll(() => stopButton(page).isDisabled(), { timeout: 8000 }).toBe(true);
 }
+
+/** Opens a part of the panel of the Toque Livre, unless it is open. */
+export async function openLabPart(page: Page, name: string): Promise<void> {
+  const part = page.locator('.lab-details').filter({ has: page.locator('summary', { hasText: name }) });
+  await part.waitFor();
+  if ((await part.getAttribute('open')) === null) await part.locator('summary').click();
+}
+
+/** Where the chords of the Toque Livre are written. */
+export async function chordsField(page: Page): Promise<Locator> {
+  await openLabPart(page, 'Editar cifras');
+  return page.getByLabel('Cifras', { exact: true });
+}

@@ -6,8 +6,10 @@ import { openPage, startApp, type TestApp } from './app';
 import {
   bassStudy,
   bpm,
+  chordsField,
   expectPosition,
   expectStopped,
+  openLabPart,
   pauseButton,
   position,
 } from './player';
@@ -42,7 +44,6 @@ const chart = () => page.getByRole('region', { name: 'Grade harmônica' });
 const settings = () => page.getByRole('complementary', { name: 'Ajustes do Toque Livre' });
 const chords = () => chart().locator('.backing-chord-symbol').allTextContents();
 const title = () => page.getByRole('heading', { level: 1 });
-const chordsField = () => page.getByLabel('Cifras', { exact: true });
 /** What comes after the progression being played. */
 const next = () => page.getByRole('status').filter({ hasText: 'A seguir em' });
 
@@ -51,7 +52,7 @@ const expectChords = (wanted: string[]) =>
 
 /** The first progression is drawn at random, so the tests that need to know it write their own. */
 async function write(text: string): Promise<void> {
-  await chordsField().fill(text);
+  await (await chordsField(page)).fill(text);
   await button('Aplicar').click();
 }
 
@@ -67,11 +68,12 @@ describe('Toque Livre', () => {
     await button('Gerar progressão').click();
     await expect.poll(chords, { timeout: 8000 }).not.toEqual(first);
     // The one before can be played again
+    await openLabPart(page, 'Tocadas nesta sessão');
     await page.getByTitle('Tocar de novo').first().click();
     await expectChords(first);
 
     // With the keyboard too, but not while the chords are being written
-    await chordsField().press('g');
+    await (await chordsField(page)).press('g');
     await button('Descartar').click();
     expect(await chords()).toEqual(first);
     await title().click();
@@ -124,7 +126,7 @@ describe('Toque Livre', () => {
   });
 
   it('keeps the minor key of a preset when its chords are edited', async () => {
-    await button(/^Presets/).click();
+    await button(/^Prontas/).click();
     await button(/Campo Harmônico Menor/).click();
     await expect.poll(() => title().textContent()).toMatch(/em Cm$/);
     await write('| Cm7 | Fm7 | G7 |');
@@ -134,7 +136,7 @@ describe('Toque Livre', () => {
 
     // The harmony picked afterwards is what counts
     await button('Gerador').click();
-    await button('Maior').click();
+    await settings().getByLabel('Harmonia').selectOption('Maior');
     await write('| C | F | G7 |');
     await expectChords(['C', 'F', 'G7']);
     await page.getByText(/^Dó maior · /).waitFor();
@@ -163,8 +165,8 @@ describe('Toque Livre', () => {
   it('changes the progression when the loop closes, without stopping', async () => {
     await write('| Dm7 | G7 |');
     await bpm(page).fill('200');
-    await button('+1 semitom').click();
-    await button('1 volta').click();
+    await settings().getByLabel('No fim do loop').selectOption('+1 semitom');
+    await settings().getByLabel('Mudar a cada').selectOption('1 volta');
     await next().getByText('no fim desta volta').waitFor();
     await button('Tocar').click();
     await expectChords(['Ebm7', 'Ab7']);
@@ -243,8 +245,9 @@ describe('Toque Livre', () => {
       await panel().waitFor({ state: 'detached' });
       await expectChords(swapped);
       await button('Repetindo 2 a 4').waitFor({ state: 'detached' });
-      expect(await chordsField().inputValue()).toBe('| F | G | Am | F |\n| Dm | G |');
+      expect(await (await chordsField(page)).inputValue()).toBe('| F | G | Am | F |\n| Dm | G |');
       expect(await guideBass().inputValue()).toBe('off');
+      await openLabPart(page, 'Tocadas nesta sessão');
       await page.getByTitle('Tocar de novo').filter({ hasText: '| F | G | C | F | Dm | G |' }).waitFor();
     });
 
@@ -316,7 +319,7 @@ describe('Toque Livre', () => {
       await compare(6, 'Comparar G com…');
       await pick(/^Em/).click();
       await button('Repetindo 5 a 6').waitFor();
-      await chordsField().fill('| Dm7 | G7 | Cmaj7 |');
+      await (await chordsField(page)).fill('| Dm7 | G7 | Cmaj7 |');
       await button('Tocar na próxima volta').click();
       await panel().waitFor({ state: 'detached' });
       await expectChords(['Dm7', 'G7', 'Cmaj7']);
