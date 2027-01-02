@@ -93,12 +93,27 @@ describe('changing studies', () => {
       window.location.hash = '#/praticar/a';
     });
     await expectFirst();
-    // One that does not exist leads to the last one open
+  });
+
+  it('says so when the address leads to no study, and keeps the last one', async () => {
+    await page.keyboard.press('Shift+Space');
+    await pauseButton(page).waitFor();
     await page.evaluate(() => {
       window.location.hash = '#/praticar/nenhum';
     });
-    await expect.poll(() => new URL(page.url()).hash, { timeout: 8000 }).toBe('#/praticar/a');
+    await page.getByRole('heading', { name: 'Estudo não encontrado' }).waitFor();
+    expect(await page.locator('.transport-bar').count()).toBe(0);
+    await page.evaluate(() => {
+      window.location.hash = '#/praticar/repertorio%2Fnenhuma';
+    });
+    await page.getByRole('heading', { name: 'Música não encontrada' }).waitFor();
+    await link('Praticar').click();
     await expectFirst();
+    await playButton(page).waitFor();
+
+    await page.goto(`${app.url}#/praticar/nenhum`);
+    await link('Abrir a Biblioteca').click();
+    await page.getByRole('heading', { name: 'Biblioteca' }).waitFor();
   });
 
   it('goes through the songs apart from the studies', async () => {

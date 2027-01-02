@@ -12,6 +12,7 @@ import { RecordingForm } from './components/RecordingForm';
 import { RepertoirePage } from './components/RepertoirePage';
 import { StudyChat } from './components/StudyChat';
 import { StudyGenerator } from './components/StudyGenerator';
+import { StudyNotFound } from './components/StudyNotFound';
 import { TodayPage } from './components/TodayPage';
 import { ChangeToast, TopBar, UndoToast } from './components/TopBar';
 import { TransportBar } from './components/TransportBar';
@@ -79,16 +80,15 @@ export function App() {
   const closePrint = useCallback(() => setPrintJob(null), []);
 
   const isLabMode = route.page === 'live-lab';
-  const isPractice = route.page === 'practice';
   const isLibrary = route.page === 'library';
-  const hasPlayer = isLabMode || isPractice;
   const isRepertoire = route.page === 'repertoire';
   const pageRef = useRef(route.page);
   pageRef.current = route.page;
 
   // The address names the study; other pages, and addresses that lead nowhere, keep the last one
+  const namedId = route.page === 'practice' ? route.studyId : null;
   const indexOfStudy = (id: string | null) => studies.findIndex((s) => s.id === id);
-  const routeIndex = route.page === 'practice' ? indexOfStudy(route.studyId) : -1;
+  const routeIndex = namedId === null ? -1 : indexOfStudy(namedId);
   const selectedIndex = routeIndex >= 0 ? routeIndex : Math.max(0, indexOfStudy(lastStudyId));
   const selectedEntry: StudyEntry | null = studies[selectedIndex] ?? null;
   const selectedId = selectedEntry?.id ?? null;
@@ -98,10 +98,14 @@ export function App() {
   /** The list the open study belongs to, to go through with the arrows. */
   const siblings = selectedIsSong ? songs : ownStudies;
   const siblingIndex = siblings.findIndex((s) => s.id === selectedId);
+  /** One being deleted gives way to the next by itself. */
+  const isMissing =
+    namedId !== null && routeIndex < 0 && studies.length > 0 && namedId !== deletingId;
+  const isPractice = route.page === 'practice' && !isMissing;
+  const hasPlayer = isLabMode || isPractice;
 
-  // Fixes addresses with no study, or with one that is gone
   useEffect(() => {
-    if (route.page === 'practice' && selectedId && route.studyId !== selectedId) {
+    if (route.page === 'practice' && selectedId && route.studyId === null) {
       navigate({ page: 'practice', studyId: selectedId }, { replace: true });
     }
   }, [route, selectedId, navigate]);
@@ -346,6 +350,8 @@ export function App() {
               progress={progress}
             />
           )}
+
+          {isMissing && <StudyNotFound studyId={namedId} />}
 
           {isPractice && (
             <PracticePage
