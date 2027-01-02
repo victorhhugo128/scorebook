@@ -16,6 +16,7 @@ import {
   applyStored,
   changesFrom,
   defaultSettings,
+  openingLoop,
   type StoredSettings,
 } from './study-settings';
 import type { StudyEntry } from './types/studies';
@@ -75,6 +76,19 @@ describe('study settings', () => {
     expect(applyStored(longer, whole).loop).toEqual({ enabled: false, startMeasure: 0, endMeasure: 11 });
     expect(applyStored(shorter, part).loop).toEqual({ enabled: true, startMeasure: 4, endMeasure: 5 });
     expect(applyStored(tiny, part).loop).toEqual({ enabled: true, startMeasure: 0, endMeasure: 1 });
+  });
+
+  it('opens with a stretch in the loop, or else with the loop the player left', () => {
+    const doc = documentOf('a', 6);
+    const stored: StoredSettings = { bpm: 95, loop: { enabled: false, range: [1, 2] } };
+    const opened = (stretch: { start: number; end: number } | null, from = stored) =>
+      openingLoop(doc, from, stretch);
+    // Repeating is the point, even where the player does not
+    expect(opened({ start: 3, end: 4 })).toEqual({ enabled: true, startMeasure: 3, endMeasure: 4 });
+    expect(opened(null)).toEqual({ enabled: false, startMeasure: 1, endMeasure: 2 });
+    expect(opened(null, {})).toEqual({ enabled: true, startMeasure: 0, endMeasure: 5 });
+    // The study was cut short since
+    expect(opened({ start: 4, end: 7 })).toEqual({ enabled: true, startMeasure: 4, endMeasure: 5 });
   });
 });
 
