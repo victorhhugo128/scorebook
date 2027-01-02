@@ -25,8 +25,26 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test
-      # Opens the app in the Chrome that comes with the runner
-      - run: npm run test:e2e
       # The studies are personal and not in the repository, so the CLI is tried on a new one
       - run: npm run epart -- from-chords "| Dm7 | G7 | Cmaj7 | A7 |" --key C --out "$RUNNER_TEMP/ci.epart.yaml"
       - run: npm run epart -- validate "$RUNNER_TEMP/ci.epart.yaml"
+
+  # The browser tests follow the music in real time, so the files are split among machines
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Vite compiles the app itself, but takes @epart/core from its dist folder
+      - run: npm run build -w @epart/core
+      # Opens the app in the Chrome that comes with the runner
+      - run: npm run test:e2e -- --shard=${{ matrix.shard }}/${{ strategy.job-total }}
