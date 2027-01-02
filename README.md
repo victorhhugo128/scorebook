@@ -99,6 +99,7 @@ O **e-partitura** combina três pilares em um único monorepo TypeScript:
   - 4 ou 5 cordas (`G` no topo → `B`/`E` embaixo), casas `0–20` com marcações de escala.
   - **Camada de fundo:** mapa do acorde/escala do compasso atual colorido por função harmônica, com filtro por região do braço (`Todas`, `Auto`, `0–5`, `4–9`, `7–12`, `12–17`) e seletor de rótulo (`Auto` / `Grau` / `Nota`).
   - **Camada de frente:** destaca a casa exata tocada no instante + dedo da mão esquerda.
+  - **Legenda:** só as cores que a música usa. Sem acordes, ela não cita tônica, 3ª, 5ª, 7ª nem escala.
 - **Sistema de Temas via Design Tokens:**
   - Zero cores *hardcoded* nos componentes, SVG do braço ou VexFlow.
   - 8 temas prontos: cinco escuros (**Vaporwave Dark**, o padrão, Jazz Club, Studio Slate, Bossa Forest e Midnight Ocean) e três claros (Light Paper, Real Book Vintage e Nord Frost), com troca instantânea no menu do topo e persistência em `localStorage`.

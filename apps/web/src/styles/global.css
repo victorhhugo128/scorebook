@@ -1738,11 +1738,22 @@ kbd {
 }
 
 /* Fretboard and keyboard */
-.fretboard-body {
+.instrument-panel {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 8px 16px 12px;
+  gap: 4px;
+  padding: 6px 16px;
+}
+
+.instrument-panel-header {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: var(--control-height);
+}
+
+.instrument-panel-header .fretboard-legend {
+  flex: 1;
 }
 
 .fretboard-svg-wrap {
