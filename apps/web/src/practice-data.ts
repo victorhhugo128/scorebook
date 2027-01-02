@@ -36,11 +36,19 @@ export interface PracticeTake {
   extras: number;
   /** Usual delay of the notes, in milliseconds, negative when rushing. */
   bias?: number;
+  /**
+   * Measures with something to improve, counted from zero, the worst first and no more than
+   * `MAX_WEAK`. Empty when there was none, and missing in the takes from before it was kept.
+   */
+  weak?: readonly number[];
   /** How many times it was judged again, as when the delay of the equipment is corrected. */
   revision?: number;
   /** Left out of the progress by the player. Kept, or another copy of the data would bring it back. */
   discarded?: boolean;
 }
+
+/** How many weak measures of a take are kept. */
+export const MAX_WEAK = 8;
 
 /** A choice of the player and when it was made, so the latest one wins. */
 export interface Dated<T> {
@@ -100,6 +108,18 @@ function isTake(value: unknown): value is PracticeTake {
   );
 }
 
+const isWeak = (value: unknown) =>
+  Array.isArray(value) &&
+  value.length <= MAX_WEAK &&
+  value.every((index) => isAmount(index) && Number.isInteger(index));
+
+/** The count of the notes is right even if the list of weak measures is not: only that is left out. */
+function withValidWeak(take: PracticeTake): PracticeTake {
+  if (take.weak === undefined || isWeak(take.weak)) return take;
+  const { weak: _broken, ...rest } = take;
+  return rest;
+}
+
 const isDated = (value: unknown): value is Dated<unknown> => isObject(value) && isAmount(value.at);
 
 function pickValid<T>(value: unknown, isValid: (item: unknown) => boolean): Record<string, T> {
@@ -113,10 +133,11 @@ function pickValid<T>(value: unknown, isValid: (item: unknown) => boolean): Reco
 /** Reads data from outside, skipping broken entries; null when it is something else altogether. */
 export function parsePractice(value: unknown): PracticeData | null {
   if (!isObject(value) || value.version !== 1) return null;
+  const takes = Object.entries(pickValid<PracticeTake>(value.takes, isTake));
   return {
     version: 1,
     sessions: pickValid(value.sessions, isSession),
-    takes: pickValid(value.takes, isTake),
+    takes: Object.fromEntries(takes.map(([id, take]) => [id, withValidWeak(take)])),
     favorites: pickValid(value.favorites, (v) => isDated(v) && typeof v.value === 'boolean'),
     settings: pickValid(value.settings, (v) => isDated(v) && isObject(v.value)),
   };

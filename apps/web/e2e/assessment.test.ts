@@ -90,7 +90,7 @@ describe('assessment', () => {
     await button('Descartar').click();
     // The app gathers changes for a while before writing the file
     await expect.poll(() => Object.values(progressFile().takes), { timeout: 15_000 }).toMatchObject([
-      { right: 6, wrong: 2, discarded: true },
+      { right: 6, wrong: 2, discarded: true, weak: [0, 1] },
     ]);
     await page.goto(`${app.url}#/progresso`);
     await page.getByText('Ver avaliações').click();

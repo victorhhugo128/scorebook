@@ -6,6 +6,7 @@ import {
   mergePractice,
   parsePractice,
   recordTake,
+  type PracticeData,
   type PracticeSession,
   type PracticeTake,
 } from './practice-data';
@@ -187,6 +188,28 @@ describe('assessments', () => {
     expect(parsePractice(old)?.takes).toEqual({});
     const stored = { ...EMPTY_PRACTICE, takes: { x: take('a', at(0), 9), y: { studyId: 'a' } } };
     expect(Object.keys(parsePractice(JSON.parse(JSON.stringify(stored)))?.takes ?? {})).toEqual(['x']);
+  });
+
+  it('keeps the weak measures of a take through copies, corrections and discards', () => {
+    const reread = (data: PracticeData) => parsePractice(JSON.parse(JSON.stringify(data)))!;
+    const first = { ...take('a', at(0), 6), weak: [3, 0] };
+    const data = reread(recordTake(EMPTY_PRACTICE, 'x', first));
+    expect(data.takes.x.weak).toEqual([3, 0]);
+    expect(reread(discardTake(data, 'x', true)).takes.x).toMatchObject({ weak: [3, 0], discarded: true });
+    // Judged again with another delay, in which one of them was right after all
+    const again = recordTake(data, 'x', { ...first, right: 8, weak: [3] });
+    for (const merged of [mergePractice(data, again), mergePractice(again, data)]) {
+      expect(merged.takes.x.weak).toEqual([3]);
+    }
+  });
+
+  it('leaves out weak measures it cannot read, but not the take', () => {
+    const read = (weak: unknown) =>
+      parsePractice({ ...EMPTY_PRACTICE, takes: { x: { ...take('a', at(0), 9), weak } } })!.takes.x;
+    expect(read([])).toEqual({ ...take('a', at(0), 9), weak: [] });
+    for (const broken of ['3', [1.5], [-1], ['a'], null, Array.from({ length: 9 }, (_, i) => i)]) {
+      expect(read(broken)).toEqual(take('a', at(0), 9));
+    }
   });
 
   it('keeps the takes from before notes were struck together, and the ones after', () => {

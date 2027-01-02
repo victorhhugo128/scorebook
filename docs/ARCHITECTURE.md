@@ -271,7 +271,7 @@ Tamanhos de texto e raios de canto vêm das escalas no topo de `src/styles/globa
 
 O que é do usuário fica por estudo (chave: o `id`, ou seja, o caminho do arquivo; renomear o arquivo começa do zero):
 
-- `src/practice-data.ts`: formato e regras das sessões de prática, das avaliações (`takes`), dos favoritos e dos ajustes, em funções puras usadas também pelo servidor. Cada sessão tem um identificador, e cada escolha, uma data; assim, `mergePractice` junta cópias em qualquer ordem sem perder nem contar em dobro.
+- `src/practice-data.ts`: formato e regras das sessões de prática, das avaliações (`takes`), dos favoritos e dos ajustes, em funções puras usadas também pelo servidor. Cada sessão tem um identificador, e cada escolha, uma data; assim, `mergePractice` junta cópias em qualquer ordem sem perder nem contar em dobro. Cada avaliação guarda também até oito compassos fracos, do pior para o melhor (`weak`); se essa lista vier quebrada, só ela é ignorada.
 - `src/synced-store.ts` (usado por `src/practice-store.ts` e `src/ear/ear-store.ts`): grava primeiro no `localStorage` e depois envia só as novidades para o arquivo. Com o servidor desligado, elas seguem na próxima sincronização (ao abrir o app ou voltar à janela). Na primeira vez, importa o que as versões anteriores guardavam no navegador.
 - `vite-plugin-practice.ts`: troca o arquivo de uma vez só, para uma queda não o deixar pela metade; um arquivo ilegível é guardado com outro nome, nunca sobrescrito.
 - `src/study-settings.ts`: BPM, loop, rampa e mixer. Guarda só o que difere do arquivo, para que mudanças no `.epart.yaml` continuem valendo.
