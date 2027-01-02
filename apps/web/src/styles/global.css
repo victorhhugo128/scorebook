@@ -759,6 +759,20 @@ kbd {
   gap: 4px;
 }
 
+.nav-group {
+  display: flex;
+  gap: 4px;
+}
+
+.nav-group + .nav-group::before {
+  content: '';
+  align-self: center;
+  width: 1px;
+  height: 18px;
+  margin-inline: 4px;
+  background: var(--epart-ui-border-strong);
+}
+
 .nav-link {
   display: flex;
   align-items: center;
@@ -2858,6 +2872,10 @@ button.score-measure-num:hover span {
     gap: 0;
     max-width: 100%;
     overflow-x: auto;
+  }
+
+  .nav-group {
+    gap: 0;
   }
 
   .nav-link {

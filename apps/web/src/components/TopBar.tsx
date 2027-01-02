@@ -26,14 +26,12 @@ export const TopBar: React.FC<TopBarProps> = ({ page, studyId }) => {
     nav.scrollLeft += left + width / 2 - (shown.left + shown.width / 2);
   }, [page]);
 
-  const pages: Route[] = [
-    { page: 'today' },
-    { page: 'library' },
-    { page: 'repertoire' },
-    { page: 'practice', studyId },
-    { page: 'live-lab' },
-    { page: 'ear' },
-    { page: 'progress' },
+  /** What to do today, what there is to play, where it is played, and how it is going. */
+  const groups: Route[][] = [
+    [{ page: 'today' }],
+    [{ page: 'library' }, { page: 'repertoire' }],
+    [{ page: 'practice', studyId }, { page: 'live-lab' }, { page: 'ear' }],
+    [{ page: 'progress' }],
   ];
 
   return (
@@ -46,15 +44,19 @@ export const TopBar: React.FC<TopBarProps> = ({ page, studyId }) => {
       </div>
 
       <nav className="topbar-nav" aria-label="Páginas" ref={navRef}>
-        {pages.map((route) => (
-          <a
-            key={route.page}
-            href={routeHref(route)}
-            className="nav-link"
-            aria-current={route.page === page ? 'page' : undefined}
-          >
-            {PAGE_NAMES[route.page]}
-          </a>
+        {groups.map((routes) => (
+          <div key={routes[0].page} className="nav-group">
+            {routes.map((route) => (
+              <a
+                key={route.page}
+                href={routeHref(route)}
+                className="nav-link"
+                aria-current={route.page === page ? 'page' : undefined}
+              >
+                {PAGE_NAMES[route.page]}
+              </a>
+            ))}
+          </div>
         ))}
       </nav>
 
