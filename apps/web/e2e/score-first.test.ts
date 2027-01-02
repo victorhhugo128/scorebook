@@ -68,6 +68,15 @@ describe('the neck under the score', () => {
     expect(await bottomOf(measure(40))).toBeLessThanOrEqual(await topOf(neck()));
   });
 
+  it('leaves the controls large enough to be reached for', async () => {
+    await open('longo', 1366, 768);
+    for (const name of ['Avaliar', 'Exibir', 'Tocar', 'Loop']) {
+      const button = page.getByRole('button', { name, exact: true });
+      expect((await button.boundingBox())!.height, name).toBeGreaterThanOrEqual(36);
+    }
+    expect((await page.getByLabel('Controle de BPM').boundingBox())!.height).toBe(24);
+  });
+
   it('never covers the line being played', async () => {
     await open('longo', 1366, 768);
     await (await loopField(page, 'inicial')).selectOption({ label: '21' });

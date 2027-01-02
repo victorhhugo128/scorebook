@@ -134,6 +134,17 @@ input[role='switch']:disabled {
   flex-shrink: 0;
 }
 
+/* What is reached for while playing is larger than what is inside the panels */
+.page-header-nav,
+.page-header-actions,
+.transport-bar {
+  --control-height: 36px;
+}
+
+.popover-panel {
+  --control-height: 32px;
+}
+
 /* Buttons */
 .btn {
   display: inline-flex;
@@ -276,7 +287,7 @@ input[role='switch']:disabled {
 }
 
 .segmented-btn {
-  height: 26px;
+  height: 28px;
   padding: 0 10px;
   border: none;
   border-radius: var(--radius-s);
@@ -2055,6 +2066,8 @@ button.score-measure-num:hover span {
 
 .range-slider {
   width: 120px;
+  /* More than the line that is drawn, to be easy to catch */
+  height: 24px;
 }
 
 /* Toque Livre */
