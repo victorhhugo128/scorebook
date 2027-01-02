@@ -115,6 +115,53 @@ describe('MIDI notes and barlines', () => {
   });
 });
 
+describe('names of the notes of a MIDI file', () => {
+  const bass = (...pitches: number[]): Track => ({
+    name: 'Bass',
+    program: BASS,
+    notes: pitches.map((midi, i): Note => [i, 1, midi]),
+  });
+  const BB = [58, 62, 65];
+  const A7 = [57, 61, 64, 67];
+  const DM = [57, 62, 65];
+  const CM = [60, 63, 67];
+
+  it('follow the key that the notes seem to be in, and so do the chords', () => {
+    const minor = inspect([
+      bass(34, 34, 34, 34, 33, 37, 40, 33, 38, 38, 38, 38),
+      { name: 'Pad', notes: [...chord(0, 4, BB), ...chord(4, 4, A7), ...chord(8, 4, DM)] },
+    ]);
+    // The flat of the key and the raised 7th, side by side
+    expect(minor.lines).toEqual(['Bb1/4 Bb1 Bb1 Bb1', 'A1/4 C#2 E2 A1', 'D2/4 D2 D2 D2']);
+    expect(minor.chords[0]).toMatch(/^Bb/);
+
+    const flats = inspect([bass(36, 39, 43, 46), { name: 'Pad', notes: chord(0, 4, CM) }]);
+    expect(flats.lines).toEqual(['C2/4 Eb2 G2 Bb2']);
+    const sharps = inspect([bass(33, 37, 40, 42, 38, 42, 45, 44)]);
+    expect(sharps.lines).toEqual(['A1/4 C#2 E2 F#2', 'D2/4 F#2 A2 G#2']);
+    expect(sharps.report.tracks[0].maxPitch).toBe('A2');
+  });
+
+  it('follow the key the file gives, unless it is the C major of who did not choose one', () => {
+    /** With so many sharps or, below zero, flats. */
+    const named = (accidentals: number, scale: 'major' | 'minor', ...pitches: number[]) => {
+      const midi = makeMidi([bass(...pitches)]);
+      midi.header.keySignatures.push({ ticks: 0, key: 'C', scale });
+      const bytes = midi.toArray();
+      // The library reads the number of accidentals right, but writes another
+      const at = bytes.findIndex((b, i) => b === 0xff && bytes[i + 1] === 0x59);
+      bytes[at + 3] = accidentals & 0xff;
+      return inspectMidiBuffer(bytes).measures[0].bassTokens;
+    };
+    expect(named(-4, 'major', 42, 42, 42, 42)).toBe('Gb2/4 Gb2 Gb2 Gb2');
+    expect(named(4, 'major', 42, 42, 42, 42)).toBe('F#2/4 F#2 F#2 F#2');
+    // D minor
+    expect(named(-1, 'minor', 34, 37, 38, 38)).toBe('Bb1/4 C#2 D2 D2');
+    expect(named(0, 'minor', 36, 39, 43, 46)).toBe('C2/4 D#2 G2 A#2');
+    expect(named(0, 'major', 36, 39, 43, 46)).toBe('C2/4 Eb2 G2 Bb2');
+  });
+});
+
 describe('the bass track of a MIDI file', () => {
   const line: Note[] = [[0, 1, 40], [1, 1, 43], [2, 1, 45], [3, 1, 47]];
   const low: Note[] = [[0, 0.1, 36], [1, 0.1, 36], [2, 0.1, 36], [3, 0.1, 36]];

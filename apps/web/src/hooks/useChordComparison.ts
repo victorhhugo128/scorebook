@@ -47,14 +47,15 @@ export function useChordComparison(
     const before = beforeRef.current;
     if (isRunning || !before) return;
     beforeRef.current = null;
-    if (!active) return;
     // The panel repeats the passage or everything; any other loop was chosen by the player
     const { startMeasure, endMeasure } = playback.loop;
     const isOfPanel =
       (startMeasure === before.passage.start && endMeasure === before.passage.end) ||
       (startMeasure === 0 && endMeasure === before.count - 1);
     if (!isOfPanel) return;
-    playback.setLoop(
+    // When the player goes to another page, the loop is already the one of what opened there
+    const putBack = active ? playback.setLoop : playback.setLoopOfLeft;
+    putBack(
       before.count === count
         ? before.loop
         : { enabled: before.loop.enabled, startMeasure: 0, endMeasure: Math.max(0, count - 1) },

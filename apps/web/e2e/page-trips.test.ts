@@ -194,6 +194,36 @@ describe('going to another page and back', () => {
     await goTo('Toque Livre');
     expect(await bpm(page).inputValue()).toBe('77');
   });
+
+  it('keeps the mixer, the loop and the ramp of the Toque Livre', async () => {
+    const loopEnd = page.getByLabel('Compasso final do loop', { exact: true });
+    const settings = async () => [
+      await loopEnd.inputValue(),
+      await button(/^Mixer/).textContent(),
+      await button(/^Treino/).textContent(),
+    ];
+    const inStudy = await settings();
+    await goTo('Toque Livre');
+    await loopEnd.selectOption({ value: '3' });
+    await button(/^Mixer/).click();
+    await page.getByTitle('Mutar Ritmo').click();
+    await page.keyboard.press('Escape');
+    await button(/^Treino/).click();
+    await page.getByText('Rampa de BPM').click();
+    await page.keyboard.press('Escape');
+    const inLab = await settings();
+    expect(inLab[0]).toBe('3');
+    expect(inLab[1]).toContain('Ritmo');
+    expect(inLab[2]).toContain('Rampa');
+
+    await goTo('Praticar');
+    await expect.poll(settings).toEqual(inStudy);
+    await goTo('Toque Livre');
+    await expect.poll(settings).toEqual(inLab);
+    await goTo('Biblioteca');
+    await goTo('Toque Livre');
+    await expect.poll(settings).toEqual(inLab);
+  });
 });
 
 describe('the menu of the score in the Toque Livre', () => {

@@ -302,7 +302,7 @@ export function App() {
                     practiceStore().change((data) => clearChoices(data, songId, Date.now()));
                     await refresh();
                     if (pageRef.current !== 'repertoire') return;
-                    setReviewOpen(true);
+                    tools.openReview();
                     navigate({ page: 'practice', studyId: songId });
                   }}
                 />

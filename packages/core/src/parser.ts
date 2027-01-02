@@ -41,11 +41,17 @@ import type {
   VoicingNote,
 } from './types.js';
 
+/** The slowest and the fastest tempo a study may have, which are also the limits of the player. */
+export const MIN_BPM = 20;
+export const MAX_BPM = 300;
+
+const BpmSchema = z.number().min(MIN_BPM).max(MAX_BPM);
+
 const TempoSchema = z
   .object({
-    default: z.number().min(20).max(300),
-    min: z.number().min(20).max(300).optional(),
-    max: z.number().min(20).max(300).optional(),
+    default: BpmSchema,
+    min: BpmSchema.optional(),
+    max: BpmSchema.optional(),
     ramp_bpm: z.number().min(1).max(50).optional(),
   })
   .refine(
@@ -114,7 +120,7 @@ export const EpartRawSchema = z.object({
   recording: z
     .object({
       file: z.string().regex(/^[\w-]+\.wav$/i, 'recording.file must be the name of a .wav file'),
-      bpm: z.number().min(20).max(300),
+      bpm: BpmSchema,
       offset: z.number().min(0),
       skip: z.array(z.number().int().min(1)).optional(),
     })

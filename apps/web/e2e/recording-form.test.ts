@@ -94,6 +94,33 @@ describe('choosing a recording', () => {
 });
 
 describe('a song that was transcribed', () => {
+  it('opens with the review alone, even if an assessment was left open', async () => {
+    const write = (folder: string, id: string, title: string) =>
+      fs.writeFileSync(
+        path.join(app.dataDir, folder, `${id}.epart.yaml`),
+        bassStudy(title, 100, ['E1/1@E0']),
+      );
+    const button = (name: string) => page.getByRole('button', { name, exact: true });
+    const heading = (name: string) => page.getByRole('heading', { name, exact: true, level: 1 });
+    write('studies', 'estudo', 'Estudo');
+    await page.route('**/api/transcribe?*', (route) => {
+      write('repertoire', 'vento', 'Vento');
+      return route.fulfill({ json: { ok: true, id: 'repertorio/vento', tooLow: 0, tooHigh: 0 } });
+    });
+    await page.getByRole('link', { name: 'Praticar', exact: true }).click();
+    await heading('Estudo').waitFor();
+    await button('Avaliar').click();
+    await page.getByRole('region', { name: 'Avaliação' }).waitFor();
+
+    await page.getByRole('link', { name: 'Repertório', exact: true }).click();
+    await field().setInputFiles(wav('vento', 4));
+    await page.getByLabel('BPM', { exact: true }).fill('100');
+    await button('Transcrever').click();
+    await heading('Vento').waitFor();
+    await page.getByRole('region', { name: 'Revisar notas' }).waitFor();
+    expect(await page.getByRole('region', { name: 'Avaliação' }).count()).toBe(0);
+  });
+
   it('opens saying which notes were left out, until that is closed', async () => {
     const song = path.join(app.dataDir, 'repertoire', 'fica.epart.yaml');
     await page.route('**/api/transcribe?*', (route) => {

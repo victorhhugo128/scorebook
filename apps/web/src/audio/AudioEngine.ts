@@ -282,7 +282,7 @@ export class AudioEngine {
     this.ramp = {
       enabled: ramp.enabled,
       stepBpm: Math.max(1, Math.min(50, Math.round(ramp.stepBpm))),
-      targetBpm: Math.max(30, Math.min(280, Math.round(ramp.targetBpm))),
+      targetBpm: clampBpm(Math.round(ramp.targetBpm)),
     };
   }
 

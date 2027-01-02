@@ -1,8 +1,10 @@
 import React from 'react';
-import type {
-  EpartDocument,
-  RhythmTrainingMode,
-  TimeScaleMultiplier,
+import {
+  MAX_BPM,
+  MIN_BPM,
+  type EpartDocument,
+  type RhythmTrainingMode,
+  type TimeScaleMultiplier,
 } from '@epart/core';
 import type {
   LoopConfig,
@@ -10,7 +12,7 @@ import type {
   PlaybackSnapshot,
   RampConfig,
 } from '../audio/AudioEngine';
-import { MAX_BPM, MIN_BPM, soundingBpm } from '../audio/tempo';
+import { soundingBpm } from '../audio/tempo';
 import { usePlaybackValue } from '../hooks/usePlaybackValue';
 import type { PlaybackStore } from '../playback-store';
 import { Icon } from './Icon';
@@ -135,8 +137,8 @@ export const TransportBar: React.FC<TransportBarProps> = ({
   const tempoDisabled = disabled || tempoLocked;
   const lockedTitle = tempoLocked ? 'Fixo durante a avaliação e o treino' : undefined;
   const defaultBpm = document?.tempo.default ?? 80;
-  const minBpm = Math.max(30, Math.round(defaultBpm * 0.4));
-  const maxBpm = Math.min(260, Math.max(document?.tempo.max ?? 160, Math.round(defaultBpm * 1.5)));
+  const minBpm = Math.max(MIN_BPM, Math.round(defaultBpm * 0.4));
+  const maxBpm = Math.min(MAX_BPM, Math.max(document?.tempo.max ?? 160, Math.round(defaultBpm * 1.5)));
   const effectiveBpm = Math.round(soundingBpm(bpm, timeScale));
   const status = usePlaybackValue(playback, (now) => now.status);
   const isPlaying = status === 'playing';

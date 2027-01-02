@@ -225,7 +225,8 @@ describe('Toque Livre', () => {
 
       await button('Fechar a comparação').click();
       await expectChords(original);
-      expect(await guideBass().inputValue()).toBe('off');
+      // Given back right after the chords change
+      await expect.poll(() => guideBass().inputValue()).toBe('off');
       expect(await pauseButton(page).count()).toBe(1);
     });
 
@@ -332,6 +333,8 @@ describe('Toque Livre', () => {
       await expectChords(['Dm7', 'G7', 'Cmaj7']);
       expect(await panel().count()).toBe(0);
       expect(await guideBass().inputValue()).toBe('off');
+      // The loop from before the comparison waits too, and not the one of the passage
+      expect(await page.getByRole('button', { name: /^Repetindo/ }).count()).toBe(0);
     });
   });
 

@@ -1,7 +1,7 @@
 import * as midiPkg from '@tonejs/midi';
 import type { Midi as MidiType } from '@tonejs/midi';
 import { Chord, Note } from 'tonal';
-import { midiToPitch } from '../instruments.js';
+import { estimateKey, midiToKeyPitch, relativeMinor } from '../harmony.js';
 import {
   measureTicks,
   SIXTEENTH,
@@ -132,7 +132,29 @@ function findTripletBeats(starts: readonly number[]): Set<number> {
   );
 }
 
-function placeOnGrid(notes: MidiType['tracks'][number]['notes'], ppq: number): GridNote[] {
+const isPercussionTrack = ({ instrument, channel }: MidiType['tracks'][number]) =>
+  Boolean(instrument?.percussion) || channel === 9;
+
+/** The key the file gives or, without one, the key its notes seem to be in. */
+function findKey({ header, tracks }: MidiType): string {
+  const [signature] = header.keySignatures;
+  // Many programs write C major when nobody chose a key
+  if (signature?.key && (signature.key !== 'C' || signature.scale === 'minor')) {
+    // The library names a minor key after its relative major
+    return signature.scale === 'minor' ? relativeMinor(signature.key) : signature.key;
+  }
+  return estimateKey(
+    tracks
+      .filter((track) => !isPercussionTrack(track))
+      .flatMap(({ notes }) => notes.map((n) => ({ midi: n.midi, length: n.durationTicks }))),
+  );
+}
+
+function placeOnGrid(
+  notes: MidiType['tracks'][number]['notes'],
+  ppq: number,
+  key: string,
+): GridNote[] {
   const toTicks = (ticks: number) => (ticks / ppq) * TICKS_PER_QUARTER;
   const triplets = findTripletBeats(notes.map((n) => toTicks(n.ticks)));
   const stepAt = (tick: number) => (triplets.has(beatOf(tick)) ? TRIPLET : SIXTEENTH);
@@ -142,7 +164,7 @@ function placeOnGrid(notes: MidiType['tracks'][number]['notes'], ppq: number): G
     const to = toTicks(ticks + durationTicks);
     const start = snap(from, stepAt(from));
     const length = Math.max(stepAt(start), snap(to, stepAt(to)) - start);
-    return { start, length, midi, pitch: midiToPitch(midi) };
+    return { start, length, midi, pitch: midiToKeyPitch(midi, key) };
   });
 }
 
@@ -267,6 +289,7 @@ export function inspectMidiBuffer(
   const MidiCtor = resolveMidiCtor();
   const midi = new MidiCtor(buffer);
   const ppq = midi.header.ppq || 480;
+  const key = findKey(midi);
   const firstTempo = midi.header.tempos[0];
   const bpm = firstTempo ? Math.round(firstTempo.bpm) : 120;
 
@@ -286,7 +309,7 @@ export function inspectMidiBuffer(
 
   const tracks: MidiTrackSummary[] = midi.tracks.map((track, index) => {
     const noteCount = track.notes.length;
-    const isPercussion = Boolean(track.instrument?.percussion) || track.channel === 9;
+    const isPercussion = isPercussionTrack(track);
     let minMidi: number | null = null;
     let maxMidi: number | null = null;
     let avgMidi: number | null = null;
@@ -317,8 +340,8 @@ export function inspectMidiBuffer(
       noteCount,
       minMidi,
       maxMidi,
-      minPitch: minMidi !== null ? midiToPitch(minMidi) : null,
-      maxPitch: maxMidi !== null ? midiToPitch(maxMidi) : null,
+      minPitch: minMidi !== null ? midiToKeyPitch(minMidi, key) : null,
+      maxPitch: maxMidi !== null ? midiToKeyPitch(maxMidi, key) : null,
       avgMidi,
       isPercussion,
     };
@@ -351,7 +374,7 @@ export function inspectMidiBuffer(
     }
   }
 
-  const onGrid = midi.tracks.map((track) => placeOnGrid(track.notes, ppq));
+  const onGrid = midi.tracks.map((track) => placeOnGrid(track.notes, ppq, key));
   const lastEnd = onGrid.flat().reduce((last, n) => Math.max(last, n.start + n.length), 0);
   const totalMeasuresRaw = Math.max(1, Math.ceil(lastEnd / measureSize));
   const totalMeasures =

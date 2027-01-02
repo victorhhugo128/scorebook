@@ -57,12 +57,12 @@ describe('field of the BPM', () => {
   it('brings what is out of the limits into them, on Enter or when left', async () => {
     await type(bpm(page), '999');
     await bpm(page).press('Enter');
-    expect(await bpm(page).inputValue()).toBe('280');
+    expect(await bpm(page).inputValue()).toBe('300');
     await type(bpm(page), '3');
     await leaveField();
-    expect(await bpm(page).inputValue()).toBe('25');
+    expect(await bpm(page).inputValue()).toBe('20');
     await page.keyboard.press(']');
-    expect(await bpm(page).inputValue()).toBe('30');
+    expect(await bpm(page).inputValue()).toBe('25');
   });
 
   it('tells the tempo that is heard at half or double, which has limits too', async () => {
@@ -124,7 +124,7 @@ describe('fields of the BPM ramp', () => {
   it('bring what is out of the limits into them when left', async () => {
     await type(target(), '4020');
     await step().focus();
-    expect(await target().inputValue()).toBe('280');
+    expect(await target().inputValue()).toBe('300');
     await type(step(), '0');
     await target().focus();
     expect(await step().inputValue()).toBe('1');

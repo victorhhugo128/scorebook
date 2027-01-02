@@ -304,6 +304,19 @@ export function classifyNoteRole(
 }
 
 /**
+ * How a chord and its scale name their notes, by chroma: the A7 of D minor has both C# and Bb.
+ * Simplified, so that no name belongs to another octave (Cb) or has two accidentals.
+ */
+export function chordNoteNames(
+  chordNotes: readonly string[],
+  scaleNotes: readonly string[],
+): Map<number, string> {
+  return new Map(
+    [...scaleNotes, ...chordNotes].map((note) => [Note.chroma(note) ?? -1, Note.simplify(note)]),
+  );
+}
+
+/**
  * Generates the fretboard highlight map for a chord + optional scale across frets 0..maxFret.
  */
 export function buildFretboardMap(
@@ -317,12 +330,7 @@ export function buildFretboardMap(
   const fretLimit = Math.min(maxFret ?? profile.frets, profile.frets);
   const scaleNotes = scale && scale.valid ? scale.notes : [];
 
-  // Named by the chord and the scale, because the A7 of D minor has both C# and Bb. Simplified,
-  // so that no name belongs to another octave (Cb) or has two accidentals
-  const names = new Map(
-    [...scaleNotes, ...chord.notes].map((note) => [Note.chroma(note), Note.simplify(note)]),
-  );
-
+  const names = chordNoteNames(chord.notes, scaleNotes);
   const highlights: FretboardHighlight[] = [];
 
   for (const s of profile.strings) {
@@ -475,6 +483,31 @@ export function keyPrefersFlats(key?: string): boolean {
   const major = parseKeyCenter(key)?.isMinor ? Note.transpose(tonic, '3m') : tonic;
   return major.toUpperCase() === 'F' || major.slice(1).includes('b');
 }
+
+/** Major keys, from those with fewest accidentals on. */
+const MAJOR_TONICS = ['C', 'G', 'F', 'D', 'Bb', 'A', 'Eb', 'E', 'Ab', 'B', 'Db', 'F#'];
+const MAJOR_SCALE = [0, 2, 4, 5, 7, 9, 11];
+
+/**
+ * The key that best fits the notes of a piece, to spell them when nothing tells it: the signature
+ * that leaves least of the sound out, as major or minor after the tonic and the 5th heard more.
+ */
+export function estimateKey(notes: Iterable<{ midi: number; length: number }>): string {
+  const sound = Array.from({ length: 12 }, () => 0);
+  for (const { midi, length } of notes) sound[midi % 12] += length;
+  const heard = (tonic: number, steps: readonly number[]) =>
+    steps.reduce((sum, step) => sum + sound[(tonic + step) % 12], 0);
+
+  const fits = MAJOR_TONICS.map((name) => {
+    const chroma = Note.chroma(name) ?? 0;
+    return { name, chroma, fit: heard(chroma, MAJOR_SCALE) };
+  });
+  const { name, chroma } = fits.reduce((best, other) => (other.fit > best.fit ? other : best));
+  return heard(chroma, [9, 4]) > heard(chroma, [0, 7]) ? relativeMinor(name) : name;
+}
+
+/** The minor key with the signature of a major one: "F" gives "Dm". */
+export const relativeMinor = (tonic: string) => `${Note.transpose(tonic, '-3m').replace(/-?\d+$/, '')}m`;
 
 /** Names a note with the accidentals of the key, or with the flats of a chord such as Eb7. */
 export function midiToKeyPitch(midi: number, key?: string, chordRoot?: string): string {
