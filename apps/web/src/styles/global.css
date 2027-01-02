@@ -3057,14 +3057,31 @@ button.score-measure-num:hover span {
     margin-left: auto;
   }
 
+  /* Beside the arrows, with the actions in a line under it */
   .page-header-text {
-    order: 3;
-    flex-basis: 100%;
+    flex-basis: 200px;
   }
 
   .page-header-actions {
+    flex: 1 1 100%;
     flex-wrap: wrap;
-    margin-left: auto;
+    gap: 6px 4px;
+  }
+
+  .page-header-actions > .btn,
+  .page-header-actions > .popover > .btn {
+    padding-inline: 9px;
+  }
+
+  /* The words say enough, and without the icons all the buttons fit in the line */
+  .page-header-actions > .btn:not(.btn-icon) > .icon,
+  .page-header-actions > .popover > .btn.is-bare-on-phones > .icon {
+    display: none;
+  }
+
+  /* There is no keyboard to tell about */
+  .transport-bar .popover:has(> .is-for-keyboard) {
+    display: none;
   }
 
   .transport-section.is-center {

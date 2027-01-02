@@ -510,7 +510,7 @@ export const TransportBar: React.FC<TransportBarProps> = ({
           side="top"
           label="Atalhos de teclado"
           title="Atalhos de teclado"
-          buttonClassName="btn btn-quiet btn-icon"
+          buttonClassName="btn btn-quiet btn-icon is-for-keyboard"
           trigger={<Icon name="keyboard" />}
         >
           <dl className="shortcut-list">

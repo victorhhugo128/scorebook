@@ -87,6 +87,7 @@ export const DisplayMenu: React.FC<DisplayMenuProps> = ({ document: doc, display
     <Popover
       label="Exibir"
       title="Escolher o que aparece na tela"
+      buttonClassName="btn is-bare-on-phones"
       trigger={
         <>
           <Icon name="eye" />
