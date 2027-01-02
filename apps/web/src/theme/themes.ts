@@ -3,28 +3,31 @@ import { VERDICT_COLORS, type ThemeId, type ThemeTokens } from './tokens';
 /**
  * Default theme built on the SPEC.md Vaporwave palette:
  *  - #F2B3EE (pastel pink — secondary details / 7th)
- *  - #EE05F2 (neon magenta — primary highlight / Root)
- *  - #6805F2 (electric purple — structural accent / derived dark surfaces)
- *  - #A3CFD9 (soft cyan — secondary text / scale notes / 5th)
- *  - #05F2DB (neon turquoise — active cursor / 3rd / primary action)
+ *  - #EE05F2 (neon magenta — the brand)
+ *  - #6805F2 (electric purple — structural accent)
+ *  - #A3CFD9 (soft cyan — rests and the neck)
+ *  - #05F2DB (neon turquoise — the note being played)
+ *
+ * What is read for long is a softer shade of them. The turquoise is only for actions and for what is
+ * sounding: the notes of the chords have colors of their own.
  */
 export const VAPORWAVE_DARK_THEME: ThemeTokens = {
   id: 'vaporwave-dark',
   name: 'Vaporwave Dark',
   mode: 'dark',
   ui: {
-    bg: '#090613',
-    bgElevated: '#110B22',
-    surface: '#17102E',
-    surfaceHover: '#221742',
-    surfaceActive: '#2C1C57',
-    border: 'rgba(163, 207, 217, 0.16)',
-    borderStrong: 'rgba(242, 179, 238, 0.34)',
-    controlBorder: '#725B7F',
-    textPrimary: '#F5F0FA',
-    textSecondary: '#A3CFD9',
-    accent: '#05F2DB',
-    accentHover: '#3CF7E4',
+    bg: '#0C0A16',
+    bgElevated: '#100D1D',
+    surface: '#151126',
+    surfaceHover: '#1E1836',
+    surfaceActive: '#2A2150',
+    border: 'rgba(180, 170, 220, 0.1)',
+    borderStrong: 'rgba(180, 170, 220, 0.38)',
+    controlBorder: '#6B6485',
+    textPrimary: '#F3F0FA',
+    textSecondary: '#B4AECB',
+    accent: '#2FE6D2',
+    accentHover: '#5AF0E0',
     accentText: '#08121B',
     accentSecondary: '#EE05F2',
     accentTertiary: '#6805F2',
@@ -34,30 +37,30 @@ export const VAPORWAVE_DARK_THEME: ThemeTokens = {
     warningBg: 'rgba(245, 196, 81, 0.14)',
     success: '#05F2DB',
     successBg: 'rgba(5, 242, 219, 0.14)',
-    shadow: '0 10px 30px rgba(4, 2, 12, 0.55)',
-    glow: '0 0 18px rgba(5, 242, 219, 0.3)',
+    shadow: '0 16px 40px rgba(4, 2, 12, 0.6)',
+    glow: '0 0 18px rgba(47, 230, 210, 0.3)',
   },
   score: {
-    bg: '#120C24',
-    measureCardBg: '#17102E',
-    staffLine: 'rgba(163, 207, 217, 0.34)',
+    bg: '#151126',
+    measureCardBg: '#151126',
+    staffLine: 'rgba(200, 192, 230, 0.38)',
     noteFill: '#F5F0FA',
     noteStroke: '#F5F0FA',
     restFill: '#A3CFD9',
     text: '#F5F0FA',
-    chordText: '#F2B3EE',
+    chordText: '#F3F0FA',
     scaleText: '#A3CFD9',
-    tipText: '#C9E4EC',
+    tipText: '#B4AECB',
     tipBg: 'rgba(104, 5, 242, 0.18)',
-    cursor: '#05F2DB',
-    cursorGlow: 'rgba(5, 242, 219, 0.22)',
+    cursor: '#2FE6D2',
+    cursorGlow: 'rgba(47, 230, 210, 0.14)',
     activeNote: '#05F2DB',
-    loopBg: 'rgba(104, 5, 242, 0.18)',
-    loopBorder: '#EE05F2',
-    measureNumber: '#A3CFD9',
+    loopBg: 'rgba(124, 92, 255, 0.12)',
+    loopBorder: '#7C5CFF',
+    measureNumber: '#8F88A8',
     tabString: 'rgba(163, 207, 217, 0.28)',
     tabText: '#F5F0FA',
-    fingerText: '#F2B3EE',
+    fingerText: '#B4AECB',
   },
   fretboard: {
     woodBg: '#140E26',
@@ -76,11 +79,11 @@ export const VAPORWAVE_DARK_THEME: ThemeTokens = {
     regionBorder: 'rgba(5, 242, 219, 0.45)',
   },
   intervals: {
-    root: '#EE05F2',
-    third: '#05F2DB',
-    fifth: '#A3CFD9',
+    root: '#F04BD8',
+    third: '#FFB45C',
+    fifth: '#7FB7FF',
     seventh: '#F2B3EE',
-    scale: '#6805F2',
+    scale: '#5B4B94',
     outside: '#7E8FA1',
     active: '#05F2DB',
     activeStroke: '#F5F0FA',
@@ -89,9 +92,9 @@ export const VAPORWAVE_DARK_THEME: ThemeTokens = {
     noteTextDark: '#090613',
   },
   functions: {
-    tonic: '#05F2DB',
-    subdominant: '#A3CFD9',
-    dominant: '#EE05F2',
+    tonic: '#7FB7FF',
+    subdominant: '#B9A6FF',
+    dominant: '#F04BD8',
     secondaryDominant: '#F5C451',
     modalInterchange: '#F2B3EE',
     tritoneSub: '#FF5C8D',
