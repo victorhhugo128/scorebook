@@ -163,8 +163,8 @@ describe('going to another page and back', () => {
   it('closes the list of studies', async () => {
     await goTo('Toque Livre');
     await goTo('Praticar');
-    const list = page.getByRole('dialog', { name: 'Trocar de estudo' });
-    await button('Trocar de estudo').click();
+    const list = page.getByRole('dialog', { name: 'Trocar de estudo ou música' });
+    await page.getByTitle('Trocar de estudo ou música').click();
     await list.waitFor();
     await page.goBack();
     await list.waitFor({ state: 'detached' });

@@ -368,6 +368,7 @@ export function App() {
             <PracticePage
               entry={selectedEntry}
               siblings={siblings}
+              studies={studies}
               planStrip={
                 plannedId !== null &&
                 plannedId === selectedId && (

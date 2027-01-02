@@ -4,7 +4,6 @@ const STAR = 'm12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6
 
 /** Every icon of the interface, on the same 24×24 grid and stroke. */
 const ICONS = {
-  menu: <path d="M4 6h16M4 12h16M4 18h16" />,
   previous: <path d="m15 6-6 6 6 6" />,
   next: <path d="m9 6 6 6-6 6" />,
   down: <path d="m6 9 6 6 6-6" />,

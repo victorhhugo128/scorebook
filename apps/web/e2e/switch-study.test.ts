@@ -78,12 +78,13 @@ describe('changing studies', () => {
     await page.goBack();
     await expectFirst();
 
-    await button('Trocar de estudo').click();
-    const list = page.getByRole('dialog', { name: 'Trocar de estudo' });
-    // The songs are in a list of their own
+    await page.getByTitle('Trocar de estudo ou música').click();
+    const list = page.getByRole('dialog', { name: 'Trocar de estudo ou música' });
     expect(await list.locator('.study-card-title').allTextContents()).toEqual([
       'Primeiro',
       'Segundo',
+      'Canção',
+      'Outra canção',
     ]);
     await list.getByRole('link', { name: /^Segundo/ }).click();
     await expectSecond();
@@ -135,6 +136,12 @@ describe('changing studies', () => {
     await link('Repertório').click();
     await page.getByRole('link', { name: /^Canção/ }).click();
     await expectOpen('Canção', ['5', '8', '5', '8'], '90');
+    // In the list, what is open comes first
+    await page.getByTitle('Trocar de estudo ou música').click();
+    const list = page.getByRole('dialog', { name: 'Trocar de estudo ou música' });
+    expect(await list.getByRole('heading').allTextContents()).toEqual(['Músicas', 'Estudos']);
+    await page.keyboard.press('Escape');
+    await list.waitFor({ state: 'detached' });
     expect(await button('Música anterior').isDisabled()).toBe(true);
     await link('Próxima música: Outra canção').click();
     await expectOpen('Outra canção', ['3'], '80');

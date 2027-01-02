@@ -104,20 +104,22 @@ export const StudyHeader: React.FC<StudyHeaderProps> = ({
   return (
     <header className="page-header">
       <div className="page-header-nav">
-        <button
-          type="button"
-          className="btn btn-quiet btn-icon"
-          onClick={onOpenList}
-          title={`Trocar de ${kind}`}
-        >
-          <Icon name="menu" />
-        </button>
         <StudyLink entry={previous} icon="previous" label={isSong(entry) ? 'Música anterior' : 'Estudo anterior'} />
         <StudyLink entry={next} icon="next" label={isSong(entry) ? 'Próxima música' : 'Próximo estudo'} />
       </div>
 
       <div className="page-header-text">
-        <h1 className="page-title">{studyTitle(entry)}</h1>
+        <h1 className="page-title">
+          <button
+            type="button"
+            className="title-button"
+            onClick={onOpenList}
+            aria-haspopup="dialog"
+            title="Trocar de estudo ou música"
+          >
+            {studyTitle(entry)}
+          </button>
+        </h1>
         <p className="page-summary is-single-line" title={played && `${summary} · ${played}`}>
           {summary}
           {played && (

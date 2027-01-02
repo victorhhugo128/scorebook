@@ -161,8 +161,8 @@ describe('keyboard shortcuts', () => {
 
   it('are not heard while typing, in lists or with Ctrl and Alt', async () => {
     const typed = 'r h d c l m [ ] a g';
-    await button('Trocar de estudo').click();
-    const search = page.getByLabel('Buscar estudo', { exact: true });
+    await page.getByTitle('Trocar de estudo ou música').click();
+    const search = page.getByLabel('Buscar estudo ou música', { exact: true });
     await search.pressSequentially(typed);
     expect(await search.inputValue()).toBe(typed);
     await press('Escape');

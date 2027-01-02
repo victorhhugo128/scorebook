@@ -34,6 +34,8 @@ export interface PracticePageProps {
   entry: StudyEntry | null;
   /** The list it belongs to, to go through with the arrows. */
   siblings: StudyEntry[];
+  /** All there is to open: studies and songs. */
+  studies: StudyEntry[];
   /** Shown above everything when the study was opened from the plan of the day. */
   planStrip?: React.ReactNode;
   tools: StudyTools;
@@ -60,6 +62,7 @@ export interface PracticePageProps {
 export const PracticePage: React.FC<PracticePageProps> = ({
   entry,
   siblings,
+  studies,
   planStrip,
   tools,
   playback,
@@ -241,7 +244,7 @@ export const PracticePage: React.FC<PracticePageProps> = ({
       </main>
 
       {drawerOpen && (
-        <StudyDrawer studies={siblings} selectedId={studyId} onClose={closeDrawer} />
+        <StudyDrawer studies={studies} selectedId={studyId} onClose={closeDrawer} />
       )}
 
       {menu.place && document && (

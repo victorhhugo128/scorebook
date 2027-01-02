@@ -857,6 +857,36 @@ kbd {
   letter-spacing: -0.02em;
 }
 
+/* The title of the practice page, which opens the list of studies and songs */
+.title-button {
+  max-width: 100%;
+  margin: 0 -6px;
+  padding: 0 6px;
+  border: none;
+  border-radius: var(--radius-s);
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.title-button:hover {
+  background: var(--epart-ui-surface-hover);
+}
+
+.title-button::after {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin: 0 3px 4px 10px;
+  border: solid var(--epart-ui-text-secondary);
+  border-width: 0 2px 2px 0;
+  rotate: 45deg;
+}
+
 .page-summary {
   color: var(--epart-ui-text-secondary);
 }
@@ -1430,6 +1460,16 @@ kbd {
   gap: 2px;
   overflow-y: auto;
   padding: 0 8px 14px;
+}
+
+.drawer-list .menu-heading {
+  margin: 0;
+  padding-inline: 10px;
+  font-weight: 600;
+}
+
+.drawer-item + .menu-heading {
+  margin-top: 12px;
 }
 
 .drawer-list .empty-note {
