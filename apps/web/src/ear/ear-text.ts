@@ -10,6 +10,9 @@ import {
 import { LEVEL_ACCURACY, LEVEL_ANSWERS, type EarLevelProgress } from './ear-review';
 import type { EarSessionMode, EarTimbre } from './ear-session';
 
+export const toReview = (count: number) =>
+  count === 1 ? '1 item para rever' : `${count} itens para rever`;
+
 export const EAR_SKILL_INFO: Record<EarSkill, { title: string; description: string }> = {
   intervals: { title: 'Intervalos', description: 'A distância entre duas notas.' },
   degrees: { title: 'Graus no tom', description: 'O papel de uma nota depois de ouvir o tom.' },

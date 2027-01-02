@@ -276,6 +276,7 @@ O que é do usuário fica por estudo (chave: o `id`, ou seja, o caminho do arqui
 - `vite-plugin-practice.ts`: troca o arquivo de uma vez só, para uma queda não o deixar pela metade; um arquivo ilegível é guardado com outro nome, nunca sobrescrito.
 - `src/study-settings.ts`: BPM, loop, rampa e mixer. Guarda só o que difere do arquivo, para que mudanças no `.epart.yaml` continuem valendo.
 - `src/progress.ts` e `src/hooks/useProgress.ts`: totais por estudo (tempo, última vez e maior BPM), somados das sessões, que `src/components/PracticeLogger.tsx` registra enquanto a música toca. `progress.ts` também calcula o que a página Progresso mostra: tempo por dia ou semana, dias seguidos, BPM por dia, precisão por dia e estudos parados. O que veio das versões anteriores (`imported`) não tem data certa e fica fora do gráfico de tempo.
+- `src/day-plan.ts`: plano do dia, em funções puras. `buildDayPlan` escolhe o que praticar (ouvido, um trecho fraco, uma música e um estudo para retomar) só com o que foi praticado antes da meia-noite, para a lista não mudar durante o dia; `itemProgress` mede o quanto de cada item já foi feito hoje. Um compasso deixa de ser fraco quando sai certo em um andamento igual ou maior que o do erro.
 - `src/hooks/useStored.ts`: preferências que ficam só no navegador (ordem da biblioteca, ajustes do braço), sincronizadas entre abas.
 
 A página fala com `/api/studies` só por `src/studies-api.ts`, que também dá as mensagens de erro; `useStudies` guarda a lista e a atualiza depois de cada mudança.
@@ -376,6 +377,7 @@ Configuração central em `vitest.config.ts`, apontando o alias `@epart/core` di
 - **`packages/core/src/ear/ear.test.ts`:** percorre todos os itens de todos os níveis e confere que há uma só resposta certa, que as notas cabem no instrumento e que nada soa grave demais.
 - **`apps/web/src/ear/ear.test.ts`** e **`apps/web/src/audio/ear-player.test.ts`:** testam datas de revisão, níveis, rodadas completas, junção dos dados e o tocador com os timbres lentos ou fora do ar.
 - **`apps/web/src/progress.test.ts`:** testa os cálculos da página Progresso e a junção das avaliações.
+- **`apps/web/src/day-plan.test.ts`:** testa a escolha dos itens do plano do dia, a divisão dos minutos, a virada do dia e a troca de sugestões.
 - **`apps/web/src/score-layout.test.ts`:** testa a divisão da partitura em linhas e a escolha entre pauta e grade de acordes.
 - **`apps/web/src/score-links.test.ts`:** testa a forma dos arcos e das linhas das técnicas, e o encontro das metades na barra de compasso.
 - **`apps/web/src/studies-api.test.ts`:** testa os pedidos da página ao servidor e as mensagens quando ele recusa ou não responde.
