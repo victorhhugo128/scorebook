@@ -176,6 +176,7 @@ describe('the plan of the day', () => {
     await playButton(page).click();
     await pauseButton(page).waitFor();
     await expectPosition(page, /volta 2/);
+    await page.locator('.loop-icon.is-turning').waitFor();
     await link('Hoje').click();
     await expect.poll(() => card('Música').textContent()).toContain('Concluído · 6 min');
     expect(await page.getByRole('status').allTextContents()).toContain(

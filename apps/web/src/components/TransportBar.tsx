@@ -93,10 +93,24 @@ const Position: React.FC<{ playback: PlaybackStore; measureCount: number | null;
         measureCount !== null && (
           <>
             <strong>{measureIndex + 1}</strong> / {measureCount}
-            {isPlaying && loops && pass > 1 ? ` · volta ${pass}` : ''}
+            {isPlaying && loops && pass > 1 && (
+              <span key={pass} className="pass-count">{` · volta ${pass}`}</span>
+            )}
           </>
         )
       )}
+    </span>
+  );
+};
+
+/** Goes around once each time the loop closes. */
+const LoopIcon: React.FC<{ playback: PlaybackStore }> = ({ playback }) => {
+  const pass = usePlaybackValue(playback, (now) =>
+    now.status === 'playing' ? now.loopIteration : 1,
+  );
+  return (
+    <span key={pass} className={`loop-icon${pass > 1 ? ' is-turning' : ''}`}>
+      <Icon name="loop" />
     </span>
   );
 };
@@ -318,7 +332,7 @@ export const TransportBar: React.FC<TransportBarProps> = ({
             onClick={() => onLoopChange({ ...loop, enabled: !loop.enabled })}
             title="Repetir (tecla L)"
           >
-            <Icon name="loop" />
+            <LoopIcon playback={playback} />
             Loop
           </button>
           {loop.enabled && document && (

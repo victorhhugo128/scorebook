@@ -3246,6 +3246,30 @@ button.score-measure-num:hover span {
   animation: pop 0.45s ease-out;
 }
 
+@keyframes turn {
+  to {
+    rotate: 360deg;
+  }
+}
+
+.loop-icon {
+  display: inline-flex;
+}
+
+.loop-icon.is-turning {
+  animation: turn 0.5s ease-in-out;
+}
+
+@keyframes light-up {
+  from {
+    color: var(--epart-ui-accent);
+  }
+}
+
+.pass-count {
+  animation: light-up 0.9s ease-in;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
